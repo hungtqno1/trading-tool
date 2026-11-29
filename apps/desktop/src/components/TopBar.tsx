@@ -3,6 +3,7 @@ import { useAppStore } from "../store.js";
 import type { CandleType, LayoutMode, SourceMode } from "../store.js";
 import { useT } from "../i18n.js";
 import { getEngine } from "../engine/engine.js";
+import { AlertDialog } from "./AlertDialog.js";
 import {
   deleteTemplate,
   loadTemplates,
@@ -44,6 +45,7 @@ export function TopBar() {
     setCellCandleType,
     applyTemplate,
     openLibrary,
+    openAlertDialog,
     setNotice,
   } = useAppStore();
   const activeCell = cells.find((c) => c.id === activeCellId) ?? cells[0];
@@ -172,9 +174,13 @@ export function TopBar() {
       </div>
       <span className="sep" />
       <button onClick={openLibrary}>{tx(t, "top.indicators", "Chỉ báo")}</button>
-      <button onClick={() => setNotice(tx(t, "notice.alertGd4", "Tạo cảnh báo là GĐ4"))}>
+      <button
+        title={tx(t, "tools.bell", "Cảnh báo tại giá")}
+        onClick={() => openAlertDialog({ preset: "trend-buy" })}
+      >
         {tx(t, "top.alerts", "Cảnh báo")}
       </button>
+      <AlertDialog />
       <div className="gp-template-wrap">
         <button onClick={openTemplateMenu} aria-haspopup="true" aria-expanded={menuOpen}>
           {tx(t, "top.template", "Template")}
