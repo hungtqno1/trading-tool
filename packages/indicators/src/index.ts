@@ -12,6 +12,7 @@ export * from "./order-block.js";
 export * from "./pivot.js";
 export * from "./psar.js";
 export * from "./registry.js";
+export * from "./series.js";
 export * from "./rsi.js";
 export * from "./sma.js";
 export * from "./stochastic.js";
