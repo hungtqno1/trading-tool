@@ -65,3 +65,54 @@ export class AlertLog {
     return this.list();
   }
 }
+
+/**
+ * Nhat ky uy quyen — Giai doan 6, nhom C (ADR-0024).
+ *
+ * Engine tao AlertEngine/Dispatcher voi 1 AlertLog co dinh luc khoi
+ * dong (sync), trong khi kho SQLite chi mo duoc bat dong bo sau do.
+ * SwitchableAlertLog giu nguyen tham chieu do: moi thao tac uy quyen
+ * sang log dich hien tai. switchTo() sao chep toan bo entry da ghi
+ * trong phien sang log moi truoc khi doi — khong mat lang le du lieu
+ * ghi truoc khi SQLite mo xong (migration trong phien).
+ */
+export class SwitchableAlertLog extends AlertLog {
+  private target: AlertLog;
+
+  constructor(initial?: AlertLog) {
+    super();
+    this.target = initial ?? new AlertLog();
+  }
+
+  add(entry: AlertLogEntry): AlertLogEntry {
+    return this.target.add(entry);
+  }
+
+  markDelivered(eventId: string, channels: AlertChannel[]): boolean {
+    return this.target.markDelivered(eventId, channels);
+  }
+
+  list(): AlertLogEntry[] {
+    return this.target.list();
+  }
+
+  toJSON(): AlertLogEntry[] {
+    return this.target.toJSON();
+  }
+
+  /**
+   * Doi sang log dich: sao chep toan bo entry cua log cu sang log moi
+   * (theo thu tu ghi) roi moi doi dich. Doi sang chinh log hien tai
+   * thi khong lam gi.
+   */
+  switchTo(next: AlertLog): void {
+    if (next === this.target) return;
+    for (const entry of this.target.list()) next.add(entry);
+    this.target = next;
+  }
+
+  /** Log dich hien tai (de test / kiem tra loai kho dang dung). */
+  current(): AlertLog {
+    return this.target;
+  }
+}

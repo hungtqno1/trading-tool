@@ -53,4 +53,47 @@ describe("EventBus", () => {
     const bus = new EventBus();
     expect(() => bus.emit("tick", { symbol: "BTCUSDT", ts: 1, last: 97000 })).not.toThrow();
   });
+
+  it("event source:* (GĐ6, ADR-0025): emit / subscribe dung kieu payload", () => {
+    const bus = new EventBus();
+    const seen: string[] = [];
+    bus.on("source:divergence", (p) => seen.push(`div:${p.symbol}:${p.secondary}`));
+    bus.on("source:divergence-resolved", (p) => seen.push(`ok:${p.symbol}:${p.secondary}`));
+    bus.on("source:failover", (p) => seen.push(`fo:${p.from}->${p.to}:${p.reason}`));
+    bus.on("source:unavailable", (p) => seen.push(`unavail:${p.symbol}:${p.lastActive}`));
+    bus.emit("source:divergence", {
+      symbol: "XAUUSD",
+      primary: "twelvedata",
+      secondary: "alltick",
+      primaryPrice: 3669,
+      secondaryPrice: 3670,
+      diffPips: 10,
+      diffPct: null,
+      ts: 1,
+    });
+    bus.emit("source:divergence-resolved", {
+      symbol: "XAUUSD",
+      primary: "twelvedata",
+      secondary: "alltick",
+      primaryPrice: 3669,
+      secondaryPrice: 3669.1,
+      diffPips: 1,
+      diffPct: null,
+      ts: 2,
+    });
+    bus.emit("source:failover", {
+      symbol: "XAUUSD",
+      from: "twelvedata",
+      to: "alltick",
+      reason: "primary-down",
+      ts: 3,
+    });
+    bus.emit("source:unavailable", { symbol: "XAUUSD", lastActive: "alltick", ts: 4 });
+    expect(seen).toEqual([
+      "div:XAUUSD:alltick",
+      "ok:XAUUSD:alltick",
+      "fo:twelvedata->alltick:primary-down",
+      "unavail:XAUUSD:alltick",
+    ]);
+  });
 });

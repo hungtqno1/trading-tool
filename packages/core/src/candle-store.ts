@@ -8,11 +8,11 @@ import type { Candle } from "./types.js";
  * - Chi luu nen M1 goc; nen khung gop (M5/M15/...) duoc tinh lai tu M1
  *   khi doc (xem getAggregated), khong luu rieng.
  * - Giu toi da 180 ngay M1 (muc 10): prune() xoa nen cu hon moc cat.
- * - Interface nay duoc thiet ke de ban luu ben (SQLite qua
- *   tauri-plugin-sql tren may Windows, Rust chi lam SQL — xem
- *   apps/desktop/src-tauri/src/main.rs) noi vao o Giai doan 3/6 ma
- *   khong doi nguoi goi. Trong pham vi nay chi co ban InMemory
- *   (chay duoc trong Node de test); KHONG implement SQLite o day.
+ * - Interface nay duoc thiet ke de ban luu ben noi vao o Giai doan 6
+ *   ma khong doi nguoi goi. GĐ6 (nhom C, ADR-0024): ban ben la
+ *   SqlJsCandleStore (./sqlite-candle-store.js, sql.js/WASM); ban
+ *   InMemory duoi day van dung cho test, dev va fallback khi SQLite
+ *   khong mo duoc.
  */
 
 export const MINUTE_MS = 60_000;
