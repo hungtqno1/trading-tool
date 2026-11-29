@@ -95,6 +95,33 @@
   padding: 2px 7px;
 }
 
+/* Preset chien luoc FR-11 (GĐ5 nhom C) — tab Canh bao, RightPanel. */
+.gp-preset-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+  flex-wrap: wrap;
+}
+
+.gp-preset-input {
+  flex: 1;
+  min-width: 120px;
+}
+
+.gp-preset-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gp-preset-meta {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
 /* Toast thong bao (App.tsx) — tu xoa sau 4 giay. */
 .gp-toast {
   position: fixed;
@@ -378,4 +405,134 @@
   border-bottom: 1px solid var(--border);
   padding: 4px 0;
   font-size: 12px;
+}
+
+/* Thong ke canh bao GD5, FR-16 (nhom A). */
+.gp-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gp-stats-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+
+.gp-stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.gp-stats-table th,
+.gp-stats-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 3px 4px;
+  text-align: left;
+}
+
+.gp-stats-table th {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.gp-stats-table td:not(:first-child),
+.gp-stats-table th:not(:first-child) {
+  text-align: right;
+}
+
+/* Man Cai dat GD5 (nhom D) — FR-20, NFR-08. */
+.gp-settings-modal {
+  width: min(680px, 92vw);
+  max-width: 680px;
+  max-height: 86vh;
+  overflow-y: auto;
+}
+
+.gp-settings-banner {
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin: 12px 0;
+  font-size: 13px;
+}
+
+.gp-settings-banner--ok {
+  background: #0e2e26;
+  border: 1px solid #26a69a;
+}
+
+.gp-settings-banner--session {
+  background: #3a2a00;
+  border: 1px solid var(--warn);
+}
+
+.gp-settings-banner--demo {
+  background: #3a2a00;
+  border: 1px solid var(--warn);
+}
+
+.gp-settings-group {
+  border-top: 1px solid var(--border);
+  padding: 10px 0 4px;
+}
+
+.gp-settings-group > strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.gp-settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.gp-settings-field label {
+  font-weight: 600;
+}
+
+.gp-settings-hint {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.gp-settings-masked {
+  font-family: monospace;
+  font-size: 13px;
+}
+
+.gp-settings-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.gp-settings-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.gp-settings-row button {
+  flex: none;
+}
+
+.gp-settings-result--ok {
+  color: #26a69a;
+  font-size: 12px;
+}
+
+.gp-settings-result--err {
+  color: #ef5350;
+  font-size: 12px;
+}
+
+.gp-settings-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
 }

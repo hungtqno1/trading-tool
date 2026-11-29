@@ -10,6 +10,13 @@ import {
   saveCurrentTemplate,
   type SavedTemplate,
 } from "../shortcuts.js";
+import {
+  chartTemplateFileName,
+  serializeChartTemplate,
+  tryParseChartTemplate,
+  upsertSavedTemplate,
+} from "../chart-template-io.js";
+import { downloadJsonFile, pickJsonFile } from "../json-file.js";
 import "../chrome.css";
 
 const TIMEFRAMES = ["M1", "M3", "M5", "M9", "M15", "M20", "M30", "M45", "H1", "H4", "D1"];
@@ -46,6 +53,7 @@ export function TopBar() {
     applyTemplate,
     openLibrary,
     openAlertDialog,
+    openSettings,
     setNotice,
   } = useAppStore();
   const activeCell = cells.find((c) => c.id === activeCellId) ?? cells[0];
@@ -95,6 +103,55 @@ export function TopBar() {
   function handleDeleteTemplate(name: string): void {
     deleteTemplate(name);
     setTemplates(loadTemplates());
+  }
+
+  /** FR-11 (GĐ5 nhóm C): xuất layout + cell hiện tại ra file .json. */
+  function handleExportTemplate(): void {
+    const { layout, cells } = useAppStore.getState();
+    const hhmm = new Date().toLocaleTimeString("vi-VN", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+    const tpl: SavedTemplate = { name: `Template ${hhmm}`, layout, cells };
+    try {
+      downloadJsonFile(chartTemplateFileName(tpl.name), serializeChartTemplate(tpl));
+      setNotice(`${tx(t, "preset.templateExported", "Đã xuất template")} "${tpl.name}"`);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err));
+    }
+    setMenuOpen(false);
+  }
+
+  /** FR-11 (GĐ5 nhóm C): nhập template từ file .json, lưu vào danh sách GĐ3 rồi áp dụng. */
+  async function handleImportTemplate(): Promise<void> {
+    setMenuOpen(false);
+    let text: string | null;
+    try {
+      text = await pickJsonFile();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    if (text === null) return; // người dùng hủy chọn file
+    const res = tryParseChartTemplate(text);
+    if (!res.ok) {
+      setNotice(res.error);
+      return;
+    }
+    if (!upsertSavedTemplate(res.template)) {
+      setNotice(
+        tx(
+          t,
+          "preset.templateSaveFailed",
+          "Không lưu được template — bộ nhớ trình duyệt không ghi được",
+        ),
+      );
+      return;
+    }
+    applyTemplate(res.template.layout, res.template.cells);
+    setTemplates(loadTemplates());
+    setNotice(`${tx(t, "preset.templateImported", "Đã nhập template")} "${res.template.name}"`);
   }
 
   async function switchSource(mode: SourceMode): Promise<void> {
@@ -174,6 +231,7 @@ export function TopBar() {
       </div>
       <span className="sep" />
       <button onClick={openLibrary}>{tx(t, "top.indicators", "Chỉ báo")}</button>
+      <button onClick={openSettings}>{tx(t, "top.settings", "Cài đặt")}</button>
       <button
         title={tx(t, "tools.bell", "Cảnh báo tại giá")}
         onClick={() => openAlertDialog({ preset: "trend-buy" })}
@@ -195,6 +253,12 @@ export function TopBar() {
               }}
             >
               {tx(t, "chrome.saveTemplate", "Lưu template hiện tại (Ctrl+S)")}
+            </button>
+            <button className="gp-template-item" onClick={handleExportTemplate}>
+              {tx(t, "preset.exportTemplate", "Xuất template (.json)")}
+            </button>
+            <button className="gp-template-item" onClick={() => void handleImportTemplate()}>
+              {tx(t, "preset.importTemplate", "Nhập template (.json)")}
             </button>
             {templates.length === 0 && (
               <div className="gp-template-empty">
