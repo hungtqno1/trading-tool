@@ -23,10 +23,12 @@ jobs:
         with:
           node-version: "22"
 
+      # Khong truyen `version:` o day: package.json goc da pin
+      # "packageManager": "pnpm@10.34.9". pnpm/action-setup@v4 loi
+      # "Multiple versions of pnpm specified" neu ca hai noi deu co
+      # version (CI #46222215257 fail o buoc nay sau 16 giay).
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: "10"
 
       - name: Setup Rust (stable)
         uses: dtolnay/rust-toolchain@stable
