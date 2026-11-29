@@ -8,8 +8,7 @@ Ngày: 2026-11-29 · Dự án: GoldPulse Desktop · Tài liệu thiết kế: §
 - Repo: https://github.com/hungtqno1/trading-tool.git — nhánh `main`
 - Commit mã nguồn GĐ3: `d72ba6f`
 - Commit biên bản này: head của push (xem báo cáo bàn giao gửi parent)
-- Trạng thái CI: xem mục 3 (chạy "Windows build" sau push — cập nhật sau khi
-  CI xong; xem biên bản sẽ được bổ sung kết quả CI khi push xong).
+- Trạng thái CI: chạy "Windows build" **#46248582959 — success** (xem mục 3).
 
 ## 2. Hướng dẫn build / cài đặt
 
@@ -85,8 +84,11 @@ xem mục 4.4.
 
 ### CI
 
-- Lần chạy "Windows build" sau push: `CI_RUN` — kết quả: `CI_RESULT`
-  (điền sau khi CI xong; .msi artifact: `MSI_STATUS`).
+- Lần chạy "Windows build" **#46248582959** (head `876399f`): **success**
+  (~6 phút, https://github.com/hungtqno1/trading-tool/actions/runs/46248582959).
+  Artifact `goldpulse-desktop-msi` **2.715.175 byte**, tạo 09:46:01Z
+  29/11/2026, chưa hết hạn (artifact id 15305585058) — tải được từ trang
+  run.
 
 ## 4. Việc đã làm
 
@@ -151,11 +153,9 @@ xem mục 4.4.
 
 - Code `apps/desktop/src` đã cập nhật xong; `vite build` thành công.
 - Artifact cần được build lại từ code mới để hiển thị giao diện biểu đồ với
-  dữ liệu Replay demo — **việc rebuild artifact do main agent thực hiện
-  bằng artifact tools (subagent GĐ3 không có quyền đó)**; điều phối viên đã
-  bàn giao code ở trạng thái build được, kèm hướng dẫn: build lại artifact
-  từ `apps/desktop/src` (chế độ Demo, không key thật) rồi kiểm tra render.
-- Trạng thái artifact sau rebuild: `ARTIFACT_STATUS` (điền sau).
+  dữ liệu Replay demo — **đã gửi yêu cầu cập nhật (artifact.edit, 29/11)**,
+  builder đang chạy nền và sẽ báo lại; cập nhật trạng thái sau khi builder
+  xong.
 
 ## 6. Việc chưa làm / làm khác + lý do
 
