@@ -93,6 +93,8 @@ function isTypingTarget(target: EventTarget | null): boolean {
  * Ctrl+S luu template; Alt+A mo dialog canh bao gia tai gia con tro
  * (GD4 — gia tick moi nhat neu khong lay duoc gia con tro). Bo qua khi
  * dang go trong input/select/textarea.
+ * Rieng Delete/Backspace xoa drawing dang chon thi xu ly trong
+ * DrawingsOverlay (chi cell active, tool cursor) — GĐ6, ADR-0025.
  */
 export function useShortcuts(): void {
   useEffect(() => {

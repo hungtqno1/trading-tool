@@ -449,6 +449,9 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
   const latestValuesRef = useRef<Record<string, string>>({});
   const prevStructureKeyRef = useRef("");
   const prevPaneSignatureRef = useRef("");
+  /** Vung zoom (logical range) hien tai — de khoi phuc cho pane moi tao
+   *  khi doi so pane (GĐ6, ADR-0025 — ton dong GĐ3). */
+  const savedRangeRef = useRef<LogicalRange | null>(null);
   const mainPrevRef = useRef<{
     firstTs: number;
     length: number;
@@ -478,6 +481,23 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
     if (markersPluginRef.current !== null) {
       markersPluginRef.current.detach();
       markersPluginRef.current = null;
+    }
+  };
+
+  /** Ap lai vung zoom da luu cho cac pane (GĐ6, ADR-0025): setData cua
+   *  series pane co the reset range ve fit-all, lam mat zoom khi doi
+   *  so pane / them-bot chi bao. Main chart khong can — series chinh
+   *  chi setData khi doi kieu nen / doi lich su. */
+  const restorePaneRanges = (): void => {
+    const range = savedRangeRef.current;
+    if (range === null) return;
+    for (const paneChart of paneChartsRef.current) {
+      if (paneChart === undefined) continue;
+      try {
+        paneChart.timeScale().setVisibleLogicalRange(range);
+      } catch {
+        /* range khong hop le voi pane nay — giu nguyen */
+      }
     }
   };
 
@@ -588,6 +608,7 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
     chart.subscribeCrosshairMove(crosshairHandler);
 
     const forwardRange = (source: IChartApi, range: LogicalRange | null): void => {
+      if (range !== null) savedRangeRef.current = range;
       if (tsGuardRef.current || range === null) return;
       tsGuardRef.current = true;
       try {
@@ -674,6 +695,7 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
           }
         });
         paneChart.timeScale().subscribeVisibleLogicalRangeChange((range: LogicalRange | null) => {
+          if (range !== null) savedRangeRef.current = range;
           if (tsGuardRef.current || range === null) return;
           tsGuardRef.current = true;
           try {
@@ -687,6 +709,17 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
             tsGuardRef.current = false;
           }
         });
+        // GĐ6 (ADR-0025): pane moi tao ke thua vung zoom hien tai thay vi
+        // ve mac dinh (fit all) — giu zoom khi doi so pane. Luc nay pane
+        // chua co series nen setData sau do co the reset range; nhanh
+        // chi bao (structural) se ap lai lan nua (restorePaneRanges).
+        if (savedRangeRef.current !== null) {
+          try {
+            paneChart.timeScale().setVisibleLogicalRange(savedRangeRef.current);
+          } catch {
+            /* range khong hop le voi pane moi — giu mac dinh */
+          }
+        }
         paneChartsRef.current[gi] = paneChart;
         created.push(paneChart);
       } else if (!needsChart && existing !== undefined) {
@@ -1032,6 +1065,8 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
       syncMarkers();
       setLatestValues({ ...latestValuesRef.current });
       setObBoxes(obDisplayBoxes(obRef.current, lastTimeMs));
+      // setData series pane vua reset range (neu co) -> ap lai zoom da luu.
+      restorePaneRanges();
       return;
     }
 
