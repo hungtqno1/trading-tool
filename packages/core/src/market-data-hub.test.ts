@@ -424,6 +424,32 @@ describe("Den trang thai nguon (source:status)", () => {
   });
 });
 
+describe("GD4 — isDataReliable voi symbol chua start()", () => {
+  it("tra false khi symbol chua tung duoc start(), bat ke candleTs", async () => {
+    const { hub } = makeHub();
+    expect(hub.isDataReliable("XAUUSD", MONDAY)).toBe(false);
+    expect(hub.isDataReliable("BTCUSDT", MONDAY)).toBe(false);
+    expect(hub.isDataReliable("ETHUSDT", 0)).toBe(false);
+    // start() symbol khac khong lam symbol nay thanh reliable.
+    const provider = new FakeProvider();
+    await hub.start("BTCUSDT", provider);
+    provider.emitStatus("connected");
+    expect(hub.isDataReliable("BTCUSDT", MONDAY)).toBe(true);
+    expect(hub.isDataReliable("XAUUSD", MONDAY)).toBe(false);
+    await hub.stop("BTCUSDT");
+  });
+
+  it("tra false tro lai sau khi stop() symbol", async () => {
+    const { hub } = makeHub();
+    const provider = new FakeProvider();
+    await hub.start("XAUUSD", provider);
+    provider.emitStatus("connected");
+    expect(hub.isDataReliable("XAUUSD", MONDAY)).toBe(true);
+    hub.stop("XAUUSD");
+    expect(hub.isDataReliable("XAUUSD", MONDAY)).toBe(false);
+  });
+});
+
 describe("Price mode", () => {
   it("vang dung bid, coin dung last", async () => {
     const { hub } = makeHub();
