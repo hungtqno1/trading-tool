@@ -90,6 +90,15 @@ importers:
         specifier: workspace:*
         version: link:../core
 
+  packages/market-context:
+    dependencies:
+      '@goldpulse/core':
+        specifier: workspace:*
+        version: link:../core
+      '@goldpulse/providers':
+        specifier: workspace:*
+        version: link:../providers
+
   packages/providers:
     dependencies:
       '@goldpulse/core':
