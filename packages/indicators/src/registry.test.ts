@@ -7,11 +7,13 @@ import {
   listIndicatorsByGroup,
 } from "./registry.js";
 
-describe("Indicator registry — du 15 chi bao chuan (muc 7, FR-09)", () => {
-  it("co dung 15 chi bao, id duy nhat", () => {
-    expect(INDICATOR_REGISTRY).toHaveLength(15);
+describe("Indicator registry — 15 chi bao chuan + 2 chi bao AI (muc 7, FR-09)", () => {
+  it("co dung 17 chi bao (15 chuan + 2 AI: ai-trend, ai-score), id duy nhat", () => {
+    expect(INDICATOR_REGISTRY).toHaveLength(17);
     const ids = INDICATOR_REGISTRY.map((i) => i.id);
-    expect(new Set(ids).size).toBe(15);
+    expect(new Set(ids).size).toBe(17);
+    expect(getIndicator("ai-trend")?.group).toBe("AI");
+    expect(getIndicator("ai-score")?.group).toBe("AI");
   });
 
   it("placement hop le: overlay hoac pane; dung vi tri theo muc 7", () => {
