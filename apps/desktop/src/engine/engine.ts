@@ -35,7 +35,13 @@ import type { IndicatorEngine } from "@goldpulse/indicators";
 // barrel export ca replay.ts — module chi chay Node vi import "node:fs" —
 // lam hong build browser (Vite). Chi 2 provider nay duoc dung o desktop.
 import { BinanceProvider } from "@goldpulse/providers/src/binance.js";
+import { TwelveDataProvider } from "@goldpulse/providers/src/twelvedata.js";
 import { MemoryReplayProvider } from "@goldpulse/providers/src/memory-replay.js";
+import {
+  createApiKeyStore,
+  createTelegramCredentialStore,
+} from "@goldpulse/providers/src/credentials.js";
+import { getCredentialStore } from "../credentials/tauriCredentialStore.js";
 import { useAppStore, type SourceMode } from "../store.js";
 import { loadDemoCandles } from "./demo-data.js";
 
@@ -43,14 +49,16 @@ import { loadDemoCandles } from "./demo-data.js";
  * Engine GD3 muc 2 — noi store <-> Hub/provider, singleton.
  * Demo: MemoryReplayProvider + fixture (4 tick/nen M1, ohlcTicks — xem
  * DEMO_SPEED_MS_PER_TICK), Hub preloadHistory false, toc do ~48 ms/nen.
- * Live: Binance cho coin; vang/bac (XAUUSD/XAGUSD)
- * chi qua Twelve Data KHI CO KEY — GD3 chua co co che nhap/luu key
- * (key thuoc Windows Credential Manager, NFR-08, man Cai dat la GD5)
- * nen vang live luon bao thieu key (den do + note), KHONG tu dung
- * du lieu khac ma khong ghi ro.
+ * Live: Binance cho coin; vang/bac (XAUUSD/XAGUSD) qua Twelve Data KHI
+ * CO KEY — key nhap o man Cai dat GD5, luu Windows Credential Manager
+ * (NFR-08). Chua co key thi vang live bao thieu key (den do + note),
+ * KHONG tu dung du lieu khac ma khong ghi ro.
  *
  * GD4 (nhom D): noi AlertEngine + NotificationDispatcher cua
  * packages/alerts vao engine — xem ADR-0015.
+ * GD5 (nhom D): Telegram + Twelve Data lay key tu CredentialStore
+ * (ADR-0020); goi refreshCredentialStatus() sau khi luu/xoa key o
+ * man Cai dat de engine mo/dong nguon vang live.
  */
 
 export const MISSING_TWELVE_DATA_KEY_NOTE =
@@ -93,6 +101,9 @@ export interface EngineHandle {
   demoFinished(): boolean;
   replayDemo(): void; // phat lai demo tu dau
   setSourceMode(mode: SourceMode): Promise<void>;
+  /** Kiem tra lai key Twelve Data trong CredentialStore (GD5, nhom D):
+   * goi sau khi luu/xoa key o man Cai dat — mo/dong nguon vang live. */
+  refreshCredentialStatus(): Promise<void>;
   onCandlesChanged(cb: () => void): () => void; // goi khi candle:update/close/patched
   /** Snapshot chi bao hien tai cho 1 ma/khung (gia + ATR(14) + cac output). */
   indicatorSnapshot(symbol: string, timeframeMinutes: number): AlertIndicatorSnapshot | null;
@@ -247,8 +258,11 @@ class Engine implements EngineHandle {
   // ---- Canh bao GD4 (nhom D) ----
   /** Nhat ky dung chung cho AlertEngine + Dispatcher (nhom B). */
   private readonly alertLog = new AlertLog();
-  /** Kenh Telegram — credential store tam tra null (GD5 moi co man nhap). */
+  /** Kenh Telegram — lay token/chatId tu CredentialStore (GD5, ADR-0020).
+   * Chua nhap thi store tra null -> kenh tat, khong goi mang (ADR-0014). */
   private readonly telegramChannel: TelegramChannel;
+  /** true khi CredentialStore co key Twelve Data (vang live mo duoc). */
+  private hasTwelveDataKey = false;
   private readonly dispatcher: NotificationDispatcher;
   /** 1 AlertEngine + 1 RuleStore + 1 provider cho moi (symbol, timeframe). */
   private readonly alertEngines = new Map<string, AlertEngine>();
@@ -265,7 +279,7 @@ class Engine implements EngineHandle {
     }
 
     this.telegramChannel = new TelegramChannel({
-      store: { getCredentials: async () => null },
+      store: createTelegramCredentialStore(getCredentialStore()),
     });
     this.dispatcher = new NotificationDispatcher({
       senders: {
@@ -331,15 +345,47 @@ class Engine implements EngineHandle {
       for (const symbol of this.wantedSymbols()) this.refreshSourceState(symbol);
     }, 1000);
 
+    // GD5 (nhom D): kiem tra key Twelve Data luc khoi dong de note
+    // thieu key chinh xac ngay tu dau (khong doi toi luc startSymbol).
+    void this.refreshCredentialStatus();
     void this.requestSync();
+  }
+
+  /**
+   * Kiem tra lai key Twelve Data trong CredentialStore (GD5, nhom D).
+   * Goi sau khi luu/xoa key o man Cai dat. Co key moi thi dong bo lai
+   * de mo nguon vang live; mat key thi dong bo lai de dong nguon.
+   */
+  async refreshCredentialStatus(): Promise<void> {
+    const hadKey = this.hasTwelveDataKey;
+    try {
+      this.hasTwelveDataKey = (await getCredentialStore().get("twelvedata")) !== null;
+    } catch {
+      this.hasTwelveDataKey = false;
+    }
+    for (const symbol of this.wantedSymbols()) {
+      if (GOLD_SYMBOLS.has(symbol)) this.refreshSourceState(symbol);
+    }
+    if (hadKey !== this.hasTwelveDataKey) {
+      this.lastSyncKey = "";
+      await this.requestSync();
+    }
   }
 
   async startSymbol(symbol: string): Promise<void> {
     if (this.disposed || this.running.has(symbol)) return;
     if (this.mode === "live" && GOLD_SYMBOLS.has(symbol)) {
-      // GD3 chua co key Twelve Data — bao thieu key, khong khoi provider.
-      this.refreshSourceState(symbol);
-      return;
+      // GD5 (nhom D): vang live mo duoc khi co key Twelve Data trong
+      // CredentialStore; chua co key thi bao thieu key, khong khoi provider.
+      try {
+        this.hasTwelveDataKey = (await getCredentialStore().get("twelvedata")) !== null;
+      } catch {
+        this.hasTwelveDataKey = false;
+      }
+      if (!this.hasTwelveDataKey) {
+        this.refreshSourceState(symbol);
+        return;
+      }
     }
     const provider = this.createProvider(symbol);
     try {
@@ -718,6 +764,13 @@ class Engine implements EngineHandle {
         ohlcTicks: true,
       });
     }
+    if (this.mode === "live" && GOLD_SYMBOLS.has(symbol)) {
+      // GD5 (nhom D): vang live qua Twelve Data voi key tu CredentialStore.
+      // hub.start() goi provider.connect() (kiem tra key) + serverTime()
+      // (dong bo dong ho NFR-07, ton 1 credit/lan start); loi thi
+      // startSymbol bat va bao den do + note loi chung chung (khong kem key).
+      return new TwelveDataProvider({ apiKeyStore: createApiKeyStore(getCredentialStore()) });
+    }
     return new BinanceProvider({ symbols: [symbol] });
   }
 
@@ -734,7 +787,9 @@ class Engine implements EngineHandle {
 
   private noteFor(symbol: string): string {
     if (this.mode === "demo") return DEMO_NOTE;
-    if (GOLD_SYMBOLS.has(symbol)) return MISSING_TWELVE_DATA_KEY_NOTE;
+    if (GOLD_SYMBOLS.has(symbol) && !this.hasTwelveDataKey) {
+      return MISSING_TWELVE_DATA_KEY_NOTE;
+    }
     return "";
   }
 
@@ -784,7 +839,9 @@ class Engine implements EngineHandle {
     if (this.disposed) return;
     const state = useAppStore.getState();
     const wanted = this.wantedSymbols();
-    const key = `${state.sourceMode}|${wanted.join(",")}`;
+    // GD5 (nhom D): key Twelve Data doi thi phai dong bo lai (mo/dong
+    // nguon vang live) du sourceMode + symbol khong doi.
+    const key = `${state.sourceMode}|${wanted.join(",")}|${this.hasTwelveDataKey ? "key" : "nokey"}`;
     if (key === this.lastSyncKey) return;
     this.lastSyncKey = key;
     if (state.sourceMode !== this.mode) {
@@ -796,11 +853,6 @@ class Engine implements EngineHandle {
     }
     for (const symbol of wanted) {
       if (!this.running.has(symbol)) {
-        // Vang live khong co provider that — van can note thieu key.
-        if (this.mode === "live" && GOLD_SYMBOLS.has(symbol)) {
-          this.refreshSourceState(symbol);
-          continue;
-        }
         await this.startSymbol(symbol);
       }
     }
