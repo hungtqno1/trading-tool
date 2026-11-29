@@ -35,15 +35,6 @@ importers:
 
   apps/desktop:
     dependencies:
-      '@goldpulse/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@goldpulse/indicators':
-        specifier: workspace:*
-        version: link:../../packages/indicators
-      '@goldpulse/providers':
-        specifier: workspace:*
-        version: link:../../packages/providers
       lightweight-charts:
         specifier: ^5.0.8
         version: 5.3.0
@@ -98,15 +89,6 @@ importers:
       '@goldpulse/core':
         specifier: workspace:*
         version: link:../core
-
-  packages/market-context:
-    dependencies:
-      '@goldpulse/core':
-        specifier: workspace:*
-        version: link:../core
-      '@goldpulse/providers':
-        specifier: workspace:*
-        version: link:../providers
 
   packages/providers:
     dependencies:
