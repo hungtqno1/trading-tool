@@ -45,7 +45,7 @@ Lệnh: `python3 scripts/train_ai_trend.py` (dùng CSV sẵn có).
 - Accuracy held-out: **0,4066**, baseline lớp đa số (down): 0,3800 —
   **khớp tuyệt đối** với `docs/ai-model.md` mục 1.6.
 - Confusion matrix khớp tuyệt đối: `[[1206, 0, 1943], [710, 0, 1553],
-  [974, 0, 2343]]`; sideways precision/recall = 0/0.
+[974, 0, 2343]]`; sideways precision/recall = 0/0.
 - Lưu ý: script v1 ghi lại `weights-v1.json` với format JSON khác
   (xuống dòng từng số) nhưng giá trị không đổi — đã restore file về
   đúng bản commit, `weights-v1.json` không thay đổi nội dung.
@@ -59,13 +59,13 @@ min 3.427,59 / max 4.198,49 (giá giảm mạnh trong cửa sổ dữ liệu).
 
 ### 2.1. Kiểm chứng từng phát hiện
 
-| # | Phát hiện ban đầu | Kết quả kiểm chứng |
-| --- | --- | --- |
-| 1 | Chuỗi liên tục 24/7, 0 khoảng trống 60 s — kể cả cuối tuần (thứ 7: 10.080 nến, chủ nhật: 9.463 nến) | **Đúng.** 0 gaps trên toàn bộ 65.623 nến; thứ 7: 10.080, chủ nhật: 9.463 nến. Thị trường vàng đóng cửa Fri 22:00 → Sun 22:00 UTC theo đặc tả GD1 §6, nhưng file vẫn có nến. |
-| 2 | Nến cuối tuần gần như đứng yên: median \|close−open\| thứ 7+chủ nhật ≈ 0,056 so với thứ 2–thứ 6 ≈ 0,98 (~18 lần) | **Đúng.** Thứ 7: 0,0547; chủ nhật: 0,0576; thứ 2–thứ 6: 0,9793 (≈ 18 lần). Bổ sung: mean true range trong cửa sổ đóng cửa 0,1356 so với giờ mở cửa 1,9754 (≈ 14,6 lần); median \|close[t]−close[t−1]\| đóng cửa 0,0828 so với mở cửa 0,8175 (≈ 10 lần). |
-| 3 | open[t] hầu như không bao giờ bằng close[t−1] (XAU: 100%, BTC: 48,7%) | **Cần sửa số và cách diễn giải.** Đo lại: XAU open[t]==close[t−1] đúng **0,0% (1/65.622)**; BTC **51,3%** (không phải 48,7% — chênh lệch có thể do cách đếm; số đo lại là 51,3% toàn tập, 51,0% riêng thứ 2–thứ 6). **Đây là khác biệt quy ước feed, không phải lỗi dữ liệu:** XAU thứ 2–thứ 6 có median \|open[t]−close[t−1]\| = 0,3438 (mean 0,5184) — open là giá quote đầu phút, không phải close phút trước; BTC (Binance, 2 chữ số thập phân) có median 0,00 / mean 0,0396 nên trùng nhau thường xuyên do làm tròn. Không có bằng chứng đây là dữ liệu sai; các đặc trưng dùng close nên không bị ảnh hưởng trực tiếp. |
-| 4 | open lặp lại đúng giá trị ở lag 6 giờ trong ~10% trường hợp (thứ 7: ~19%) | **Đúng và còn nặng hơn khi tách theo ngày.** Toàn tập 10,12%; thứ 7: 19,20%; **chủ nhật: 49,32%**; thứ 2–thứ 6: **0,00%**; BTC: 0,01%. Bằng chứng mạnh hơn: số giá trị open khác nhau mỗi chủ nhật chỉ ~200–280 / 1.440 nến (18/10: 283; 25/10: 282; 01/11: 196; 08/11: 254; 15/11: 243; 22/11: 224); **chủ nhật 29/11: đúng 1 giá trị open (3.654,50994) cho cả 823 nến** — open đóng băng cả ngày trong khi close vẫn nhúc nhích (8.223 close khác nhau / 9.463 nến chủ nhật). 12 nến đầu tiên của chủ nhật 18/10 đều có open = 4.164,6711. Open cuối tuần là một mốc neo cũ lặp lại, không phải giá giao dịch. |
-| 5 | Giá giảm mạnh: close ~4.112 → ~3.654, min 3.427 / max 4.198 | **Đúng.** Close đầu 4.111,86; cuối 3.654,48; min 3.427,59; max 4.198,49. Toàn bộ cửa sổ 45 ngày là một xu hướng giảm lớn với các nhịp hồi — hệ quả: lớp down chiếm đa số trong nhiều cửa sổ, baseline "luôn đoán down" bị đẩy lên cao (55% ở H=60 trên validation). |
+| #   | Phát hiện ban đầu                                                                                                | Kết quả kiểm chứng                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Chuỗi liên tục 24/7, 0 khoảng trống 60 s — kể cả cuối tuần (thứ 7: 10.080 nến, chủ nhật: 9.463 nến)              | **Đúng.** 0 gaps trên toàn bộ 65.623 nến; thứ 7: 10.080, chủ nhật: 9.463 nến. Thị trường vàng đóng cửa Fri 22:00 → Sun 22:00 UTC theo đặc tả GD1 §6, nhưng file vẫn có nến.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 2   | Nến cuối tuần gần như đứng yên: median \|close−open\| thứ 7+chủ nhật ≈ 0,056 so với thứ 2–thứ 6 ≈ 0,98 (~18 lần) | **Đúng.** Thứ 7: 0,0547; chủ nhật: 0,0576; thứ 2–thứ 6: 0,9793 (≈ 18 lần). Bổ sung: mean true range trong cửa sổ đóng cửa 0,1356 so với giờ mở cửa 1,9754 (≈ 14,6 lần); median \|close[t]−close[t−1]\| đóng cửa 0,0828 so với mở cửa 0,8175 (≈ 10 lần).                                                                                                                                                                                                                                                                                                                                                                      |
+| 3   | open[t] hầu như không bao giờ bằng close[t−1] (XAU: 100%, BTC: 48,7%)                                            | **Cần sửa số và cách diễn giải.** Đo lại: XAU open[t]==close[t−1] đúng **0,0% (1/65.622)**; BTC **51,3%** (không phải 48,7% — chênh lệch có thể do cách đếm; số đo lại là 51,3% toàn tập, 51,0% riêng thứ 2–thứ 6). **Đây là khác biệt quy ước feed, không phải lỗi dữ liệu:** XAU thứ 2–thứ 6 có median \|open[t]−close[t−1]\| = 0,3438 (mean 0,5184) — open là giá quote đầu phút, không phải close phút trước; BTC (Binance, 2 chữ số thập phân) có median 0,00 / mean 0,0396 nên trùng nhau thường xuyên do làm tròn. Không có bằng chứng đây là dữ liệu sai; các đặc trưng dùng close nên không bị ảnh hưởng trực tiếp. |
+| 4   | open lặp lại đúng giá trị ở lag 6 giờ trong ~10% trường hợp (thứ 7: ~19%)                                        | **Đúng và còn nặng hơn khi tách theo ngày.** Toàn tập 10,12%; thứ 7: 19,20%; **chủ nhật: 49,32%**; thứ 2–thứ 6: **0,00%**; BTC: 0,01%. Bằng chứng mạnh hơn: số giá trị open khác nhau mỗi chủ nhật chỉ ~200–280 / 1.440 nến (18/10: 283; 25/10: 282; 01/11: 196; 08/11: 254; 15/11: 243; 22/11: 224); **chủ nhật 29/11: đúng 1 giá trị open (3.654,50994) cho cả 823 nến** — open đóng băng cả ngày trong khi close vẫn nhúc nhích (8.223 close khác nhau / 9.463 nến chủ nhật). 12 nến đầu tiên của chủ nhật 18/10 đều có open = 4.164,6711. Open cuối tuần là một mốc neo cũ lặp lại, không phải giá giao dịch.            |
+| 5   | Giá giảm mạnh: close ~4.112 → ~3.654, min 3.427 / max 4.198                                                      | **Đúng.** Close đầu 4.111,86; cuối 3.654,48; min 3.427,59; max 4.198,49. Toàn bộ cửa sổ 45 ngày là một xu hướng giảm lớn với các nhịp hồi — hệ quả: lớp down chiếm đa số trong nhiều cửa sổ, baseline "luôn đoán down" bị đẩy lên cao (55% ở H=60 trên validation).                                                                                                                                                                                                                                                                                                                                                          |
 
 ### 2.2. Quyết định: LOẠI nến trong cửa sổ đóng cửa khỏi train/val/held-out
 
@@ -157,12 +157,12 @@ kết luận vượt trội.
 
 ### 5.1. Chân trời dài hơn (cùng 10 đặc trưng gốc, logreg, L2=1e-3)
 
-| H | n (val) | Accuracy val | Baseline đa số | Δ | Gating conf≥0,5 (coverage / acc) |
-| --- | --- | --- | --- | --- | --- |
-| 5 | 7.549 | 0,3806 | 0,3950 (down) | −1,44 | 0% / — (không mẫu nào conf ≥ 0,5) |
-| 15 | 7.537 | 0,4702 | 0,4766 (down) | −0,64 | 0,86% / 0,5077 |
-| 60 | 7.483 | 0,5506 | 0,5502 (down) | **+0,04** | **38,57% / 0,6071** |
-| 120 (thêm, ngoài yêu cầu) | 7.411 | 0,6134 | 0,6164 (down) | −0,30 | 87,63% / 0,6198 |
+| H                         | n (val) | Accuracy val | Baseline đa số | Δ         | Gating conf≥0,5 (coverage / acc)  |
+| ------------------------- | ------- | ------------ | -------------- | --------- | --------------------------------- |
+| 5                         | 7.549   | 0,3806       | 0,3950 (down)  | −1,44     | 0% / — (không mẫu nào conf ≥ 0,5) |
+| 15                        | 7.537   | 0,4702       | 0,4766 (down)  | −0,64     | 0,86% / 0,5077                    |
+| 60                        | 7.483   | 0,5506       | 0,5502 (down)  | **+0,04** | **38,57% / 0,6071**               |
+| 120 (thêm, ngoài yêu cầu) | 7.411   | 0,6134       | 0,6164 (down)  | −0,30     | 87,63% / 0,6198                   |
 
 Nhận xét:
 
@@ -198,20 +198,20 @@ Nhận xét:
 Định nghĩa chính xác 4 đặc trưng mới (chỉ dùng nến M5/M15 **đã đóng**
 tại thời điểm `t` — thanh chứa `t` chưa đóng thì không dùng):
 
-| # | Tên | Định nghĩa |
-| --- | --- | --- |
-| 11 | `ema21_slope_m5_atr` | `(EMA21_M5[k] − EMA21_M5[k−1]) / ATR[t]`, `k` = thanh M5 đã đóng cuối cùng tại `t` |
-| 12 | `ret15_atr` | `(c[t] − c[t−15]) / ATR[t]` |
-| 13 | `ret60_atr` | `(c[t] − c[t−60]) / ATR[t]` |
-| 14 | `rsi_m15_centered` | `(RSI14 trên nến M15[k] − 50) / 50`, `k` = thanh M15 đã đóng cuối cùng tại `t` |
+| #   | Tên                  | Định nghĩa                                                                         |
+| --- | -------------------- | ---------------------------------------------------------------------------------- |
+| 11  | `ema21_slope_m5_atr` | `(EMA21_M5[k] − EMA21_M5[k−1]) / ATR[t]`, `k` = thanh M5 đã đóng cuối cùng tại `t` |
+| 12  | `ret15_atr`          | `(c[t] − c[t−15]) / ATR[t]`                                                        |
+| 13  | `ret60_atr`          | `(c[t] − c[t−60]) / ATR[t]`                                                        |
+| 14  | `rsi_m15_centered`   | `(RSI14 trên nến M15[k] − 50) / 50`, `k` = thanh M15 đã đóng cuối cùng tại `t`     |
 
 So sánh trên **cùng tập mẫu** (first_idx = 224 cho cả hai để công
 bằng — bộ mở rộng cần warmup 224 nến cho RSI M15):
 
-| H | Base (10 f.) | Mở rộng (14 f.) | Chênh lệch |
-| --- | --- | --- | --- |
-| 5 | 0,3810 (n=7.515) | 0,3827 (n=7.345*) | **+0,17** |
-| 60 | 0,5480 (n=7.449) | 0,5449 (n=7.279*) | −0,31 |
+| H   | Base (10 f.)     | Mở rộng (14 f.)   | Chênh lệch |
+| --- | ---------------- | ----------------- | ---------- |
+| 5   | 0,3810 (n=7.515) | 0,3827 (n=7.345*) | **+0,17**  |
+| 60  | 0,5480 (n=7.449) | 0,5449 (n=7.279*) | −0,31      |
 
 \* n khác nhau một chút do quy tắc loại cuối tuần với lookback 224
 thay vì 54 — chênh lệch nằm trong nhiễu. **Kết luận: đặc trưng đa
@@ -222,19 +222,19 @@ hơn bản gốc (38,57% / 0,6071).
 
 ### 5.4. Model nhỏ khác (numpy tự viết; sklearn KHÔNG có sẵn trên máy)
 
-| Model | H | Accuracy val | Baseline | Δ | Ghi chú |
-| --- | --- | --- | --- | --- | --- |
-| logreg (gốc) | 5 | 0,3806 | 0,3950 | −1,44 | tham chiếu |
-| logreg-poly2 (mở rộng bậc 2: x, x², xᵢxⱼ = 65 đặc trưng) | 5 | **0,3920** | 0,3950 | −0,30 | tốt nhất ở H=5; sideways được đoán 102 lần (P 0,4216 / R 0,0208) — lần đầu sideways có precision khác 0 |
-| logreg-poly2 | 60 | 0,5384 | 0,5502 | −1,18 | tệ hơn logreg gốc ở H=60 |
-| CART depth 4, min_leaf 200 | 5 | 0,3905 | 0,3950 | −0,45 | sideways được đoán 267 lần (P 0,2996 / R 0,0387) |
-| CART depth 3 | 5 | 0,3827 | 0,3950 | −1,23 | — |
-| CART depth 4 | 60 | 0,5277 | 0,5502 | −2,25 | tệ nhất ở H=60 |
-| SAMME boosting (30 cây sâu 2) | 5 | 0,3857 | 0,3950 | −0,93 | sideways được đoán 95 lần |
-| logreg L2=0,01 | 5 | 0,3851 | 0,3950 | −0,99 | — |
-| logreg L2=0,1 | 5 | 0,3879 | 0,3950 | −0,72 | — |
-| logreg-poly2 L2=0,01 | 5 | 0,3917 | 0,3950 | −0,33 | ≈ poly2 L2=1e-3 |
-| logreg-poly2 L2=0,1 | 5 | 0,3875 | 0,3950 | −0,75 | — |
+| Model                                                    | H   | Accuracy val | Baseline | Δ     | Ghi chú                                                                                                 |
+| -------------------------------------------------------- | --- | ------------ | -------- | ----- | ------------------------------------------------------------------------------------------------------- |
+| logreg (gốc)                                             | 5   | 0,3806       | 0,3950   | −1,44 | tham chiếu                                                                                              |
+| logreg-poly2 (mở rộng bậc 2: x, x², xᵢxⱼ = 65 đặc trưng) | 5   | **0,3920**   | 0,3950   | −0,30 | tốt nhất ở H=5; sideways được đoán 102 lần (P 0,4216 / R 0,0208) — lần đầu sideways có precision khác 0 |
+| logreg-poly2                                             | 60  | 0,5384       | 0,5502   | −1,18 | tệ hơn logreg gốc ở H=60                                                                                |
+| CART depth 4, min_leaf 200                               | 5   | 0,3905       | 0,3950   | −0,45 | sideways được đoán 267 lần (P 0,2996 / R 0,0387)                                                        |
+| CART depth 3                                             | 5   | 0,3827       | 0,3950   | −1,23 | —                                                                                                       |
+| CART depth 4                                             | 60  | 0,5277       | 0,5502   | −2,25 | tệ nhất ở H=60                                                                                          |
+| SAMME boosting (30 cây sâu 2)                            | 5   | 0,3857       | 0,3950   | −0,93 | sideways được đoán 95 lần                                                                               |
+| logreg L2=0,01                                           | 5   | 0,3851       | 0,3950   | −0,99 | —                                                                                                       |
+| logreg L2=0,1                                            | 5   | 0,3879       | 0,3950   | −0,72 | —                                                                                                       |
+| logreg-poly2 L2=0,01                                     | 5   | 0,3917       | 0,3950   | −0,33 | ≈ poly2 L2=1e-3                                                                                         |
+| logreg-poly2 L2=0,1                                      | 5   | 0,3875       | 0,3950   | −0,75 | —                                                                                                       |
 
 **Kết luận: không model nào vượt baseline.** Poly2 và cây depth-4
 cải thiện ~+1 điểm so với logreg gốc ở H=5 nhưng vẫn dưới baseline
@@ -248,12 +248,12 @@ giữ logreg tuyến tính như v1.
 
 Mục đích: khắc phục suy biến lớp sideways của v1. Kết quả trên val H=5:
 
-| m_sideways | Accuracy val | Số mẫu đoán sideways |
-| --- | --- | --- |
-| 1,0 (gốc) | 0,3806 | 0 / 7.549 |
-| 1,5 | 0,2928 | 6.377 / 7.549 |
-| 2,0 | 0,2738 | 7.548 / 7.549 |
-| 3,0 / 5,0 | 0,2737 | 7.549 / 7.549 (đoán toàn sideways) |
+| m_sideways | Accuracy val | Số mẫu đoán sideways               |
+| ---------- | ------------ | ---------------------------------- |
+| 1,0 (gốc)  | 0,3806       | 0 / 7.549                          |
+| 1,5        | 0,2928       | 6.377 / 7.549                      |
+| 2,0        | 0,2738       | 7.548 / 7.549                      |
+| 3,0 / 5,0  | 0,2737       | 7.549 / 7.549 (đoán toàn sideways) |
 
 Nhân 1,5 đã lật 84% dự đoán sang sideways và accuracy rơi ~9 điểm —
 p_sideways thường là xác suất lớn thứ hai, sát với argmax, nên một hệ
@@ -265,10 +265,10 @@ biệt "đi ngang" với "tăng/giảm nhẹ". Ở H=60, m ≤ 3 không đổi g
 ### 5.6. Hiệu chuẩn confidence (validation, cấu hình được chọn H=60)
 
 | Bin confidence | Số dự đoán | Confidence TB | Tỷ lệ argmax đúng |
-| --- | --- | --- | --- |
-| 0,4–0,5 | 4.597 | 0,4822 | 0,5151 |
-| 0,5–0,6 | 2.886 | 0,5180 | 0,6071 |
-| 0,3–0,4 / ≥0,6 | 0 | — | — |
+| -------------- | ---------- | ------------- | ----------------- |
+| 0,4–0,5        | 4.597      | 0,4822        | 0,5151            |
+| 0,5–0,6        | 2.886      | 0,5180        | 0,6071            |
+| 0,3–0,4 / ≥0,6 | 0          | —             | —                 |
 
 Confidence có phân biệt được một chút (bin 0,5–0,6 đúng 60,7% so với
 bin 0,4–0,5 đúng 51,5%) — nhưng xem mục 7: hiệu ứng này **không tái
@@ -306,20 +306,20 @@ horizon/training metadata; `version: "v2-candidate"`).
 
 **Kết quả held-out duy nhất (20/11 10:58 → 27/11 20:59 UTC, n=7.688):**
 
-| Chỉ số | Giá trị |
-| --- | --- |
-| Accuracy | **0,4627** (3.557/7.688) |
-| Baseline lớp đa số (down, 46,32%) | 0,4632 |
-| Δ so với baseline | **−0,05 điểm** |
-| Phân bổ lớp thật | up 3.351 (43,6%) / sideways 776 (10,1%) / down 3.561 (46,3%) |
+| Chỉ số                            | Giá trị                                                      |
+| --------------------------------- | ------------------------------------------------------------ |
+| Accuracy                          | **0,4627** (3.557/7.688)                                     |
+| Baseline lớp đa số (down, 46,32%) | 0,4632                                                       |
+| Δ so với baseline                 | **−0,05 điểm**                                               |
+| Phân bổ lớp thật                  | up 3.351 (43,6%) / sideways 776 (10,1%) / down 3.561 (46,3%) |
 
 Confusion (hàng=true, cột=pred; up/sideways/down):
 
-|  | pred up | pred sideways | pred down |
-| --- | --- | --- | --- |
-| true up (3.351) | 37 | 0 | 3.314 |
-| true sideways (776) | 14 | 0 | 762 |
-| true down (3.561) | 41 | 0 | 3.520 |
+|                     | pred up | pred sideways | pred down |
+| ------------------- | ------- | ------------- | --------- |
+| true up (3.351)     | 37      | 0             | 3.314     |
+| true sideways (776) | 14      | 0             | 762       |
+| true down (3.561)   | 41      | 0             | 3.520     |
 
 Precision/recall/F1: up 0,4022 / 0,0110 / 0,0215; sideways **0 / 0 /
 0**; down 0,4634 / 0,9885 / 0,6310. Mô hình đoán down 7.596/7.688
@@ -328,21 +328,21 @@ up chỉ được đoán 92 lần.
 
 Calibration held-out:
 
-| Bin confidence | Số dự đoán | Confidence TB | Tỷ lệ đúng |
-| --- | --- | --- | --- |
-| 0,4–0,5 | 3.115 | 0,4838 | 0,5098 |
-| 0,5–0,6 | 4.453 | 0,5283 | **0,4287** |
-| 0,6–0,7 | 105 | 0,6409 | 0,4286 |
-| 0,7–0,8 | 15 | 0,7085 | 1,0000 (n quá nhỏ) |
+| Bin confidence | Số dự đoán | Confidence TB | Tỷ lệ đúng         |
+| -------------- | ---------- | ------------- | ------------------ |
+| 0,4–0,5        | 3.115      | 0,4838        | 0,5098             |
+| 0,5–0,6        | 4.453      | 0,5283        | **0,4287**         |
+| 0,6–0,7        | 105        | 0,6409        | 0,4286             |
+| 0,7–0,8        | 15         | 0,7085        | 1,0000 (n quá nhỏ) |
 
 Gating held-out (kèm coverage — không giấu):
 
-| Ngưỡng | Coverage | Accuracy trên mẫu được dự báo |
-| --- | --- | --- |
-| conf ≥ 0,4 | 100% (7.688) | 0,4627 |
+| Ngưỡng     | Coverage       | Accuracy trên mẫu được dự báo  |
+| ---------- | -------------- | ------------------------------ |
+| conf ≥ 0,4 | 100% (7.688)   | 0,4627                         |
 | conf ≥ 0,5 | 59,48% (4.573) | **0,4306** (thấp hơn toàn tập) |
-| conf ≥ 0,6 | 1,56% (120) | 0,5000 |
-| conf ≥ 0,7 | 0,20% (15) | 1,0000 (15 mẫu — vô nghĩa) |
+| conf ≥ 0,6 | 1,56% (120)    | 0,5000                         |
+| conf ≥ 0,7 | 0,20% (15)     | 1,0000 (15 mẫu — vô nghĩa)     |
 
 **Đối chiếu val → held-out:** trên validation, bin tin cậy cao
 (0,5–0,6) đúng 60,7%; trên held-out cùng bin chỉ đúng 42,9% — hiệu
@@ -363,15 +363,15 @@ sẽ là một lần nhìn held-out nữa).
 
 **Không, theo mọi định nghĩa hợp lý đã thử:**
 
-| Định nghĩa | Số đo tốt nhất | Kết quả |
-| --- | --- | --- |
-| Accuracy toàn tập, H=5 | 0,3920 (poly2, val) / 0,3865 (v1 transfer, held-out) | Không |
-| Accuracy toàn tập, H=15 | 0,4702 (val) | Không |
-| Accuracy toàn tập, H=60 | 0,5506 (val) / **0,4627 (held-out, số chốt)** | Không |
-| Accuracy toàn tập, H=120 | 0,6134 (val) | Không |
-| Accuracy ở ngưỡng tin cậy ≥0,5 (kèm coverage) | 0,6071 @ 38,6% coverage (H=60, val) — **không tái lập trên held-out: 0,4306 @ 59,5%** | Không |
-| Accuracy ở ngưỡng tin cậy ≥0,6 / ≥0,7 | 0,7273 @ 11 mẫu (poly2 H=5, val) / 1,0 @ 15 mẫu (H=60, held-out) | Vô nghĩa thống kê |
-| Accuracy nhị phân up/down (bỏ mẫu sideways) | ≈ 0,602 trên val H=60 — nhưng baseline "luôn đoán down" trên cùng tập con cũng ≈ 0,601 | Không hơn baseline |
+| Định nghĩa                                    | Số đo tốt nhất                                                                         | Kết quả            |
+| --------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------ |
+| Accuracy toàn tập, H=5                        | 0,3920 (poly2, val) / 0,3865 (v1 transfer, held-out)                                   | Không              |
+| Accuracy toàn tập, H=15                       | 0,4702 (val)                                                                           | Không              |
+| Accuracy toàn tập, H=60                       | 0,5506 (val) / **0,4627 (held-out, số chốt)**                                          | Không              |
+| Accuracy toàn tập, H=120                      | 0,6134 (val)                                                                           | Không              |
+| Accuracy ở ngưỡng tin cậy ≥0,5 (kèm coverage) | 0,6071 @ 38,6% coverage (H=60, val) — **không tái lập trên held-out: 0,4306 @ 59,5%**  | Không              |
+| Accuracy ở ngưỡng tin cậy ≥0,6 / ≥0,7         | 0,7273 @ 11 mẫu (poly2 H=5, val) / 1,0 @ 15 mẫu (H=60, held-out)                       | Vô nghĩa thống kê  |
+| Accuracy nhị phân up/down (bỏ mẫu sideways)   | ≈ 0,602 trên val H=60 — nhưng baseline "luôn đoán down" trên cùng tập con cũng ≈ 0,601 | Không hơn baseline |
 
 **Vì sao (bằng chứng số liệu):**
 
