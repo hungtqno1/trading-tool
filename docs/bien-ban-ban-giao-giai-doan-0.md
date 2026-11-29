@@ -12,18 +12,19 @@ Tài liệu thiết kế: `Ta_i_lie__u_kie__n_tru_c___thie__t_ke_____App_Trading
   (do người dùng cung cấp ngày 2026-11-29; remote `origin` đã gắn vào repo
   local — kiểm chứng bằng `git remote -v`).
 - **Mã nguồn local: `~/workspace/goldpulse/`** (monorepo pnpm, Git local).
-- **Commit/tag Giai đoạn 0:** tag `v0.1.0-phase0` = `83b3c18`
+- **Commit/tag Giai đoạn 0:** tag `v0.1.0-phase0` = `83b3c18` local
   ("Fix YAML quoting in windows.yml"). 3 commit scaffold + 1 commit cập nhật
   liên kết repo và biên bản này (xem `git log`).
-- ⚠️ **CHƯA ĐẨY CODE LÊN GITHUB.** Đã kiểm chứng ngày 2026-11-29:
-  `GIT_TERMINAL_PROMPT=0 git ls-remote https://github.com/hungtqno1/trading-tool.git`
-  → `fatal: could not read Username for 'https://github.com'` (exit 128):
-  đọc ẩn danh bị GitHub hỏi tài khoản — nhiều khả năng repo đang để riêng tư.
-  Nội dung hiện có trong repo **chưa xác minh** (không biết trống hay đã có
-  code), nên không bịa thêm gì về repo. **Bước đẩy code cần quyền truy cập
-  GitHub của người dùng** (xác thực rồi `git push -u origin main --tags`).
-  Khi push xong, workflow `.github/workflows/windows.yml` sẽ tự chạy trên
-  runner `windows-latest` và build file `.msi`.
+- **ĐÃ ĐẨY CODE LÊN GITHUB (29/11/2026, ~10:51).** Đẩy qua Git Data API
+  (SSH bị proxy của máy ảo chặn; token fine-grained PAT của người dùng,
+  đã thêm quyền Workflows: Read and write vì push chạm
+  `.github/workflows`). Remote `main` = `da94569` lúc đầu, sau 3 lần sửa
+  CI (xem mục 4, các mục 11–13) hiện tại = `aa64672` (7 commit local).
+  Lưu ý: helper đẩy rebuild lại toàn bộ chuỗi commit trên đầu nhánh hiện
+  tại nên SHA remote khác SHA local, nhưng nội dung từng commit giống hệt;
+  tag `v0.1.0-phase0` vẫn trỏ vào commit mang đúng nội dung Giai đoạn 0
+  (remote `50bee07`, tổ tiên của main). Kiểm chứng: `git ls-remote` ẩn
+  danh và API `refs` đều trả đúng SHA.
 - **Bản web chạy được (Giai đoạn 0):** web artifact slug `goldpulse-desktop`
   (v1, live) — khung giao diện trống đúng layout mục 9, cùng mã React/TypeScript
   với `apps/desktop/src`. Mở được ngay trong Muse; không thay thế bộ cài `.msi`.
@@ -80,22 +81,24 @@ Chi tiết provider: xem `docs/providers-verification.md`.
 
 ## 4. Việc chưa làm / làm khác tài liệu (kèm lý do)
 
-1. **Chưa có file `.msi` thật; CI chưa từng chạy xanh.** Muse chạy trên máy ảo
-   Linux, không có Rust/cargo, không xuất được `.msi` ký số. Đã ghi
-   `docs/adr/0001-web-artifact-truoc-tauri-msi.md`: Giai đoạn 0 giao bản web
+1. **File `.msi` thật ĐÃ CÓ; CI ĐÃ XANH (29/11/2026, ~11:24).**
+   Lần chạy CI thứ 4 "Windows build" #46224271150 (head `aa64672`) kết
+   luận success; artifact `goldpulse-desktop-msi` 2.603.239 byte (~2,48 MB),
+   tạo 04:24:09Z, chưa hết hạn — tải tại trang lần chạy (mục Artifacts).
+   Trước đó 3 lần chạy thất bại, mỗi lần sửa một lỗi (xem các mục 11–13).
+   Việc còn lại: mở file `.msi` trên máy Windows 10/11 thật để kiểm tra
+   cài đặt và mở ra cửa sổ trống (TC-15) — thuộc về người dùng / Giai đoạn 6.
+   Đã ghi `docs/adr/0001-web-artifact-truoc-tauri-msi.md`: Giai đoạn 0 giao bản web
    artifact trước; Tauri + CI chuẩn bị sẵn, build `.msi` trên GitHub Actions
-   sau khi đẩy code lên repo trên. Việc cài/chạy trên Windows 10/11 thật
-   (TC-15) thuộc về người dùng / Giai đoạn 6.
-2. **Chưa đẩy code lên GitHub** (xem mục 1): đọc ẩn danh bị hỏi tài khoản,
-   nhiều khả năng repo riêng tư; cần quyền truy cập GitHub của người dùng.
-3. **Code signing chỉ là bước placeholder** trong CI (`if: false`) — chưa có
+   sau khi đẩy code lên repo trên.
+2. **Code signing chỉ là bước placeholder** trong CI (`if: false`) — chưa có
    chứng thư + secrets, không bịa secret nào.
-4. **Chưa gọi mạng thật, chưa xử lý API key.** 5 adapter là skeleton ném lỗi
+3. **Chưa gọi mạng thật, chưa xử lý API key.** 5 adapter là skeleton ném lỗi
    `not implemented in Phase 0`; chỉ `ReplayProvider` hoạt động (đọc CSV
    fixture). Không hard-code key, không ghi key vào log. Công thức toán 15
    chỉ báo chưa implement (Giai đoạn 2); engine cảnh báo đầy đủ chưa
    implement (Giai đoạn 4); backtest chỉ stub (Giai đoạn 5).
-5. **Tài liệu thiết kế ghi sai / lỗi thời về provider** (đã kiểm chứng trên
+4. **Tài liệu thiết kế ghi sai / lỗi thời về provider** (đã kiểm chứng trên
    docs chính thức ngày 29/11/2026, chi tiết trong
    `docs/providers-verification.md`):
    - AllTick "gói free có tick realtime" là **sai** — gói free chỉ có latest
@@ -110,28 +113,49 @@ Chi tiết provider: xem `docs/providers-verification.md`.
      (hai nguồn chính thức mâu thuẫn mức trần/sàn).
    - Khuyến nghị: coin dùng Binance ($0); vàng dev/test dùng Twelve Data
      free, production cần Pro.
-6. **Fixture CSV ban đầu sai mốc thời gian** (base epoch ra 06/11/2026 thay vì
+5. **Fixture CSV ban đầu sai mốc thời gian** (base epoch ra 06/11/2026 thay vì
    28/11/2026) — đã sửa thành `1795824000000` = 2026-11-28 00:00:00 UTC.
-7. **pnpm chưa có sẵn trên máy ảo** — đã cài pnpm 10.34.9 qua npm global;
+6. **pnpm chưa có sẵn trên máy ảo** — đã cài pnpm 10.34.9 qua npm global;
    dùng đúng pnpm workspaces như mục 10 (không rơi về npm workspaces).
-8. **Quirk filesystem VM:** `pnpm add` lỗi `EPERM chown` trên lockfile —
+7. **Quirk filesystem VM:** `pnpm add` lỗi `EPERM chown` trên lockfile —
    xử lý bằng cách thêm tay 2 dep vào `package.json`, xóa lockfile và
    `pnpm install` lại.
-9. **YAML workflow từng lỗi parse** (dấu `:` trong plain scalar) — đã sửa
+8. **YAML workflow từng lỗi parse** (dấu `:` trong plain scalar) — đã sửa
    bằng cách quote toàn bộ giá trị `run:`, đã xác minh `yaml.safe_load` OK
    (11 bước).
-10. **Coverage lần đầu chỉ 73,42%** (dưới ngưỡng 80% tự đặt, do các file
-    skeleton chưa được import) — đã bổ sung test cho toàn bộ 5 adapter
-    skeleton, `createStatusSubject`, `timeframeToMs`, subscribe/unsubscribe
-    của Replay → lên 96%+.
+9. **Coverage lần đầu chỉ 73,42%** (dưới ngưỡng 80% tự đặt, do các file
+   skeleton chưa được import) — đã bổ sung test cho toàn bộ 5 adapter
+   skeleton, `createStatusSubject`, `timeframeToMs`, subscribe/unsubscribe
+   của Replay → lên 96%+.
+10. **CI lần 1 thất bại ở "Setup pnpm"** (run #46222215257, 16 giây):
+    workflow truyền `version: "10"` cho `pnpm/action-setup@v4` trong khi
+    `package.json` gốc đã pin `packageManager: pnpm@10.34.9` — action báo
+    lỗi "Multiple versions of pnpm specified". Đã sửa: bỏ `version:` khỏi
+    workflow, packageManager là nguồn duy nhất (commit `2c066e3`).
+11. **CI lần 2 thất bại ở "Build Tauri (.msi)"** (run #46222643233):
+    `tauri-build` báo `icons/icon.ico not found` — thư mục
+    `src-tauri/icons/` không tồn tại. Đã sửa: tạo bộ icon bằng
+    `tauri icon` từ ảnh nguồn 1024×1024 tự vẽ (nền xanh đậm + nến vàng +
+    đường pulse — icon tạm, thay bằng logo thật sau nếu muốn), giữ lại bộ
+    chuẩn desktop 7 file (`icon.png`, `32x32.png`, `64x64.png`,
+    `128x128.png`, `128x128@2x.png`, `icon.ico`, `icon.icns`), bỏ các
+    file iOS/Android/AppX thừa (commit `7c8485c`).
+12. **CI lần 3 thất bại ở bước đóng gói MSI** (run #46223392461): app đã
+    biên dịch xong thành `.exe` nhưng WiX báo "Couldn't find a .ico icon"
+    — `tauri.conf.json` mục `bundle` không có khóa `icon` (danh sách mặc
+    định của Tauri 2 chỉ gồm PNG, WiX bắt buộc cần `.ico`). Đã sửa: thêm
+    khóa `icon` gồm 5 file vào mục `bundle` (commit `ee29ce4`). Lần chạy
+    CI thứ 4 sau đó xanh (xem mục 1).
 
 ## Kết luận Giai đoạn 0
 
 Tiêu chí xong theo mục 11 ("CI xanh; tải về được file .msi mở ra cửa sổ
-trống") đạt **một phần**: scaffold + test + giao diện trống đã xong và kiểm
-chứng được; phần `.msi` và CI xanh **chưa đạt** vì chưa có repo để push
-(chỉ còn thiếu bước đẩy code — cần quyền GitHub của người dùng) và chưa có
-chứng thư ký số. Đề xuất: người dùng xác thực GitHub và đẩy code
-(`git push -u origin main --tags`), sau đó kiểm tra lần chạy CI đầu tiên;
-nếu CI xanh và tải được `.msi` mở ra cửa sổ trống thì Giai đoạn 0 coi như
-hoàn tất, chuyển sang Giai đoạn 1.
+trống") đạt **đầy đủ ở phía build**: scaffold + test + giao diện trống đã
+xong và kiểm chứng được; CI xanh, file `.msi` đã tải được (run #46224271150,
+artifact `goldpulse-desktop-msi` 2.603.239 byte). Phần còn lại là kiểm tra
+trên máy Windows thật: cài `.msi` và mở ra cửa sổ trống (TC-15) — thuộc về
+người dùng / Giai đoạn 6; code signing vẫn là placeholder (chưa có chứng
+thư). Đề xuất: người dùng tải `.msi` từ trang lần chạy CI về cài thử trên
+Windows; nếu mở ra cửa sổ trống đúng layout thì Giai đoạn 0 coi như hoàn
+tất, chuyển sang Giai đoạn 1 (core + provider Binance/Replay/Twelve Data,
+gộp nến N phút, đồng hồ server) khi người dùng đồng ý.
