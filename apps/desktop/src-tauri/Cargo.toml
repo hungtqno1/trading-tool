@@ -9,19 +9,7 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-# Tray can feature "tray-icon" cua tauri 2 (module tauri::tray bi gate
-# sau feature nay — CI #46282177581 loi E0432 khi chua bat feature).
-tauri = { version = "2", features = ["tray-icon"] }
-# Toast Windows that (tich hop GD4): plugin notification Tauri 2, dong bo
-# voi @tauri-apps/plugin-notification 2.8.1 o apps/desktop/package.json.
-# Can CI Windows bien dich (VM nay khong co cargo) — xem ADR-0016.
-tauri-plugin-notification = "2"
-# Luu key ben (GD5, NFR-08): crate keyring 3.x — Windows dung Windows
-# Credential Manager (DPAPI), macOS Keychain, Linux Secret Service.
-# Features theo tai lieu docs.rs/crate/keyring/3.6.1. API: Entry::new
-# (service, id), set_password / get_password / delete_credential.
-# Can CI Windows bien dich (VM nay khong co cargo) — xem ADR-0020.
-keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
+tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
