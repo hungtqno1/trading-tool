@@ -27,3 +27,82 @@ export function createStatusSubject(initial: ProviderStatus = "down"): {
 
 export const PHASE0_NOT_IMPLEMENTED =
   "not implemented in Phase 0 — adapter skeleton, chua goi mang that (Giai doan 1)";
+
+/**
+ * Exponential backoff (NFR-05): 1s, 2s, 4s, 8s, 16s, toi da 30s.
+ * attempt < 0 coi nhu 0.
+ */
+export function nextBackoffDelayMs(attempt: number): number {
+  const a = Math.max(0, Math.floor(attempt));
+  if (a >= 5) return 30_000;
+  return 1000 * 2 ** a;
+}
+
+/** Loi HTTP — chi mang status + message chung chung, KHONG kem URL (URL co the chua apikey). */
+export class HttpError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "HttpError";
+  }
+}
+
+/**
+ * Abstraction lay API key tu noi luu tru an toan (Windows Credential Manager
+ * o giai doan sau). Adapter KHONG bao gio tu doc key tu file/env.
+ */
+export interface ApiKeyStore {
+  getKey(providerId: string): Promise<string | null>;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Goi fetch + parse JSON. Non-2xx thi throw HttpError(status, message chung
+ * chung — KHONG kem URL vi URL co the chua apikey, KHONG log URL).
+ * Retry toi da opts.retries (mac dinh 2) khi gap 429 (ton trong header
+ * Retry-After tinh bang giay, khong co thi dung nextBackoffDelayMs) hoac
+ * loi 5xx / loi mang, moi lan retry doi theo backoff.
+ */
+export async function fetchJson(
+  fetchImpl: typeof fetch,
+  url: string,
+  init?: RequestInit,
+  opts?: { retries?: number },
+): Promise<unknown> {
+  const retries = opts?.retries ?? 2;
+  let attempt = 0;
+  for (;;) {
+    let res: Response;
+    try {
+      res = await fetchImpl(url, init);
+    } catch (err) {
+      if (attempt >= retries) throw err;
+      await sleep(nextBackoffDelayMs(attempt));
+      attempt += 1;
+      continue;
+    }
+    if (res.ok) return (await res.json()) as unknown;
+    const status = res.status;
+    const retryable = status === 429 || status >= 500;
+    if (!retryable || attempt >= retries) {
+      throw new HttpError(status, `Request failed with status ${status}`);
+    }
+    let delayMs = nextBackoffDelayMs(attempt);
+    if (status === 429) {
+      const retryAfter = res.headers?.get("Retry-After");
+      const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
+      if (Number.isFinite(seconds) && seconds >= 0) delayMs = seconds * 1000;
+    }
+    await sleep(delayMs);
+    attempt += 1;
+  }
+}
+
+export type WebSocketFactory = (url: string) => WebSocket;
+
+export const defaultWebSocketFactory: WebSocketFactory = (url) => new WebSocket(url);
