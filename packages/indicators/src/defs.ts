@@ -1,5 +1,7 @@
 import type { IndicatorDef } from "@goldpulse/core";
 import { adxDef } from "./adx.js";
+import { aiScoreDef } from "./ai/ai-score.js";
+import { aiTrendDef } from "./ai/ai-trend.js";
 import { atrDef } from "./atr.js";
 import { bollingerDef } from "./bollinger.js";
 import { emaCloudDef } from "./ema-cloud.js";
@@ -37,6 +39,8 @@ export const INDICATOR_DEFS: readonly IndicatorDef<unknown>[] = [
   pivotDef,
   liquidityDef,
   orderBlockDef,
+  aiTrendDef,
+  aiScoreDef,
 ];
 
 export function getDef(id: string): IndicatorDef<unknown> | undefined {
