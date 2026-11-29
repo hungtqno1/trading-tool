@@ -1,4 +1,4 @@
-import type { AlertBusPayload, Candle, SourceLight, Tick } from "./types.js";
+import type { AlertBusPayload, Candle, Tick } from "./types.js";
 
 /**
  * Event Bus noi bo (doc muc 5): cac lop noi chuyen qua cac event
@@ -9,8 +9,6 @@ export interface GoldPulseEvents {
   tick: Tick;
   "candle:update": Candle;
   "candle:close": Candle;
-  "candle:patched": { symbol: string; timeframe: string; candles: Candle[] };
-  "source:status": { symbol: string; light: SourceLight; latencyMs: number | null };
   "indicator:update": { indicatorId: string; values: Record<string, number | null> };
   "alert:pre": AlertBusPayload;
   "alert:confirm": AlertBusPayload;
