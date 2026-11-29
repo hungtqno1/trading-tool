@@ -9,7 +9,7 @@ export type CandleType = "candles" | "heikin-ashi" | "line";
 export type LayoutMode = 1 | 2 | 4;
 export type SourceMode = "demo" | "live";
 export type Language = "vi" | "en";
-export type RightTab = "watchlist" | "signals" | "alerts";
+export type RightTab = "watchlist" | "signals" | "alerts" | "backtest";
 export type DrawingTool =
   "cursor" | "hline" | "vline" | "trend" | "rect" | "fib" | "text" | "measure" | "erase";
 
@@ -148,6 +148,8 @@ interface AppState {
   soundEnabled: boolean;
   alertDialogOpen: boolean;
   alertDialogPrefill: AlertDialogPrefill | null;
+  /** Man Cai dat GD5 (nhom D) mo hay dong. */
+  settingsOpen: boolean;
   setLanguage(l: Language): void;
   setSourceMode(m: SourceMode): void;
   setLayout(l: LayoutMode): void;
@@ -191,6 +193,8 @@ interface AppState {
   setSoundEnabled(enabled: boolean): void;
   openAlertDialog(prefill: AlertDialogPrefill | null): void;
   closeAlertDialog(): void;
+  openSettings(): void;
+  closeSettings(): void;
 }
 
 const ACK_KEY = "goldpulse.firstrun.ack";
@@ -249,6 +253,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   soundEnabled: true,
   alertDialogOpen: false,
   alertDialogPrefill: null,
+  settingsOpen: false,
   setLanguage: (language) => set({ language }),
   setSourceMode: (sourceMode) => set({ sourceMode }),
   setLayout: (layout) => {
@@ -450,4 +455,6 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setSoundEnabled: (soundEnabled) => set({ soundEnabled }),
   openAlertDialog: (alertDialogPrefill) => set({ alertDialogOpen: true, alertDialogPrefill }),
   closeAlertDialog: () => set({ alertDialogOpen: false, alertDialogPrefill: null }),
+  openSettings: () => set({ settingsOpen: true }),
+  closeSettings: () => set({ settingsOpen: false }),
 }));

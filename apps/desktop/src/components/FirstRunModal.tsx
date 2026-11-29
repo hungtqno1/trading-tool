@@ -1,9 +1,16 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAppStore } from "../store.js";
 import type { SourceMode } from "../store.js";
 import { useT } from "../i18n.js";
 import { getEngine } from "../engine/engine.js";
 import { PRESET_TREND_MOMENTUM } from "@goldpulse/indicators";
+import { getCredentialStore } from "../credentials/tauriCredentialStore.js";
+import type { CredentialId } from "@goldpulse/providers/src/credentials.js";
+import {
+  allDataKeysConfigured,
+  computeMissingKeys,
+  type MissingKeyRow,
+} from "../settings/settingsLogic.js";
 
 /**
  * Nhan qua useT(); key chua co trong dictionary cua nhom A thi dung
@@ -14,22 +21,55 @@ function tx(t: (key: string) => string, key: string, fallback: string): string {
   return v === key ? fallback : v;
 }
 
-/** Key con thieu de lay du lieu live (dac ta muc 8) — chi liet ke, khong nhap key o day. */
-const MISSING_KEYS: readonly { name: string; detail: string }[] = [
-  { name: "Twelve Data", detail: "vàng live + huấn luyện AI cho vàng" },
-  { name: "AllTick", detail: "" },
-  { name: "OANDA", detail: "tài khoản + token + accountID" },
-  { name: "MarketAux / FRED / goldApi.dev / CoinGecko Demo", detail: "" },
+/** Id key du lieu live ma man chao mung theo doi (khop MISSING_KEY_GROUPS). */
+const DATA_KEY_IDS: readonly CredentialId[] = [
+  "twelvedata",
+  "alltick",
+  "oanda",
+  "oanda-account",
+  "marketaux",
+  "fred",
+  "goldapi",
+  "coingecko",
 ];
 
 /** Man hinh lan dau mo app — tuyen bo rui ro (doc muc 1, muc 9) + chon nguon + preset mau. */
 export function FirstRunModal() {
   const t = useT();
-  const { firstRunAck, ackFirstRun, sourceMode, setSourceMode, addIndicator, setNotice } =
-    useAppStore();
+  const {
+    firstRunAck,
+    ackFirstRun,
+    sourceMode,
+    setSourceMode,
+    addIndicator,
+    setNotice,
+    settingsOpen,
+    openSettings,
+  } = useAppStore();
   // Mac dinh theo che do nguon hien tai cua engine (store phan anh engine — dac ta muc 2).
   const [mode, setMode] = useState<SourceMode>(sourceMode);
   const [applyPreset, setApplyPreset] = useState(true);
+  // Key con thieu de lay du lieu live — doc THAT tu CredentialStore (GD5,
+  // nhom D), khong con danh sach cung nhu GD3; cap nhat lai khi dong man
+  // Cai dat (nguoi dung vua nhap key xong).
+  const [missing, setMissing] = useState<MissingKeyRow[]>([]);
+  const [keysReady, setKeysReady] = useState(false);
+
+  useEffect(() => {
+    if (firstRunAck || settingsOpen) return;
+    let cancelled = false;
+    void (async () => {
+      const store = getCredentialStore();
+      const configured: Partial<Record<CredentialId, boolean>> = {};
+      for (const id of DATA_KEY_IDS) configured[id] = await store.has(id);
+      if (cancelled) return;
+      setMissing(computeMissingKeys(configured));
+      setKeysReady(allDataKeysConfigured(configured));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [firstRunAck, settingsOpen]);
 
   if (firstRunAck) return null;
 
@@ -87,17 +127,26 @@ export function FirstRunModal() {
         </div>
         <div className="gp-modal-section">
           <strong>{tx(t, "chrome.missingKeysTitle", "Key còn thiếu để lấy dữ liệu live")}</strong>
-          <ul className="gp-modal-list">
-            {MISSING_KEYS.map((k) => (
-              <li key={k.name}>
-                {k.name}
-                {k.detail ? ` (${k.detail})` : ""}
-              </li>
-            ))}
-          </ul>
+          {keysReady ? (
+            <p className="gp-modal-note">
+              {tx(t, "settings.allKeysConfigured", "Đã cấu hình đủ key live.")}
+            </p>
+          ) : (
+            <ul className="gp-modal-list">
+              {missing.map((k) => (
+                <li key={k.name}>
+                  {k.name}
+                  {k.detail ? ` (${k.detail})` : ""}
+                </li>
+              ))}
+            </ul>
+          )}
           <p className="gp-modal-note">
             {tx(t, "chrome.missingKeysNote", "Cài key ở màn Cài đặt (GĐ5) — không nhập key ở đây")}
           </p>
+          <button type="button" onClick={openSettings}>
+            {tx(t, "settings.openSettings", "Mở Cài đặt")}
+          </button>
         </div>
         <label className="gp-check-row">
           <input
