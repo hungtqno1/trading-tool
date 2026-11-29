@@ -229,3 +229,153 @@
   color: var(--text-muted);
   font-size: 12px;
 }
+
+/* Canh bao GD4 (nhom D): dialog tao canh bao + tab canh bao o panel phai. */
+.gp-alert-dialog {
+  min-width: 520px;
+}
+
+.gp-alert-dialog select,
+.gp-alert-dialog input[type="number"] {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.gp-alert-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  margin: 8px 0;
+  flex-wrap: wrap;
+}
+
+.gp-alert-row > span {
+  white-space: nowrap;
+}
+
+.gp-alert-field {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 120px;
+  font-size: 13px;
+}
+
+.gp-alert-note {
+  color: var(--text-muted);
+  font-size: 12px;
+  margin: 6px 0;
+}
+
+.gp-alert-error {
+  color: #ef5350;
+  font-size: 13px;
+}
+
+.gp-alert-channels {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin: 10px 0;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gp-alert-channels label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gp-alert-disabled {
+  color: var(--text-muted);
+}
+
+.gp-alert-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.gp-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.gp-alert-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.gp-alert-sound {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.gp-alert-section {
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 4px;
+  margin-top: 4px;
+}
+
+.gp-alert-row-card {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gp-alert-rule-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gp-alert-state {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.gp-alert-cond {
+  color: var(--text-muted);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.gp-alert-active {
+  font-size: 12px;
+}
+
+.gp-alert-rule-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.gp-alert-rule-actions label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.gp-alert-log-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+  padding: 4px 0;
+  font-size: 12px;
+}
