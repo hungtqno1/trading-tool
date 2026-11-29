@@ -12,7 +12,7 @@ Khi tích hợp 4 nhóm GD3 (A nền tảng + engine, B chart, C vẽ, D chrome)
    import `{ BinanceProvider, MemoryReplayProvider }` từ barrel, mà barrel
    export cả `replay.ts` — module chỉ chạy Node vì `import "node:fs"`.
    Vite externalize `node:fs` rồi fail: `"readFileSync" is not exported by
-   "__vite-browser-external"`. Đây là lỗi duy nhất chặn `vite build`.
+"__vite-browser-external"`. Đây là lỗi duy nhất chặn `vite build`.
 2. **Tính lại toàn bộ chỉ báo mỗi tick quá chậm:** `ChartCell` cũ
    `computeIndicatorSeries()` + `setData()` lại toàn bộ mỗi khi nến đổi.
    Đo thực tế (test `series.test.ts`, fixture 1440 nến): tính lại
