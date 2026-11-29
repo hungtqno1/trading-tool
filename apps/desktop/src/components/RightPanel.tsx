@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useAppStore } from "../store.js";
+import { useAppStore, countRunningAlerts } from "../store.js";
 import type { ChartCellState } from "../store.js";
 import { useT } from "../i18n.js";
 import { getEngine } from "../engine/engine.js";
 import { createIndicatorEngine, getDef, getIndicator } from "@goldpulse/indicators";
 import type { IndicatorEngine } from "@goldpulse/indicators";
 import type { IndicatorDef } from "@goldpulse/core";
+import type { AlertState } from "@goldpulse/alerts";
 
 /**
  * Nhan qua useT(); key chua co trong dictionary cua nhom A thi dung
@@ -176,6 +177,156 @@ function SignalsTable({ cell }: { cell: ChartCellState }) {
   );
 }
 
+const ALERT_TIME = new Intl.DateTimeFormat("vi-VN", {
+  timeZone: "Asia/Ho_Chi_Minh",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+});
+
+function alertStateLabel(t: (key: string) => string, st: AlertState | undefined): string {
+  switch (st) {
+    case "ARMED":
+      return tx(t, "alert.stateArmed", "Theo dõi");
+    case "PRE_ALERT":
+      return tx(t, "alert.statePre", "Sớm");
+    case "CONFIRMED":
+      return tx(t, "alert.stateConfirmed", "Đã xác nhận");
+    case "CANCELLED":
+      return tx(t, "alert.stateCancelled", "Đã hủy");
+    case "COOLDOWN":
+      return tx(t, "alert.stateCooldown", "Nghỉ");
+    default:
+      return tx(t, "alert.stateIdle", "Chờ");
+  }
+}
+
+/**
+ * Tab canh bao GD4 (nhom D): danh sach rule dang chay that (tu store +
+ * may trang thai do engine cap nhat) + nhat ky kich hoat. Telegram hien
+ * trang thai tat vi chua co cau hinh (GD5).
+ */
+function AlertsTab() {
+  const t = useT();
+  const {
+    rules,
+    alertStates,
+    activeAlerts,
+    alertLog,
+    setAlertRuleEnabled,
+    removeAlertRule,
+    soundEnabled,
+    setSoundEnabled,
+  } = useAppStore();
+  const running = countRunningAlerts({ rules, alertStates });
+
+  return (
+    <div className="gp-alerts">
+      <div className="gp-alert-head">
+        <strong>
+          {running} {tx(t, "alert.running", "Đang chạy")}
+        </strong>
+        <label className="gp-alert-sound">
+          <input
+            type="checkbox"
+            checked={soundEnabled}
+            onChange={(e) => setSoundEnabled(e.target.checked)}
+          />
+          {soundEnabled
+            ? tx(t, "alert.soundOn", "Bật âm thanh")
+            : tx(t, "alert.soundOff", "Tắt âm thanh")}
+        </label>
+      </div>
+
+      <div className="gp-alert-section">{tx(t, "alert.allRules", "Tất cả cảnh báo")}</div>
+      {rules.length === 0 && (
+        <p>{tx(t, "alert.emptyRules", "Chưa có cảnh báo nào — bấm chuông để tạo.")}</p>
+      )}
+      {rules.map((rule) => {
+        const enabled = rule.enabled;
+        const st = alertStates[rule.id];
+        const active = activeAlerts.find((a) => a.ruleId === rule.id);
+        return (
+          <div key={rule.id} className="gp-alert-row-card">
+            <div className="gp-alert-rule-line">
+              <span
+                className={`gp-dot gp-dot--${st === "ARMED" || st === "PRE_ALERT" ? "green" : "grey"}`}
+              />
+              <strong>
+                {rule.symbol} {rule.side}
+              </strong>
+              <span>{rule.timeframe}</span>
+              <span className="gp-alert-state">{alertStateLabel(t, st)}</span>
+            </div>
+            <div className="gp-alert-cond">
+              {rule.conditions
+                .map((c) => `${c.left} ${c.op} ${String(c.right)}`)
+                .join(` ${rule.logic} `)}
+            </div>
+            {active && (
+              <div className="gp-alert-active">
+                {active.stage === "PRE"
+                  ? tx(t, "alert.stagePre", "Sớm")
+                  : tx(t, "alert.stageConfirm", "Xác nhận")}{" "}
+                @ {formatPrice(active.price)} — {ALERT_TIME.format(new Date(active.firedAt))}
+                {active.deliveredChannels.length > 0 && ` (${active.deliveredChannels.join(", ")})`}
+              </div>
+            )}
+            <div className="gp-alert-rule-actions">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={enabled}
+                  onChange={(e) => setAlertRuleEnabled(rule.id, e.target.checked)}
+                />
+                {enabled ? tx(t, "alert.stateArmed", "Theo dõi") : tx(t, "alert.stateIdle", "Chờ")}
+              </label>
+              <button onClick={() => removeAlertRule(rule.id)}>
+                {tx(t, "alert.deleteRule", "Xóa cảnh báo")}
+              </button>
+            </div>
+          </div>
+        );
+      })}
+
+      <div className="gp-alert-section">{tx(t, "alert.log", "Nhật ký cảnh báo")}</div>
+      {alertLog.length === 0 && (
+        <p>{tx(t, "alert.emptyLog", "Chưa có cảnh báo nào được kích hoạt.")}</p>
+      )}
+      {alertLog.slice(0, 50).map((entry) => {
+        // Ma/huong doc truc tiep tu entry (denormalize luc engine ghi log,
+        // tich hop GD4); entry cu chua co 2 truong nay thi tra rule theo ruleId.
+        const rule =
+          entry.symbol === undefined ? rules.find((r) => r.id === entry.ruleId) : undefined;
+        return (
+          <div key={entry.id} className="gp-alert-log-row">
+            <span>{ALERT_TIME.format(new Date(entry.firedAt))}</span>
+            <span>
+              {entry.symbol ?? rule?.symbol ?? ""} {entry.side ?? rule?.side ?? ""}
+            </span>
+            <span>@ {formatPrice(entry.price)}</span>
+            <span>
+              {entry.stage === "PRE"
+                ? tx(t, "alert.stagePre", "Sớm")
+                : entry.stage === "CONFIRM"
+                  ? tx(t, "alert.stageConfirm", "Xác nhận")
+                  : tx(t, "alert.stageCancel", "Hủy")}
+            </span>
+            <span>
+              {entry.deliveredChannels.length > 0 ? entry.deliveredChannels.join(", ") : "—"}
+            </span>
+          </div>
+        );
+      })}
+      <p className="gp-alert-note">
+        {tx(t, "alert.telegramOff", "Chưa cấu hình Telegram — nhập ở Cài đặt (GĐ5)")}
+      </p>
+      <p className="gp-disclaimer">{tx(t, "disclaimer", "Không phải khuyến nghị đầu tư.")}</p>
+    </div>
+  );
+}
+
 export function RightPanel() {
   const t = useT();
   const {
@@ -246,12 +397,7 @@ export function RightPanel() {
           ) : (
             <p>{tx(t, "chrome.noIndicators", "Chưa thêm chỉ báo")}</p>
           ))}
-        {rightTab === "alerts" && (
-          <p>
-            0 {tx(t, "status.alertsRunning", "Cảnh báo đang chạy")} —{" "}
-            {tx(t, "notice.alertGd4", "Tạo cảnh báo là GĐ4")}
-          </p>
-        )}
+        {rightTab === "alerts" && <AlertsTab />}
       </div>
     </aside>
   );
