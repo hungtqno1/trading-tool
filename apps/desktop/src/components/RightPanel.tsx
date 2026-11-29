@@ -1,12 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useAppStore, countRunningAlerts } from "../store.js";
+import { useAppStore, countRunningAlerts, nextAlertRuleId } from "../store.js";
 import type { ChartCellState } from "../store.js";
 import { useT } from "../i18n.js";
 import { getEngine } from "../engine/engine.js";
+import { BacktestPanel } from "./BacktestPanel.js";
 import { createIndicatorEngine, getDef, getIndicator } from "@goldpulse/indicators";
 import type { IndicatorEngine } from "@goldpulse/indicators";
 import type { IndicatorDef } from "@goldpulse/core";
-import type { AlertState } from "@goldpulse/alerts";
+import type { AlertLogEntry, AlertRule, AlertState } from "@goldpulse/alerts";
+import {
+  createDefaultRulePreset,
+  rulePresetFileName,
+  serializeRulePreset,
+  tryParseRulePreset,
+  type RulePreset,
+} from "@goldpulse/alerts";
+import { downloadJsonFile, pickJsonFile } from "../json-file.js";
+import { deleteRulePreset, loadRulePresets, saveRulePreset } from "../rule-presets.js";
+import { computeAlertStats, UNKNOWN_GROUP } from "@goldpulse/alerts";
 
 /**
  * Nhan qua useT(); key chua co trong dictionary cua nhom A thi dung
@@ -218,8 +229,103 @@ function AlertsTab() {
     removeAlertRule,
     soundEnabled,
     setSoundEnabled,
+    cells,
+    activeCellId,
+    addAlertRule,
+    setNotice,
   } = useAppStore();
   const running = countRunningAlerts({ rules, alertStates });
+  const [presets, setPresets] = useState<RulePreset[]>(() => loadRulePresets());
+  const [presetName, setPresetName] = useState("");
+  const activeCell = cells.find((c) => c.id === activeCellId) ?? cells[0];
+  // Preset mẫu mặc định theo mã/khung của cell đang active (FR-11).
+  const defaultPreset = createDefaultRulePreset(
+    activeCell?.symbol ?? "XAUUSD",
+    activeCell?.timeframe ?? "M9",
+  );
+
+  /** Áp dụng preset: thêm các rule; rule trùng id thì cấp id mới (không ghi đè). */
+  function handleApplyPreset(preset: RulePreset): void {
+    const existingIds = new Set(rules.map((r) => r.id));
+    let added = 0;
+    let renamed = 0;
+    for (const rule of preset.rules) {
+      if (existingIds.has(rule.id)) {
+        addAlertRule({ ...rule, id: nextAlertRuleId() });
+        renamed += 1;
+      } else {
+        addAlertRule(rule);
+      }
+      added += 1;
+    }
+    setNotice(
+      `${tx(t, "preset.applied", "Đã áp dụng preset")} "${preset.name}" — ${added} ${tx(t, "preset.rules", "quy tắc")}${renamed > 0 ? ` (${renamed} ${tx(t, "preset.renamed", "đổi id tránh trùng")})` : ""}`,
+    );
+  }
+
+  /** Lưu toàn bộ rule đang có thành preset mới (đặt tên qua ô nhập). */
+  function handleSaveCurrentPreset(): void {
+    const name = presetName.trim();
+    if (!name) {
+      setNotice(tx(t, "preset.nameRequired", "Nhập tên preset trước khi lưu"));
+      return;
+    }
+    if (rules.length === 0) {
+      setNotice(tx(t, "preset.emptyRules", "Chưa có cảnh báo nào để lưu thành preset"));
+      return;
+    }
+    const ok = saveRulePreset({ name, createdAt: new Date().toISOString(), rules });
+    if (!ok) {
+      setNotice(
+        tx(t, "preset.saveFailed", "Không lưu được preset — bộ nhớ trình duyệt không ghi được"),
+      );
+      return;
+    }
+    setPresets(loadRulePresets());
+    setPresetName("");
+    setNotice(`${tx(t, "preset.saved", "Đã lưu preset")} "${name}"`);
+  }
+
+  function handleExportPreset(preset: RulePreset): void {
+    try {
+      downloadJsonFile(rulePresetFileName(preset), serializeRulePreset(preset));
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleImportPreset(): Promise<void> {
+    let text: string | null;
+    try {
+      text = await pickJsonFile();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    if (text === null) return; // người dùng hủy chọn file
+    const res = tryParseRulePreset(text);
+    if (!res.ok) {
+      setNotice(res.error);
+      return;
+    }
+    if (!saveRulePreset(res.preset)) {
+      setNotice(
+        tx(t, "preset.saveFailed", "Không lưu được preset — bộ nhớ trình duyệt không ghi được"),
+      );
+      return;
+    }
+    setPresets(loadRulePresets());
+    setNotice(`${tx(t, "preset.imported", "Đã nhập preset")} "${res.preset.name}"`);
+  }
+
+  function handleDeletePreset(name: string): void {
+    if (deleteRulePreset(name)) {
+      setPresets(loadRulePresets());
+      setNotice(`${tx(t, "preset.deleted", "Đã xóa preset")} "${name}"`);
+    }
+  }
+
+  const allPresets = [defaultPreset, ...presets];
 
   return (
     <div className="gp-alerts">
@@ -238,6 +344,48 @@ function AlertsTab() {
             : tx(t, "alert.soundOff", "Tắt âm thanh")}
         </label>
       </div>
+
+      <div className="gp-alert-section">{tx(t, "preset.title", "Preset chiến lược")}</div>
+      <div className="gp-preset-row">
+        <input
+          className="gp-preset-input"
+          aria-label={tx(t, "preset.saveNamePlaceholder", "Tên preset…")}
+          placeholder={tx(t, "preset.saveNamePlaceholder", "Tên preset…")}
+          value={presetName}
+          onChange={(e) => setPresetName(e.target.value)}
+        />
+        <button onClick={handleSaveCurrentPreset}>
+          {tx(t, "preset.saveCurrent", "Lưu cảnh báo hiện tại")}
+        </button>
+        <button onClick={() => void handleImportPreset()}>
+          {tx(t, "preset.import", "Nhập preset (.json)")}
+        </button>
+      </div>
+      {allPresets.map((preset, idx) => (
+        <div key={`${idx}-${preset.name}`} className="gp-preset-row">
+          <span className="gp-preset-name" title={preset.description ?? preset.name}>
+            {preset.name}{" "}
+            <span className="gp-preset-meta">
+              ({preset.rules.length} {tx(t, "preset.rules", "quy tắc")}
+              {idx === 0 ? ` — ${tx(t, "preset.builtin", "Mẫu có sẵn")}` : ""})
+            </span>
+          </span>
+          <button onClick={() => handleApplyPreset(preset)}>
+            {tx(t, "preset.apply", "Áp dụng")}
+          </button>
+          <button onClick={() => handleExportPreset(preset)}>
+            {tx(t, "preset.export", "Xuất (.json)")}
+          </button>
+          {idx > 0 && (
+            <button
+              title={tx(t, "preset.delete", "Xóa preset")}
+              onClick={() => handleDeletePreset(preset.name)}
+            >
+              ×
+            </button>
+          )}
+        </div>
+      ))}
 
       <div className="gp-alert-section">{tx(t, "alert.allRules", "Tất cả cảnh báo")}</div>
       {rules.length === 0 && (
@@ -319,10 +467,170 @@ function AlertsTab() {
           </div>
         );
       })}
+      <div className="gp-alert-section">{tx(t, "alert.stats", "Thống kê cảnh báo")}</div>
+      <AlertStatsView entries={alertLog} rules={rules} />
       <p className="gp-alert-note">
         {tx(t, "alert.telegramOff", "Chưa cấu hình Telegram — nhập ở Cài đặt (GĐ5)")}
       </p>
       <p className="gp-disclaimer">{tx(t, "disclaimer", "Không phải khuyến nghị đầu tư.")}</p>
+    </div>
+  );
+}
+
+/**
+ * Thong ke canh bao GD5, FR-16 (nhom A): so lieu tinh that tu alertLog
+ * qua computeAlertStats (packages/alerts/src/stats.ts) — chi hien so
+ * da tinh, khong bia so. % dung huong sau N nen KHONG co o day
+ * (can du lieu nen — thuoc backtest, xem ADR-0017).
+ */
+function AlertStatsView({ entries, rules }: { entries: AlertLogEntry[]; rules: AlertRule[] }) {
+  const t = useT();
+  const stats = useMemo(() => computeAlertStats(entries, rules), [entries, rules]);
+  const fmtRate = (r: number | null): string => (r === null ? "—" : `${r}%`);
+  const fmtGroup = (g: string): string =>
+    g === UNKNOWN_GROUP ? tx(t, "alert.statsUnknown", "Không rõ") : g;
+  const channelLabel = (ch: string): string =>
+    tx(t, `alert.channel${ch[0]?.toUpperCase() ?? ""}${ch.slice(1)}`, ch);
+
+  if (stats.total === 0) {
+    return (
+      <p>
+        {tx(
+          t,
+          "alert.statsEmpty",
+          "Chưa có dữ liệu thống kê — chưa có cảnh báo nào được kích hoạt.",
+        )}
+      </p>
+    );
+  }
+  return (
+    <div className="gp-stats">
+      <div className="gp-stats-summary">
+        <span>
+          {tx(t, "alert.statsTotal", "Tổng tín hiệu")}: <strong>{stats.total}</strong>
+        </span>
+        <span>
+          {tx(t, "alert.stagePre", "Sớm")}: <strong>{stats.byStage.pre}</strong>
+        </span>
+        <span>
+          {tx(t, "alert.stageConfirm", "Xác nhận")}: <strong>{stats.byStage.confirmed}</strong>
+        </span>
+        <span>
+          {tx(t, "alert.stageCancel", "Hủy")}: <strong>{stats.byStage.cancelled}</strong>
+        </span>
+        <span>
+          {tx(t, "alert.statsCancelRate", "% hủy")}: <strong>{fmtRate(stats.cancelRate)}</strong>
+        </span>
+        <span>
+          {tx(t, "alert.statsConfirmRate", "% xác nhận")}:{" "}
+          <strong>{fmtRate(stats.confirmRate)}</strong>
+        </span>
+      </div>
+
+      <div className="gp-alert-section">{tx(t, "alert.statsByRule", "Theo quy tắc")}</div>
+      <table className="gp-stats-table">
+        <thead>
+          <tr>
+            <th>{tx(t, "alert.statsRule", "Quy tắc")}</th>
+            <th>{tx(t, "alert.statsTotalCol", "Tổng")}</th>
+            <th>{tx(t, "alert.stagePre", "Sớm")}</th>
+            <th>{tx(t, "alert.stageConfirm", "Xác nhận")}</th>
+            <th>{tx(t, "alert.stageCancel", "Hủy")}</th>
+            <th>{tx(t, "alert.statsCancelRate", "% hủy")}</th>
+            <th>{tx(t, "alert.statsConfirmRate", "% xác nhận")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {stats.byRule.map((r) => (
+            <tr key={r.ruleId}>
+              <td>{r.ruleName}</td>
+              <td>{r.total}</td>
+              <td>{r.pre}</td>
+              <td>{r.confirmed}</td>
+              <td>{r.cancelled}</td>
+              <td>{fmtRate(r.cancelRate)}</td>
+              <td>{fmtRate(r.confirmRate)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <div className="gp-alert-section">{tx(t, "alert.statsByChannel", "Theo kênh")}</div>
+      <table className="gp-stats-table">
+        <thead>
+          <tr>
+            <th>{tx(t, "alert.statsChannel", "Kênh")}</th>
+            <th>{tx(t, "alert.statsAttempted", "Đã thử gửi")}</th>
+            <th>{tx(t, "alert.statsDelivered", "Đã gửi")}</th>
+            <th>{tx(t, "alert.statsDeliveryRate", "Tỷ lệ gửi")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {stats.byChannel.map((c) => (
+            <tr key={c.channel}>
+              <td>{channelLabel(c.channel)}</td>
+              <td>{c.attempted}</td>
+              <td>{c.delivered}</td>
+              <td>{fmtRate(c.deliveryRate)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <div className="gp-alert-section">{tx(t, "alert.statsBySymbol", "Theo mã")}</div>
+      <table className="gp-stats-table">
+        <thead>
+          <tr>
+            <th>{tx(t, "alert.statsSymbol", "Mã")}</th>
+            <th>{tx(t, "alert.statsTotalCol", "Tổng")}</th>
+            <th>{tx(t, "alert.stagePre", "Sớm")}</th>
+            <th>{tx(t, "alert.stageConfirm", "Xác nhận")}</th>
+            <th>{tx(t, "alert.stageCancel", "Hủy")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {stats.bySymbol.map((s) => (
+            <tr key={s.symbol}>
+              <td>{fmtGroup(s.symbol)}</td>
+              <td>{s.total}</td>
+              <td>{s.pre}</td>
+              <td>{s.confirmed}</td>
+              <td>{s.cancelled}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <div className="gp-alert-section">{tx(t, "alert.statsByTimeframe", "Theo khung")}</div>
+      <table className="gp-stats-table">
+        <thead>
+          <tr>
+            <th>{tx(t, "alert.statsTimeframe", "Khung")}</th>
+            <th>{tx(t, "alert.statsTotalCol", "Tổng")}</th>
+            <th>{tx(t, "alert.stagePre", "Sớm")}</th>
+            <th>{tx(t, "alert.stageConfirm", "Xác nhận")}</th>
+            <th>{tx(t, "alert.stageCancel", "Hủy")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {stats.byTimeframe.map((s) => (
+            <tr key={s.timeframe}>
+              <td>{fmtGroup(s.timeframe)}</td>
+              <td>{s.total}</td>
+              <td>{s.pre}</td>
+              <td>{s.confirmed}</td>
+              <td>{s.cancelled}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="gp-alert-note">
+        {tx(
+          t,
+          "alert.statsDirectionNote",
+          "% đúng hướng sau N nến chưa tính ở đây — cần dữ liệu nến, xem Backtest (GĐ5).",
+        )}
+      </p>
     </div>
   );
 }
@@ -371,6 +679,12 @@ export function RightPanel() {
         >
           {tx(t, "panel.alerts", "Cảnh báo")}
         </button>
+        <button
+          className={rightTab === "backtest" ? "active" : ""}
+          onClick={() => setRightTab("backtest")}
+        >
+          {tx(t, "panel.backtest", "Backtest")}
+        </button>
         <button title="Thu gọn panel" onClick={() => setRightOpen(false)}>
           ▶
         </button>
@@ -398,6 +712,7 @@ export function RightPanel() {
             <p>{tx(t, "chrome.noIndicators", "Chưa thêm chỉ báo")}</p>
           ))}
         {rightTab === "alerts" && <AlertsTab />}
+        {rightTab === "backtest" && <BacktestPanel />}
       </div>
     </aside>
   );
