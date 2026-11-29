@@ -10,10 +10,5 @@
     "test": "vitest run src",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
-  "devDependencies": {
-    "@types/sql.js": "1.4.9"
-  },
-  "dependencies": {
-    "sql.js": "1.13.0"
-  }
+  "devDependencies": {}
 }
