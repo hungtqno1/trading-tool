@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useAppStore } from "./store.js";
 import type { ChartCellState, LayoutMode } from "./store.js";
 import { STRINGS } from "./i18n.js";
+import { openPriceAlertDialog } from "./components/AlertDialog.js";
 
 /** Key localStorage luu template (dac ta muc 8). Chi luu layout + cell, khong luu key. */
 export const TEMPLATE_KEY = "goldpulse.templates.v1";
@@ -88,8 +89,9 @@ function isTypingTarget(target: EventTarget | null): boolean {
 /**
  * Phim tat toan cuc (dac ta muc 8):
  * "/" mo thu vien chi bao; "1"–"9" doi khung cell active;
- * Ctrl+S luu template; Alt+A -> notice GĐ4. Bo qua khi dang go trong
- * input/select/textarea.
+ * Ctrl+S luu template; Alt+A mo dialog canh bao gia tai gia con tro
+ * (GD4 — gia tick moi nhat neu khong lay duoc gia con tro). Bo qua khi
+ * dang go trong input/select/textarea.
  */
 export function useShortcuts(): void {
   useEffect(() => {
@@ -104,7 +106,9 @@ export function useShortcuts(): void {
       }
       if (e.altKey && (e.key === "a" || e.key === "A")) {
         e.preventDefault();
-        s.setNotice("Tạo cảnh báo tại giá con trỏ là GĐ4 — chưa khả dụng");
+        // Alt+A: mo dialog canh bao gia tai gia con tro (neu lay duoc) —
+        // khong lay duoc thi dung gia tick moi nhat, dialog ghi ro nguon gia.
+        openPriceAlertDialog();
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;

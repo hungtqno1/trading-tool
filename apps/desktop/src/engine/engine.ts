@@ -2,9 +2,35 @@ import {
   EventBus,
   MarketDataHub,
   ServerClock,
+  timeframeToMs,
+  type AlertBusPayload,
   type Candle,
   type IMarketDataProvider,
+  type IndicatorDef,
 } from "@goldpulse/core";
+import type {
+  AlertEvent,
+  AlertEventStage,
+  AlertRule,
+  AlertState as AlertStateType,
+  DataGate,
+  IndicatorSnapshot,
+  IndicatorValuesProvider,
+} from "@goldpulse/alerts";
+import {
+  AlertEngine,
+  AlertLog,
+  NotificationDispatcher,
+  RuleStore,
+  TelegramChannel,
+} from "@goldpulse/alerts";
+import {
+  isPermissionGranted,
+  requestPermission,
+  sendNotification,
+} from "@tauri-apps/plugin-notification";
+import { createIndicatorEngine, getDef } from "@goldpulse/indicators";
+import type { IndicatorEngine } from "@goldpulse/indicators";
 // Import truc tiep tu file module (KHONG dung barrel "@goldpulse/providers"):
 // barrel export ca replay.ts — module chi chay Node vi import "node:fs" —
 // lam hong build browser (Vite). Chi 2 provider nay duoc dung o desktop.
@@ -15,12 +41,16 @@ import { loadDemoCandles } from "./demo-data.js";
 
 /**
  * Engine GD3 muc 2 — noi store <-> Hub/provider, singleton.
- * Demo: MemoryReplayProvider + fixture, Hub preloadHistory false,
- * toc do 50 ms/nen. Live: Binance cho coin; vang/bac (XAUUSD/XAGUSD)
+ * Demo: MemoryReplayProvider + fixture (4 tick/nen M1, ohlcTicks — xem
+ * DEMO_SPEED_MS_PER_TICK), Hub preloadHistory false, toc do ~48 ms/nen.
+ * Live: Binance cho coin; vang/bac (XAUUSD/XAGUSD)
  * chi qua Twelve Data KHI CO KEY — GD3 chua co co che nhap/luu key
  * (key thuoc Windows Credential Manager, NFR-08, man Cai dat la GD5)
  * nen vang live luon bao thieu key (den do + note), KHONG tu dung
  * du lieu khac ma khong ghi ro.
+ *
+ * GD4 (nhom D): noi AlertEngine + NotificationDispatcher cua
+ * packages/alerts vao engine — xem ADR-0015.
  */
 
 export const MISSING_TWELVE_DATA_KEY_NOTE =
@@ -28,7 +58,27 @@ export const MISSING_TWELVE_DATA_KEY_NOTE =
 export const DEMO_NOTE = "Dữ liệu mẫu (demo) — không phải giá thật";
 
 const GOLD_SYMBOLS = new Set(["XAUUSD", "XAGUSD"]);
-const DEMO_SPEED_MS_PER_BAR = 50;
+/**
+ * Toc do demo: 12 ms/tick (tich hop GD4). Demo phat 4 tick/nen M1
+ * (ohlcTicks, xem MemoryReplayProvider) nen ~48 ms/nen — gan bang 50 ms/nen
+ * truoc day; phat het fixture 1440 nen het ~69s (test GD3 cho 72s).
+ */
+const DEMO_SPEED_MS_PER_TICK = 12;
+
+/**
+ * Snapshot gia tri phuc vu danh gia rule (GD4, nhom D).
+ * `values` dung dia chi "<defId>.<output>", vd. "ema-cloud.fast",
+ * "rsi.value", "atr.value". `atr14` la ATR(14) hien tai.
+ */
+export interface AlertIndicatorSnapshot {
+  symbol: string;
+  timeframe: string;
+  price: number;
+  prevPrice: number | null;
+  barTs: number;
+  atr14: number | null;
+  values: Record<string, number | null>;
+}
 
 export interface EngineHandle {
   hub: MarketDataHub;
@@ -44,7 +94,132 @@ export interface EngineHandle {
   replayDemo(): void; // phat lai demo tu dau
   setSourceMode(mode: SourceMode): Promise<void>;
   onCandlesChanged(cb: () => void): () => void; // goi khi candle:update/close/patched
+  /** Snapshot chi bao hien tai cho 1 ma/khung (gia + ATR(14) + cac output). */
+  indicatorSnapshot(symbol: string, timeframeMinutes: number): AlertIndicatorSnapshot | null;
+  /** Trang thai may canh bao cua 1 rule (undefined neu chua co rule). */
+  alertStateOf(ruleId: string): AlertStateType | undefined;
   dispose(): void;
+}
+
+// ---- Canh bao GD4 (nhom D): noi AlertEngine + Dispatcher ----
+
+/** Nhan giai doan bus thanh nhan hien thi ngan cho popup/toast. */
+function alertStageLabel(stage: AlertEventStage): string {
+  if (stage === "PRE") return "Sớm";
+  if (stage === "CONFIRM") return "Xác nhận";
+  return "Hủy";
+}
+
+/**
+ * Text popup ngan cho 1 event (1 dong, kem disclaimer bat buoc).
+ * Dung chung cho sender popup cua Dispatcher va test wiring.
+ */
+export function formatAlertPopup(event: AlertEvent, rule: AlertRule): string {
+  return (
+    `Cảnh báo ${alertStageLabel(event.stage)}: ${rule.symbol} ${rule.side} @ ${event.price}` +
+    " — Không phải khuyến nghị đầu tư."
+  );
+}
+
+/** "M9" | "H1" | "H4" | "D1" tu so phut; dung cho nhan timeframe. */
+function timeframeLabel(minutes: number): string {
+  if (minutes === 60) return "H1";
+  if (minutes === 240) return "H4";
+  if (minutes === 1440) return "D1";
+  return `M${minutes}`;
+}
+
+/** Cac defId can tinh cho 1 tap rule (tu ref "<defId>.<output>" + ATR). */
+function collectDefIds(rules: readonly AlertRule[]): string[] {
+  const out = new Set<string>(["atr"]);
+  const collectRef = (ref: string): void => {
+    const dot = ref.indexOf(".");
+    if (dot > 0) out.add(ref.slice(0, dot));
+  };
+  for (const rule of rules) {
+    for (const c of rule.conditions) {
+      if (typeof c.left === "string") collectRef(c.left);
+      if (typeof c.right === "string") collectRef(c.right);
+    }
+    if (rule.proximity) collectRef(rule.proximity.zone);
+    if (rule.projected) {
+      collectRef(rule.projected.left);
+      collectRef(rule.projected.right);
+    }
+  }
+  return [...out];
+}
+
+/**
+ * Provider gia tri chi bao cho 1 (symbol, timeframe) — dua cho AlertEngine.
+ * Dung engine chi bao tang dan (ADR-0010): advance() chi tinh diem moi;
+ * khong co diem moi thi giu gia tri cu. Snapshot truoc phuc vu
+ * crossAbove/crossBelow va du phong giao cat.
+ * Export de test wiring dung truc tiep (khong qua singleton desktop).
+ */
+export class AlertValuesProvider implements IndicatorValuesProvider {
+  private readonly engines = new Map<string, IndicatorEngine>();
+  private readonly kept: IndicatorSnapshot = {};
+  private lastIndicators: IndicatorSnapshot = {};
+  private prevIndicators: IndicatorSnapshot = {};
+  private lastPrice = 0;
+  private prevPrice: number | null = null;
+  private hasLast = false;
+
+  /** Cap nhat snapshot tu nen hien tai + gia tick; goi truoc moi onCandleUpdate/Close. */
+  refresh(candles: readonly Candle[], price: number, defIds: readonly string[]): void {
+    const indicators = this.compute(candles, defIds);
+    if (this.hasLast) {
+      this.prevIndicators = this.lastIndicators;
+      this.prevPrice = this.lastPrice;
+    } else {
+      this.prevIndicators = {};
+      this.prevPrice = null;
+      this.hasLast = true;
+    }
+    this.lastIndicators = indicators;
+    this.lastPrice = price;
+  }
+
+  getSnapshot(): {
+    indicators: IndicatorSnapshot;
+    prevIndicators: IndicatorSnapshot;
+    price: number;
+    prevPrice: number | null;
+    atr: number | null;
+  } {
+    return {
+      indicators: this.lastIndicators,
+      prevIndicators: this.prevIndicators,
+      price: this.lastPrice,
+      prevPrice: this.prevPrice,
+      atr: this.lastIndicators["atr"]?.["value"] ?? null,
+    };
+  }
+
+  private compute(candles: readonly Candle[], defIds: readonly string[]): IndicatorSnapshot {
+    const out: IndicatorSnapshot = { ...this.kept };
+    for (const defId of defIds) {
+      const def = getDef(defId);
+      if (!def) continue;
+      const typedDef = def as unknown as IndicatorDef<Record<string, number | string>>;
+      let engine = this.engines.get(defId);
+      if (!engine) {
+        engine = createIndicatorEngine(typedDef, { ...typedDef.defaults });
+        this.engines.set(defId, engine);
+      }
+      const { points } = engine.advance(candles);
+      const point = points[points.length - 1];
+      const prev = this.kept[defId] ?? {};
+      const values: Record<string, number | null> = { ...prev };
+      if (point) {
+        for (const [key, value] of Object.entries(point.values)) values[key] = value;
+      }
+      this.kept[defId] = values;
+      out[defId] = values;
+    }
+    return out;
+  }
 }
 
 function isTauri(): boolean {
@@ -69,6 +244,18 @@ class Engine implements EngineHandle {
   private syncChain: Promise<void> = Promise.resolve();
   private lastSyncKey = "";
   private disposed = false;
+  // ---- Canh bao GD4 (nhom D) ----
+  /** Nhat ky dung chung cho AlertEngine + Dispatcher (nhom B). */
+  private readonly alertLog = new AlertLog();
+  /** Kenh Telegram — credential store tam tra null (GD5 moi co man nhap). */
+  private readonly telegramChannel: TelegramChannel;
+  private readonly dispatcher: NotificationDispatcher;
+  /** 1 AlertEngine + 1 RuleStore + 1 provider cho moi (symbol, timeframe). */
+  private readonly alertEngines = new Map<string, AlertEngine>();
+  private readonly alertRuleStores = new Map<string, RuleStore>();
+  private readonly alertProviders = new Map<string, AlertValuesProvider>();
+  /** Moc mo nen da thay gan nhat theo key (phat hien rollover -> dong nen). */
+  private readonly alertPumpBarTs = new Map<string, number | null>();
 
   constructor() {
     this.hub = new MarketDataHub(this.bus, this.clock, { preloadHistory: false });
@@ -76,6 +263,41 @@ class Engine implements EngineHandle {
     if (useAppStore.getState().sourceMode !== this.mode) {
       useAppStore.getState().setSourceMode(this.mode);
     }
+
+    this.telegramChannel = new TelegramChannel({
+      store: { getCredentials: async () => null },
+    });
+    this.dispatcher = new NotificationDispatcher({
+      senders: {
+        popup: (e) => {
+          const store = useAppStore.getState();
+          const rule = store.rules.find((r) => r.id === e.ruleId);
+          if (!rule) throw new Error("rule not found");
+          store.setNotice(formatAlertPopup(e, rule));
+        },
+        sound: (e) => {
+          const store = useAppStore.getState();
+          // Tat am thanh hoac khong bip duoc -> throw de Dispatcher
+          // khong tinh la delivered (khong lam gia da gui).
+          if (!store.soundEnabled) throw new Error("sound off");
+          if (!this.beep(e.stage === "CONFIRM" ? 2 : 1)) {
+            throw new Error("sound unavailable");
+          }
+        },
+        toast: async (e) => {
+          const store = useAppStore.getState();
+          const rule = store.rules.find((r) => r.id === e.ruleId);
+          if (!rule) throw new Error("rule not found");
+          const ok = await this.sendToast(
+            `GoldPulse — Cảnh báo ${alertStageLabel(e.stage)}`,
+            this.dispatcher.formatText(e, rule),
+          );
+          if (!ok) throw new Error("toast unavailable");
+        },
+        telegram: this.telegramChannel,
+      },
+      log: this.alertLog,
+    });
 
     this.unsubscribes.push(
       this.bus.on("tick", (t) => {
@@ -87,8 +309,21 @@ class Engine implements EngineHandle {
       this.bus.on("candle:update", () => this.notifyCandlesChanged()),
       this.bus.on("candle:close", () => this.notifyCandlesChanged()),
       this.bus.on("candle:patched", () => this.notifyCandlesChanged()),
+      // Canh bao GD4: bom tick/nen vao AlertEngine theo (symbol, timeframe).
+      this.bus.on("tick", (t) => this.pumpAlertsFor(t.symbol, t.last)),
+      // candle:close khong mang symbol — chi dung de bat rollover con sot.
+      this.bus.on("candle:close", () => this.pumpAlertsOnClose()),
+      // AlertEngine phat event len bus -> Dispatcher gui di cac kenh.
+      this.bus.on("alert:pre", (p) => void this.onAlertBus(p, "PRE")),
+      this.bus.on("alert:confirm", (p) => void this.onAlertBus(p, "CONFIRM")),
+      this.bus.on("alert:cancel", (p) => void this.onAlertBus(p, "CANCEL")),
     );
-    this.unsubscribes.push(useAppStore.subscribe(() => void this.requestSync()));
+    this.unsubscribes.push(
+      useAppStore.subscribe(() => {
+        void this.requestSync();
+        this.syncAlertEngines();
+      }),
+    );
 
     this.timer = setInterval(() => {
       if (this.disposed) return;
@@ -130,6 +365,19 @@ class Engine implements EngineHandle {
     this.hub.stop(symbol);
     this.running.delete(symbol);
     this.replays.delete(symbol);
+    // Huy engine canh bao cua ma nay (reset may ve IDLE khi chay lai).
+    for (const key of [...this.alertEngines.keys()]) {
+      if (!key.startsWith(`${symbol}|`)) continue;
+      this.alertEngines.get(key)?.stop();
+      this.alertEngines.delete(key);
+      this.alertRuleStores.delete(key);
+      this.alertProviders.delete(key);
+      this.alertPumpBarTs.delete(key);
+    }
+    const store = useAppStore.getState();
+    for (const rule of store.rules) {
+      if (rule.symbol === symbol) store.setAlertState(rule.id, "IDLE");
+    }
   }
 
   candles(symbol: string, timeframeMinutes: number): Candle[] {
@@ -163,6 +411,40 @@ class Engine implements EngineHandle {
     await this.requestSync();
   }
 
+  indicatorSnapshot(symbol: string, timeframeMinutes: number): AlertIndicatorSnapshot | null {
+    const provider = this.alertProviders.get(`${symbol}|${timeframeLabel(timeframeMinutes)}`);
+    if (!provider) return null;
+    const candles = this.hub.candles(symbol, timeframeMinutes);
+    const last = candles[candles.length - 1];
+    if (!last) return null;
+    const snap = provider.getSnapshot();
+    const values: Record<string, number | null> = {};
+    for (const [defId, outs] of Object.entries(snap.indicators)) {
+      for (const [key, value] of Object.entries(outs)) values[`${defId}.${key}`] = value;
+    }
+    const tick = useAppStore.getState().watchlist[symbol];
+    const price = snap.price !== 0 ? snap.price : (tick?.price ?? last.c);
+    return {
+      symbol,
+      timeframe: timeframeLabel(timeframeMinutes),
+      price,
+      prevPrice: snap.prevPrice,
+      barTs: last.ts,
+      atr14: snap.atr,
+      values,
+    };
+  }
+
+  alertStateOf(ruleId: string): AlertStateType | undefined {
+    const store = useAppStore.getState();
+    const rule = store.rules.find((r) => r.id === ruleId);
+    if (rule) {
+      const engine = this.alertEngines.get(`${rule.symbol}|${rule.timeframe}`);
+      if (engine) return engine.stateOf(ruleId);
+    }
+    return store.alertStates[ruleId];
+  }
+
   onCandlesChanged(cb: () => void): () => void {
     this.candleChangedCbs.add(cb);
     return () => {
@@ -177,6 +459,251 @@ class Engine implements EngineHandle {
     this.unsubscribes.length = 0;
     for (const symbol of [...this.running.keys()]) this.stopSymbol(symbol);
     this.candleChangedCbs.clear();
+    for (const engine of this.alertEngines.values()) engine.stop();
+    this.alertEngines.clear();
+    this.alertRuleStores.clear();
+    this.alertProviders.clear();
+    this.alertPumpBarTs.clear();
+  }
+
+  // ---- Canh bao GD4 (nhom D): dong bo engine theo rule trong store ----
+
+  /** Dong bo AlertEngine/RuleStore theo rule trong zustand store. */
+  private syncAlertEngines(): void {
+    if (this.disposed) return;
+    const { rules } = useAppStore.getState();
+    const byKey = new Map<string, AlertRule[]>();
+    for (const rule of rules) {
+      const key = `${rule.symbol}|${rule.timeframe}`;
+      const list = byKey.get(key) ?? [];
+      list.push(rule);
+      byKey.set(key, list);
+    }
+    // Huy engine khong con rule nao.
+    for (const key of [...this.alertEngines.keys()]) {
+      if (byKey.has(key)) continue;
+      this.alertEngines.get(key)?.stop();
+      this.alertEngines.delete(key);
+      this.alertRuleStores.delete(key);
+      this.alertProviders.delete(key);
+      this.alertPumpBarTs.delete(key);
+    }
+    for (const [key, keyRules] of byKey) {
+      let engine = this.alertEngines.get(key);
+      if (!engine) {
+        const ruleStore = new RuleStore();
+        const provider = new AlertValuesProvider();
+        const gate: DataGate = {
+          isReliable: (s, ts) => this.hub.isDataReliable(s, ts),
+          paused: (s) => this.hub.alertsPaused(s, this.nowMs()),
+          hasRealData: (s) => this.hub.candles(s, 1).some((c) => c.missing !== true),
+        };
+        engine = new AlertEngine({
+          rules: ruleStore,
+          bus: this.bus,
+          values: provider,
+          gate,
+          log: this.alertLog,
+        });
+        engine.start();
+        this.alertEngines.set(key, engine);
+        this.alertRuleStores.set(key, ruleStore);
+        this.alertProviders.set(key, provider);
+        this.alertPumpBarTs.set(key, null);
+      }
+      // Dong bo noi dung RuleStore voi rule cua key nay.
+      const rs = this.alertRuleStores.get(key);
+      if (!rs) continue;
+      const have = new Map(rs.list().map((r) => [r.id, r]));
+      for (const rule of keyRules) {
+        const cur = have.get(rule.id);
+        if (!cur) {
+          try {
+            rs.add(rule);
+          } catch {
+            // Rule khong hop le / trung id — bo qua, khong lam hong engine.
+          }
+        } else if (JSON.stringify(cur) !== JSON.stringify(rule)) {
+          try {
+            rs.update(rule.id, rule);
+          } catch {
+            // Patch khong hop le — giu ban cu.
+          }
+        }
+        have.delete(rule.id);
+      }
+      for (const id of have.keys()) rs.remove(id);
+    }
+  }
+
+  /**
+   * Bom 1 tick vao cac AlertEngine cua symbol do: phat hien rollover
+   * (nen truoc vua dong) -> onCandleClose(nen truoc), roi
+   * onCandleUpdate(nen dang chay). Candle khong mang symbol nen desktop
+   * tu dinh tuyen theo key (symbol, timeframe).
+   */
+  private pumpAlertsFor(symbol: string, price: number): void {
+    if (this.disposed) return;
+    this.syncAlertEngines();
+    for (const [key, engine] of this.alertEngines) {
+      if (!key.startsWith(`${symbol}|`)) continue;
+      const tfLabel = key.slice(symbol.length + 1);
+      let tfMin: number;
+      try {
+        tfMin = timeframeToMs(tfLabel) / 60_000;
+      } catch {
+        continue; // Khung khong nhan dang duoc — bo qua rule nay.
+      }
+      const candles = this.hub.candles(symbol, tfMin);
+      const last = candles[candles.length - 1];
+      if (!last) continue;
+      const provider = this.alertProviders.get(key);
+      const ruleStore = this.alertRuleStores.get(key);
+      if (!provider || !ruleStore) continue;
+      const defIds = collectDefIds(ruleStore.list());
+      const prevBarTs = this.alertPumpBarTs.get(key) ?? null;
+      if (prevBarTs !== null && prevBarTs !== last.ts) {
+        const prev = candles[candles.length - 2];
+        if (prev) {
+          provider.refresh(candles, prev.c, defIds);
+          engine.onCandleClose(prev);
+        }
+      }
+      this.alertPumpBarTs.set(key, last.ts);
+      provider.refresh(candles, price, defIds);
+      engine.onCandleUpdate(last);
+    }
+    this.syncAlertStates();
+  }
+
+  /** Bat rollover con sot khi bus phat candle:close (khong co symbol). */
+  private pumpAlertsOnClose(): void {
+    if (this.disposed) return;
+    this.syncAlertEngines();
+    for (const [key, engine] of this.alertEngines) {
+      const sep = key.indexOf("|");
+      if (sep < 0) continue;
+      const symbol = key.slice(0, sep);
+      const tfLabel = key.slice(sep + 1);
+      let tfMin: number;
+      try {
+        tfMin = timeframeToMs(tfLabel) / 60_000;
+      } catch {
+        continue;
+      }
+      const candles = this.hub.candles(symbol, tfMin);
+      const last = candles[candles.length - 1];
+      if (!last) continue;
+      const prevBarTs = this.alertPumpBarTs.get(key) ?? null;
+      if (prevBarTs === null || prevBarTs === last.ts) continue;
+      const prev = candles[candles.length - 2];
+      if (!prev) continue;
+      const provider = this.alertProviders.get(key);
+      const ruleStore = this.alertRuleStores.get(key);
+      if (!provider || !ruleStore) continue;
+      provider.refresh(candles, prev.c, collectDefIds(ruleStore.list()));
+      engine.onCandleClose(prev);
+      this.alertPumpBarTs.set(key, last.ts);
+    }
+    this.syncAlertStates();
+  }
+
+  /** Bus alert:pre/confirm/cancel -> Dispatcher gui di cac kenh + sync store. */
+  private async onAlertBus(payload: AlertBusPayload, stage: AlertEventStage): Promise<void> {
+    const store = useAppStore.getState();
+    const rule = store.rules.find((r) => r.id === payload.ruleId);
+    if (!rule) return;
+    const entry = this.alertLog
+      .list()
+      .find((e) => e.ruleId === payload.ruleId && e.stage === stage && e.barTs === payload.barTs);
+    if (!entry) return;
+    store.recordAlertEvent({ ...entry, deliveredChannels: [...entry.deliveredChannels] });
+    await this.dispatcher.dispatch(
+      { ...entry, deliveredChannels: [...entry.deliveredChannels] },
+      rule,
+    );
+    this.syncAlertStore();
+  }
+
+  /** Dong bo nhat ky + trang thai may tu AlertEngine vao zustand store. */
+  private syncAlertStore(): void {
+    const store = useAppStore.getState();
+    const entries = this.alertLog.list();
+    store.setAlertLog([...entries].reverse());
+    this.syncAlertStates();
+  }
+
+  /** Dong bo trang thai may (ARMED/PRE_ALERT/...) vao store — no-op neu khong doi. */
+  private syncAlertStates(): void {
+    const store = useAppStore.getState();
+    for (const rule of store.rules) {
+      const engine = this.alertEngines.get(`${rule.symbol}|${rule.timeframe}`);
+      store.setAlertState(rule.id, engine?.stateOf(rule.id) ?? "IDLE");
+    }
+  }
+
+  /** Beep WebAudio (1 tieng PRE, 2 tieng CONFIRM). Tra false neu khong bip duoc. */
+  private beep(times: number): boolean {
+    try {
+      if (typeof window === "undefined") return false;
+      const AC =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AC) return false;
+      const ctx = new AC();
+      const now = ctx.currentTime;
+      for (let i = 0; i < times; i++) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = 880;
+        const start = now + i * 0.25;
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.2, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.2);
+      }
+      window.setTimeout(
+        () => {
+          void ctx.close().catch(() => undefined);
+        },
+        times * 250 + 300,
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Windows toast qua plugin notification (Tauri 2) — TOAST THAT (tich hop
+   * GD4): `@tauri-apps/plugin-notification` 2.8.1 da cai (package.json +
+   * lockfile), `tauri-plugin-notification = "2"` trong Cargo.toml,
+   * `.plugin(...)` trong main.rs, quyen `notification:default` trong
+   * capabilities/default.json. Import TINH (khong dung import dong +
+   * @vite-ignore nua: import dong giu bare specifier trong bundle
+   * production nen webview khong resolve duoc, toast khong bao gio gui
+   * duoc du plugin da cai). Chi goi khi chay Tauri that (isTauri());
+   * tren web artifact / chua cap quyen thi tra false -> sender toast
+   * throw -> Dispatcher khong tinh la delivered (khong lam gia).
+   * Rust chua bien dich tren VM nay (khong co cargo): CI Windows la noi
+   * kiem chung build Tauri — xem ADR-0016.
+   */
+  private async sendToast(title: string, body: string): Promise<boolean> {
+    if (!isTauri()) return false;
+    try {
+      if (!(await isPermissionGranted())) {
+        const permission = await requestPermission();
+        if (permission !== "granted") return false;
+      }
+      sendNotification({ title, body });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   // ---- noi bo ----
@@ -184,7 +711,12 @@ class Engine implements EngineHandle {
   private createProvider(symbol: string): IMarketDataProvider {
     if (this.mode === "demo") {
       if (!this.demoCandles) this.demoCandles = loadDemoCandles();
-      return new MemoryReplayProvider(this.demoCandles, symbol, DEMO_SPEED_MS_PER_BAR);
+      // ohlcTicks (tich hop GD4): 4 tick/nen trai trong phut (+0/+15/+30/+45s)
+      // de AlertEngine do duoc on dinh >= 3 tick + >= 3 giay trong cung 1
+      // nen — che do 1 tick/nen cu khong bao gio PRE/CONFIRM (ADR-0015 muc 7).
+      return new MemoryReplayProvider(this.demoCandles, symbol, DEMO_SPEED_MS_PER_TICK, {
+        ohlcTicks: true,
+      });
     }
     return new BinanceProvider({ symbols: [symbol] });
   }

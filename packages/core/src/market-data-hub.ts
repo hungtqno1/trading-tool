@@ -204,7 +204,9 @@ export class MarketDataHub {
 
   isDataReliable(symbol: string, candleTs: number): boolean {
     const state = this.symbols.get(symbol);
-    if (!state) return true;
+    // GD4 (ghi chu GD1): symbol chua tung start() thi khong co du lieu that
+    // nao de tin — tra false thay vi true (truoc day mac dinh true).
+    if (!state) return false;
     if (state.providerStatus === "down") return false;
     const c = state.m1.find((x) => x.ts === candleTs);
     if (c && c.missing === true && c.gapFilled !== true) return false;
