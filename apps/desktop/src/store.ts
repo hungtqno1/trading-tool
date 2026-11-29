@@ -1,290 +1,43 @@
 import { create } from "zustand";
-import type { ProviderStatus, SourceLight } from "@goldpulse/core";
-import { getIndicator, MAX_INDICATORS_PER_CHART } from "@goldpulse/indicators";
 
-export type CandleType = "candles" | "heikin-ashi" | "line";
 export type LayoutMode = 1 | 2 | 4;
-export type SourceMode = "demo" | "live";
-export type Language = "vi" | "en";
 export type RightTab = "watchlist" | "signals" | "alerts";
-export type DrawingTool =
-  "cursor" | "hline" | "vline" | "trend" | "rect" | "fib" | "text" | "measure" | "erase";
-
-export interface ActiveIndicator {
-  instanceId: string; // `ind-<so tang dan>` — duy nhat trong cell
-  defId: string; // id trong INDICATOR_REGISTRY (17 chi bao)
-  params: Record<string, number | string>;
-  color: string; // mau duong chinh, lay tu bang mau (dac ta muc 7)
-  lineWidth: 1 | 2 | 3; // mac dinh 2 — sua o tab Hien thi (dac ta muc 6)
-  visible: boolean;
-}
-
-export interface ChartCellState {
-  id: string; // "c1".."c4"
-  symbol: string;
-  timeframe: string; // "M1"|"M3"|"M5"|"M9"|"M15"|"M20"|"M30"|"M45"|"H1"|"H4"|"D1"|"M<n>"
-  candleType: CandleType;
-  indicators: ActiveIndicator[];
-}
-
-export interface SourceStateView {
-  light: SourceLight;
-  latencyMs: number | null;
-  providerStatus: ProviderStatus;
-  marketClosed: boolean;
-  note: string; // vd. "Chua co key Twelve Data — dang hien thi du lieu demo"
-}
-
-export const INDICATOR_COLORS: readonly string[] = [
-  "#2962FF",
-  "#FF6D00",
-  "#00B8D9",
-  "#FFAB00",
-  "#7C4DFF",
-  "#00C853",
-  "#FF5252",
-  "#00BFA5",
-  "#FFD740",
-  "#2979FF",
-];
-
-export const LIMIT10_NOTICE = "Đã đủ 10 chỉ báo — xóa bớt trước khi thêm";
 
 interface AppState {
-  language: Language;
-  sourceMode: SourceMode;
+  symbol: string;
+  timeframe: string;
+  customTimeframe: string;
+  candleType: "candles" | "heikin-ashi" | "line";
   layout: LayoutMode;
-  cells: ChartCellState[];
-  activeCellId: string;
-  drawingTool: DrawingTool;
-  libraryOpen: boolean;
-  settingsInstanceId: string | null; // instanceId dang sua, null = dong
-  notice: string | null;
   rightOpen: boolean;
   rightTab: RightTab;
   firstRunAck: boolean;
-  watchlist: Record<string, { price: number; ts: number }>;
-  sourceStates: Record<string, SourceStateView>;
-  serverNowMs: number;
-  setLanguage(l: Language): void;
-  setSourceMode(m: SourceMode): void;
-  setLayout(l: LayoutMode): void;
-  setActiveCell(id: string): void;
-  setCellSymbol(cellId: string, symbol: string): void;
-  setCellTimeframe(cellId: string, tf: string): void;
-  setCellCandleType(cellId: string, t: CandleType): void;
-  /** Nap template da luu (layout + toan bo cell) — dung khi tai template. */
-  applyTemplate(layout: LayoutMode, cells: ChartCellState[]): void;
-  /** Tra false + dat notice khi dat gioi han 10 (TC-12). */
-  addIndicator(cellId: string, defId: string): boolean;
-  removeIndicator(cellId: string, instanceId: string): void;
-  updateIndicatorParams(
-    cellId: string,
-    instanceId: string,
-    params: Record<string, number | string>,
-  ): void;
-  updateIndicatorColor(cellId: string, instanceId: string, color: string): void;
-  updateIndicatorWidth(cellId: string, instanceId: string, width: 1 | 2 | 3): void;
-  toggleIndicatorVisible(cellId: string, instanceId: string): void;
-  setDrawingTool(t: DrawingTool): void;
-  openLibrary(): void;
-  closeLibrary(): void;
-  openIndicatorSettings(instanceId: string): void;
-  closeIndicatorSettings(): void;
-  setNotice(msg: string | null): void;
-  setRightOpen(open: boolean): void;
-  setRightTab(t: RightTab): void;
-  ackFirstRun(): void;
-  setWatchTick(symbol: string, price: number, ts: number): void;
-  setSourceState(symbol: string, s: SourceStateView): void;
-  setServerNow(ms: number): void;
+  setSymbol: (s: string) => void;
+  setTimeframe: (t: string) => void;
+  setCustomTimeframe: (t: string) => void;
+  setCandleType: (t: AppState["candleType"]) => void;
+  setLayout: (l: LayoutMode) => void;
+  setRightOpen: (open: boolean) => void;
+  setRightTab: (t: RightTab) => void;
+  ackFirstRun: () => void;
 }
 
 const ACK_KEY = "goldpulse.firstrun.ack";
 
-function defaultCell(id: string, symbol: string, timeframe: string): ChartCellState {
-  return { id, symbol, timeframe, candleType: "candles", indicators: [] };
-}
-
-/** Cell mac dinh them khi mo rong layout (dac ta muc 1). */
-function cellForLayoutSlot(id: string): ChartCellState | null {
-  if (id === "c2") return defaultCell("c2", "BTCUSDT", "M15");
-  if (id === "c3") return defaultCell("c3", "ETHUSDT", "H1");
-  if (id === "c4") return defaultCell("c4", "XAUUSD", "D1");
-  return null;
-}
-
-function nextInstanceId(cells: ChartCellState[]): string {
-  let max = 0;
-  for (const cell of cells) {
-    for (const ind of cell.indicators) {
-      const m = /^ind-(\d+)$/.exec(ind.instanceId);
-      if (m) max = Math.max(max, Number(m[1]));
-    }
-  }
-  return `ind-${max + 1}`;
-}
-
-function readAck(): boolean {
-  try {
-    return typeof localStorage !== "undefined" && localStorage.getItem(ACK_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-export const useAppStore = create<AppState>()((set, get) => ({
-  language: "vi",
-  sourceMode: "demo",
+export const useAppStore = create<AppState>()((set) => ({
+  symbol: "XAUUSD",
+  timeframe: "M9",
+  customTimeframe: "",
+  candleType: "candles",
   layout: 1,
-  cells: [defaultCell("c1", "XAUUSD", "M9")],
-  activeCellId: "c1",
-  drawingTool: "cursor",
-  libraryOpen: false,
-  settingsInstanceId: null,
-  notice: null,
   rightOpen: true,
   rightTab: "watchlist",
-  firstRunAck: readAck(),
-  watchlist: {},
-  sourceStates: {},
-  serverNowMs: Date.now(),
-  setLanguage: (language) => set({ language }),
-  setSourceMode: (sourceMode) => set({ sourceMode }),
-  setLayout: (layout) => {
-    const cells = [...get().cells];
-    const wanted = layout === 1 ? ["c1"] : layout === 2 ? ["c1", "c2"] : ["c1", "c2", "c3", "c4"];
-    for (const id of wanted) {
-      if (!cells.some((c) => c.id === id)) {
-        const extra = cellForLayoutSlot(id);
-        if (extra) cells.push(extra);
-      }
-    }
-    // Thu nho layout khong xoa cell — giu lai de mo lai con.
-    set({ layout, cells });
-  },
-  setActiveCell: (activeCellId) => {
-    if (get().cells.some((c) => c.id === activeCellId)) set({ activeCellId });
-  },
-  setCellSymbol: (cellId, symbol) =>
-    set((s) => ({
-      cells: s.cells.map((c) => (c.id === cellId ? { ...c, symbol } : c)),
-    })),
-  setCellTimeframe: (cellId, timeframe) =>
-    set((s) => ({
-      cells: s.cells.map((c) => (c.id === cellId ? { ...c, timeframe } : c)),
-    })),
-  setCellCandleType: (cellId, candleType) =>
-    set((s) => ({
-      cells: s.cells.map((c) => (c.id === cellId ? { ...c, candleType } : c)),
-    })),
-  applyTemplate: (layout, cells) =>
-    set({
-      layout,
-      cells: cells.map((c) => ({
-        ...c,
-        indicators: c.indicators.map((ind) => ({ ...ind })),
-      })),
-      activeCellId: cells[0]?.id ?? "c1",
-    }),
-  addIndicator: (cellId, defId) => {
-    const state = get();
-    const cell = state.cells.find((c) => c.id === cellId);
-    if (!cell) return false;
-    if (cell.indicators.length >= MAX_INDICATORS_PER_CHART) {
-      set({ notice: LIMIT10_NOTICE });
-      return false;
-    }
-    const meta = getIndicator(defId);
-    if (!meta) {
-      set({ notice: `Không tìm thấy chỉ báo: ${defId}` });
-      return false;
-    }
-    const color = INDICATOR_COLORS[cell.indicators.length % INDICATOR_COLORS.length] ?? "#2962FF";
-    const indicator: ActiveIndicator = {
-      instanceId: nextInstanceId(state.cells),
-      defId,
-      params: { ...meta.defaults },
-      color,
-      lineWidth: 2,
-      visible: true,
-    };
-    set((s) => ({
-      cells: s.cells.map((c) =>
-        c.id === cellId ? { ...c, indicators: [...c.indicators, indicator] } : c,
-      ),
-    }));
-    return true;
-  },
-  removeIndicator: (cellId, instanceId) =>
-    set((s) => ({
-      cells: s.cells.map((c) =>
-        c.id === cellId
-          ? { ...c, indicators: c.indicators.filter((ind) => ind.instanceId !== instanceId) }
-          : c,
-      ),
-      settingsInstanceId: s.settingsInstanceId === instanceId ? null : s.settingsInstanceId,
-    })),
-  updateIndicatorParams: (cellId, instanceId, params) =>
-    set((s) => ({
-      cells: s.cells.map((c) =>
-        c.id === cellId
-          ? {
-              ...c,
-              indicators: c.indicators.map((ind) =>
-                ind.instanceId === instanceId
-                  ? { ...ind, params: { ...ind.params, ...params } }
-                  : ind,
-              ),
-            }
-          : c,
-      ),
-    })),
-  updateIndicatorColor: (cellId, instanceId, color) =>
-    set((s) => ({
-      cells: s.cells.map((c) =>
-        c.id === cellId
-          ? {
-              ...c,
-              indicators: c.indicators.map((ind) =>
-                ind.instanceId === instanceId ? { ...ind, color } : ind,
-              ),
-            }
-          : c,
-      ),
-    })),
-  updateIndicatorWidth: (cellId, instanceId, width) =>
-    set((s) => ({
-      cells: s.cells.map((c) =>
-        c.id === cellId
-          ? {
-              ...c,
-              indicators: c.indicators.map((ind) =>
-                ind.instanceId === instanceId ? { ...ind, lineWidth: width } : ind,
-              ),
-            }
-          : c,
-      ),
-    })),
-  toggleIndicatorVisible: (cellId, instanceId) =>
-    set((s) => ({
-      cells: s.cells.map((c) =>
-        c.id === cellId
-          ? {
-              ...c,
-              indicators: c.indicators.map((ind) =>
-                ind.instanceId === instanceId ? { ...ind, visible: !ind.visible } : ind,
-              ),
-            }
-          : c,
-      ),
-    })),
-  setDrawingTool: (drawingTool) => set({ drawingTool }),
-  openLibrary: () => set({ libraryOpen: true }),
-  closeLibrary: () => set({ libraryOpen: false }),
-  openIndicatorSettings: (settingsInstanceId) => set({ settingsInstanceId }),
-  closeIndicatorSettings: () => set({ settingsInstanceId: null }),
-  setNotice: (notice) => set({ notice }),
+  firstRunAck: typeof localStorage !== "undefined" && localStorage.getItem(ACK_KEY) === "1",
+  setSymbol: (symbol) => set({ symbol }),
+  setTimeframe: (timeframe) => set({ timeframe }),
+  setCustomTimeframe: (customTimeframe) => set({ customTimeframe }),
+  setCandleType: (candleType) => set({ candleType }),
+  setLayout: (layout) => set({ layout }),
   setRightOpen: (rightOpen) => set({ rightOpen }),
   setRightTab: (rightTab) => set({ rightTab }),
   ackFirstRun: () => {
@@ -295,9 +48,4 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
     set({ firstRunAck: true });
   },
-  setWatchTick: (symbol, price, ts) =>
-    set((s) => ({ watchlist: { ...s.watchlist, [symbol]: { price, ts } } })),
-  setSourceState: (symbol, sourceState) =>
-    set((s) => ({ sourceStates: { ...s.sourceStates, [symbol]: sourceState } })),
-  setServerNow: (serverNowMs) => set({ serverNowMs }),
 }));
