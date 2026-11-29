@@ -61,16 +61,16 @@ upload `.msi` làm artifact (`goldpulse-desktop-msi`). Bước ký số code sig
 
 ## 3. Báo cáo test (kiểm chứng độc lập bởi điều phối viên, 29/11/2026)
 
-| Kiểm tra | Kết quả |
-|---|---|
-| `pnpm test` (Vitest, chạy lại độc lập) | **34/34 pass, 0 fail** — 9 file test |
-| `pnpm test:coverage` (chạy lại độc lập) | **96,58% lines · 94,96% branches · 89,87% functions** (vượt ngưỡng NFR-10 ≥ 80%) |
-| `pnpm typecheck` | Sạch (0 lỗi) |
-| `pnpm lint` (ESLint) | Sạch (0 lỗi, 0 warning) |
-| Prettier `--check .` | Sạch |
-| `pnpm build:desktop` (tsc + Vite) | Thành công: `dist/index.html` + JS 151,40 kB (gzip 48,96 kB) |
-| `git log` / `git tag` / `git status` | 3 commit scaffold, tag `v0.1.0-phase0` = `83b3c18`, working tree sạch |
-| Web artifact `goldpulse-desktop` | Audit đạt (không lỗi console, không finding bảo mật/nội dung); probe lái thử thành công: qua FirstRunModal, đổi tab BTCUSDT + khung H1, khung tùy biến M7 với đếm ngược chạy, kiểu nến Heikin Ashi, layout 4 ô, thêm mã SOLUSDT, thu gọn panel phải |
+| Kiểm tra                                | Kết quả                                                                                                                                                                                                                                             |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm test` (Vitest, chạy lại độc lập)  | **34/34 pass, 0 fail** — 9 file test                                                                                                                                                                                                                |
+| `pnpm test:coverage` (chạy lại độc lập) | **96,58% lines · 94,96% branches · 89,87% functions** (vượt ngưỡng NFR-10 ≥ 80%)                                                                                                                                                                    |
+| `pnpm typecheck`                        | Sạch (0 lỗi)                                                                                                                                                                                                                                        |
+| `pnpm lint` (ESLint)                    | Sạch (0 lỗi, 0 warning)                                                                                                                                                                                                                             |
+| Prettier `--check .`                    | Sạch                                                                                                                                                                                                                                                |
+| `pnpm build:desktop` (tsc + Vite)       | Thành công: `dist/index.html` + JS 151,40 kB (gzip 48,96 kB)                                                                                                                                                                                        |
+| `git log` / `git tag` / `git status`    | 3 commit scaffold, tag `v0.1.0-phase0` = `83b3c18`, working tree sạch                                                                                                                                                                               |
+| Web artifact `goldpulse-desktop`        | Audit đạt (không lỗi console, không finding bảo mật/nội dung); probe lái thử thành công: qua FirstRunModal, đổi tab BTCUSDT + khung H1, khung tùy biến M7 với đếm ngược chạy, kiểu nến Heikin Ashi, layout 4 ô, thêm mã SOLUSDT, thu gọn panel phải |
 
 Test bao phủ: gộp nến M1→M9/M20/M45 (mốc UTC, OHLC đúng — TC-01),
 EventBus, ServerClock (sync offset, timeUntilClose), registry đủ 15 chỉ báo +
