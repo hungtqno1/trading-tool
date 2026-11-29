@@ -9,7 +9,9 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# Tray can feature "tray-icon" cua tauri 2 (module tauri::tray bi gate
+# sau feature nay — CI #46282177581 loi E0432 khi chua bat feature).
+tauri = { version = "2", features = ["tray-icon"] }
 # Toast Windows that (tich hop GD4): plugin notification Tauri 2, dong bo
 # voi @tauri-apps/plugin-notification 2.8.1 o apps/desktop/package.json.
 # Can CI Windows bien dich (VM nay khong co cargo) — xem ADR-0016.
