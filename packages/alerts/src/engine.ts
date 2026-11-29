@@ -446,6 +446,7 @@ export class AlertEngine {
       ...event,
       symbol: rule.symbol,
       side: rule.side,
+      timeframe: rule.timeframe,
       ...(note !== undefined ? { note } : {}),
     };
     this.alertLog.add(entry);

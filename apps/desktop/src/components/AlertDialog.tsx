@@ -6,8 +6,13 @@ import {
   DEFAULT_STABILITY_SEC,
   createPriceRule as createPresetPriceRule,
   createTrendMomentumRules,
+  suggestSlTp,
+  suggestSlTpForRule,
 } from "@goldpulse/alerts";
 import type { AlertChannel, AlertOperator, AlertRule, AlertSide } from "@goldpulse/alerts";
+import type { IndicatorDef } from "@goldpulse/core";
+import { computeIndicatorSeries, getDef } from "@goldpulse/indicators";
+import { getEngine } from "../engine/engine.js";
 import { nextAlertRuleId, useAppStore } from "../store.js";
 import { useT } from "../i18n.js";
 import { getLastCrosshairPrice } from "./chart-registry.js";
@@ -126,6 +131,42 @@ export function openPriceAlertDialog(): void {
   s.openAlertDialog({ preset: "price", priceSource: "none" });
 }
 
+/** "M<n>" | "H1" | "H4" | "D1" -> so phut; khong nhan dang duoc thi 1. */
+function timeframeToMinutes(tf: string): number {
+  if (tf === "H1") return 60;
+  if (tf === "H4") return 240;
+  if (tf === "D1") return 1440;
+  const m = /^M(\d+)$/.exec(tf);
+  const raw = m?.[1];
+  if (raw !== undefined) {
+    const n = Number(raw);
+    if (Number.isInteger(n) && n >= 1 && n <= 1440) return n;
+  }
+  return 1;
+}
+
+/**
+ * ATR(14) hien tai tinh tu nen cua Hub (FR-17, dung chung ATR(14) cua
+ * indicators nhu preset/backtest). Khong phu thuoc AlertEngine cua
+ * ma/khung da co rule chua — dialog hien goi y duoc ngay ca khi tao
+ * rule dau tien. Tra null khi chua du 15 nen hoac engine chua san sang.
+ */
+function currentAtr14(symbol: string, timeframeMinutes: number): number | null {
+  try {
+    const candles = getEngine().candles(symbol, timeframeMinutes);
+    if (candles.length < 15) return null;
+    const def = getDef("atr");
+    if (!def) return null;
+    const typedDef = def as unknown as IndicatorDef<Record<string, number | string>>;
+    const points = computeIndicatorSeries(typedDef, { ...typedDef.defaults }, candles);
+    const last = points[points.length - 1];
+    const v = last?.values["value"];
+    return typeof v === "number" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 const CUSTOM_LEFTS: readonly { value: string; label: string }[] = [
   { value: "price", label: "Giá" },
   { value: "ema-cloud.fast", label: "EMA nhanh (ema-cloud.fast)" },
@@ -145,6 +186,7 @@ export function AlertDialog() {
     closeAlertDialog,
     cells,
     activeCellId,
+    watchlist,
     addAlertRule,
     setRightTab,
     setRightOpen,
@@ -191,6 +233,46 @@ export function AlertDialog() {
     Number.isFinite(requestedLead) && requestedLead > 0 ? requestedLead : DEFAULT_LEAD_TIME_SEC,
   );
   const leadReduced = effectiveLead < (Number.isFinite(requestedLead) ? requestedLead : 0);
+
+  // Goi y SL/TP theo ATR(14) — FR-17: preset xu huong lay he so tu
+  // rule.riskHint (1,5/3,0); preset gia dung he so mac dinh. Gia vao:
+  // preset xu huong = gia tick hien tai, preset gia = gia muc tieu.
+  // Chi la goi y tham khao; chua co ATR thi hien ghi chu thay vi dua so.
+  const atr14 =
+    alertDialogOpen && activeCell
+      ? currentAtr14(activeCell.symbol, timeframeToMinutes(activeCell.timeframe))
+      : null;
+  const tickPrice = activeCell ? watchlist[activeCell.symbol]?.price : undefined;
+  let sltpEntry: number | undefined;
+  let sltpRule: AlertRule | null = null;
+  let sltpSide: AlertSide = side;
+  if (preset === "trend-buy" || preset === "trend-sell") {
+    const wantSide: AlertSide = preset === "trend-buy" ? "BUY" : "SELL";
+    sltpRule =
+      createTrendMomentumRules(activeCell.symbol, activeCell.timeframe).find(
+        (r) => r.side === wantSide,
+      ) ?? null;
+    sltpEntry = tickPrice;
+    sltpSide = wantSide;
+  } else if (preset === "price") {
+    const target = Number(targetPrice);
+    if (Number.isFinite(target) && target > 0) {
+      sltpEntry = target;
+      sltpSide = side;
+    }
+  }
+  const sltp =
+    sltpEntry !== undefined
+      ? sltpRule
+        ? suggestSlTpForRule(sltpRule, sltpEntry, atr14)
+        : suggestSlTp(sltpEntry, sltpSide, atr14)
+      : null;
+  const sltpNote: string | null =
+    sltp !== null
+      ? `SL ${sltp.stopLoss.toFixed(2)} • TP ${sltp.takeProfit.toFixed(2)} • ATR(14) ${sltp.atr.toFixed(2)} — ${tx(t, "alert.sltpRef", "chỉ tham khảo")}`
+      : atr14 === null && (preset === "trend-buy" || preset === "trend-sell" || preset === "price")
+        ? tx(t, "alert.sltpNoAtr", "Chưa đủ dữ liệu ATR(14) để gợi ý SL/TP.")
+        : null;
 
   function collectChannels(): AlertChannel[] {
     const out: AlertChannel[] = [];
@@ -364,6 +446,7 @@ export function AlertDialog() {
             )}
           </div>
         )}
+        {sltpNote && <p className="gp-alert-note">{sltpNote}</p>}
         {priceNoteKey && (
           <p className="gp-alert-note">
             {tx(

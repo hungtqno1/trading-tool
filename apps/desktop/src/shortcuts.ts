@@ -36,7 +36,8 @@ export function loadTemplates(): SavedTemplate[] {
   }
 }
 
-function storeTemplates(list: SavedTemplate[]): boolean {
+/** Ghi danh sach template (GĐ5 nhom C dung de upsert template nhap tu file). */
+export function storeTemplates(list: SavedTemplate[]): boolean {
   try {
     localStorage.setItem(TEMPLATE_KEY, JSON.stringify(list));
     return true;
