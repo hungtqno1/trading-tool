@@ -1,0 +1,33 @@
+{
+  "_note": "Shape theo FRED API docs (observations[].date/value, '.' = thieu so lieu). Gia tri minh hoa.",
+  "count": 3,
+  "file_type": "json",
+  "limit": 100000,
+  "observations": [
+    {
+      "date": "2026-09-01",
+      "realtime_end": "2026-11-29",
+      "realtime_start": "2026-11-29",
+      "value": "324.8"
+    },
+    {
+      "date": "2026-10-01",
+      "realtime_end": "2026-11-29",
+      "realtime_start": "2026-11-29",
+      "value": "325.1"
+    },
+    {
+      "date": "2026-11-01",
+      "realtime_end": "2026-11-29",
+      "realtime_start": "2026-11-29",
+      "value": "."
+    }
+  ],
+  "offset": 0,
+  "order_by": "observation_date",
+  "output": 1,
+  "realtime_end": "2026-11-29",
+  "realtime_start": "2026-11-29",
+  "sort_order": "asc",
+  "units": "Index 1982-84=100"
+}
