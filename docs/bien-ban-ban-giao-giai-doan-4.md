@@ -6,8 +6,8 @@ Ngày: 2026-11-29 · Dự án: GoldPulse Desktop · Tài liệu thiết kế: §
 
 > **Biên bản này do agent kiểm chứng độc lập viết.** Mọi số liệu ở mục 3
 > đều do agent tự chạy lại trên cây làm việc (không lấy từ báo cáo của
-> các nhóm). Thay đổi GĐ4 đang **chưa commit, chưa push** — điều phối
-> viên sẽ commit/push sau khi duyệt.
+> các nhóm). Thay đổi GĐ4 đã được commit/push sau khi kiểm chứng xong
+> (xem mục 1); hai lỗi CI gặp sau push và cách sửa ghi ở mục 1 và 6.1.
 >
 > **v1.0 CHỈ phân tích + cảnh báo, KHÔNG đặt lệnh thật.** Mọi thông báo
 > cảnh báo mang dòng "Không phải khuyến nghị đầu tư."
@@ -15,14 +15,9 @@ Ngày: 2026-11-29 · Dự án: GoldPulse Desktop · Tài liệu thiết kế: §
 ## 1. Link repo + commit
 
 - Repo: https://github.com/hungtqno1/trading-tool.git — nhánh `main`
-- Commit head hiện tại: `e6cdef4e588e175e605fdb062a5e70ac875a0cd5`
-  (`docs: vong cai thien AI — GIU v1, muc tieu 80% khong dat (ADR-0011)`)
-- **Trạng thái: CHƯA PUSH.** Toàn bộ thay đổi GĐ4 (23 file sửa, 26 file
-  mới, +1315/−31 dòng theo `git diff --stat`) đang nằm trên cây làm
-  việc, chưa commit — điều phối viên sẽ commit/push sau.
-- Trạng thái CI: chưa có lần chạy CI nào cho GĐ4 (chưa push nên chưa có
-  run "Windows build" mới). Rust (tray + plugin notification) chưa biên
-  dịch trên VM này — xem mục 6.1.
+- Commit mã nguồn GĐ4: local `7f1b7f1` → remote `95f9131`; sửa timeout test TC-10: local `4a06177` → remote `3c6133f`; sửa feature tray-icon: local `037d3dd` → remote **`69d77d2`** (remote main hiện tại).
+- **Trạng thái: ĐÃ PUSH.** Toàn bộ thay đổi GĐ4 (50 file, +6793/−31 dòng) đã lên main.
+- Trạng thái CI: chạy "Windows build" **#46285483443 — success** (head `69d77d2`, ~6 phút, https://github.com/hungtqno1/trading-tool/actions/runs/46285483443). Artifact `goldpulse-desktop-msi` **3.014.701 byte**, id 15319837541, tạo 16:47:39Z 29/11/2026, chưa hết hạn — tải được từ trang run. Hai lần chạy trước fail và đã sửa: #46280852437 fail ở test TC-10 ngắt mạng (timeout 5015ms > mặc định 5s — sửa bằng timeout 30s cho test đó, commit `4a06177`); #46282177581 fail ở bước Build Tauri (lỗi E0432 `tauri::tray` — module tray bị gate sau feature `tray-icon` mà Cargo.toml chưa bật — sửa bằng `features = ["tray-icon"]`, commit `037d3dd`). Sau 2 lần sửa, test 477/477 + build Tauri đều xanh ở #46285483443.
 
 ## 2. Hướng dẫn build / cài đặt
 
@@ -49,11 +44,10 @@ pnpm tauri:dev
 
 ### Cài đặt từ .msi (Windows 10/11 64-bit)
 
-- Chưa có .msi mới cho GĐ4: cần push rồi chờ CI "Windows build" xanh
-  (đặc biệt bước `tauri build` biên dịch Rust tray + plugin
-  notification lần đầu — xem mục 6.1), sau đó tải artifact
-  `goldpulse-desktop-msi` từ lần chạy mới nhất (Actions → run →
-  Artifacts).
+- Tải artifact `goldpulse-desktop-msi` từ lần chạy CI "Windows build"
+  **#46285483443** (Actions → run → Artifacts): **3.014.701 byte**,
+  id 15319837541, tạo 16:47:39Z 29/11/2026. Đây là bản .msi đầu tiên
+  biên dịch thành công code Rust tray + plugin notification (xem mục 6.1).
 - Chạy file `.msi`, mở app: mặc định chế độ **Demo** với dữ liệu mẫu —
   không cần key. Lần đầu mở app: màn hình chào mừng liệt kê key còn
   thiếu (xem mục 6.5), chọn nguồn Demo/Live, có thể áp preset mẫu
@@ -231,28 +225,43 @@ ghi trong ADR được xác nhận đúng với code:
 
 ## 5. Trạng thái web artifact `goldpulse-desktop`
 
-- Chưa cập nhật artifact trong nhịp kiểm chứng này (nhiệm vụ chỉ yêu
-  cầu kiểm chứng repo + viết biên bản). Code `apps/desktop/src` đã có
-  đủ UI cảnh báo GĐ4; `vite build` xanh (JS 568,38 kB).
-- Lưu ý cho nhịp cập nhật artifact sau: cảnh báo nay **bắn được trên
-  demo replay** (mục 3.3b), khác với GĐ3/ADR-0015 (chỉ lên ARMED) —
-  artifact sau khi cập nhật cần lái thử lại luồng PRE → CONFIRM →
-  popup trên demo.
+- Artifact đã được cập nhật lên giao diện cảnh báo GĐ4 (live) bằng
+  `artifact.edit` (port nguyên cấu trúc + mã nguồn `apps/desktop/src`).
+  **Kiểm chứng bởi builder: audit đạt (không lỗi console, không request
+  ngoài); lái thử trực tiếp:** nút chuông mở dialog preset "Cảnh báo
+  giá" với giá điền sẵn và ghi chú fallback giá tick (đúng thiết kế khi
+  chưa di chuột qua chart); tạo cảnh báo giá XAUUSD BUY M9 → tab Cảnh
+  báo hiện "1 Đang chạy", trạng thái Sớm, popup trong app kèm
+  "Không phải khuyến nghị đầu tư.", log ghi kênh đã gửi thật (popup,
+  sound — toast/telegram không bị tính là đã gửi), thanh trạng thái hiện
+  "Cảnh báo đang chạy: 1"; chờ tiếp: log có mục "Xác nhận" — luồng
+  PRE → CONFIRM chạy thật trên demo, rule chuyển COOLDOWN ("Nghỉ") và
+  bộ đếm về 0; các lần bắn sau trong 60 giây giờ thật hiện "—" ở cột
+  kênh do cooldown chống spam 60s của Dispatcher (đúng TC-08 khi demo
+  chạy nhanh hơn giờ thật). Nút Cảnh báo trên thanh trên mở dialog
+  preset "Xu hướng + Động lượng — MUA" kèm tóm tắt 4 điều kiện và gợi ý
+  SL/TP tham khảo; ở khung M1 hiện dòng "Khung ≤ M2: lead time tự giảm
+  còn 30 giây (TC-07)". Chưa lái thử được phím Alt+A bằng probe (không
+  gửi được tổ hợp phím) — Alt+A gọi cùng hàm mở dialog như nút chuông
+  đã kiểm chứng, mã port nguyên từ monorepo (477 test pass). Lưu ý
+  audit: một div TopBar cuộn ngang ở bề rộng điện thoại (hành vi có từ
+  GĐ3, không thuộc phạm vi thay đổi bố cục lần này).
 
 ## 6. Việc chưa làm / làm khác + lý do
 
 ### 6.1 Chưa làm (chuyển GĐ sau hoặc cần máy thật / CI / người dùng)
 
-1. **Rust (tray + plugin notification) chưa biên dịch trên VM:**
-   VM không có cargo/rustc nên `main.rs` (tray `MenuItemBuilder` /
-   `TrayIconBuilder`, `.plugin(tauri_plugin_notification::init())`),
-   `Cargo.toml` (`tauri-plugin-notification = "2"`) và quyền
-   `notification:default` trong `capabilities/default.json` chưa từng
-   biên dịch. **CI Windows (`tauri build`) là nơi kiểm chứng** — nếu
-   tên quyền hoặc API lệch ở bản plugin/crate được resolve (không có
-   `Cargo.lock` trên VM, cargo sẽ resolve mới trên CI) thì sửa theo
-   lỗi biên dịch của CI; logic TS không đổi. Toast chỉ được coi là
-   thật sau khi CI build Tauri xanh **và** test tay trên Windows thật.
+1. **Rust (tray + plugin notification) ĐÃ biên dịch thành công trên CI
+   Windows** (chạy #46285483443, bước Build Tauri xanh): `main.rs`
+   (tray `MenuItemBuilder` / `TrayIconBuilder`,
+   `.plugin(tauri_plugin_notification::init())`), `Cargo.toml`
+   (`tauri-plugin-notification = "2"`, `tauri` với feature
+   `tray-icon`) và quyền `notification:default` trong
+   `capabilities/default.json` đều biên dịch được. Lần chạy trước
+   #46282177581 từng fail với E0432 (`tauri::tray` chưa bật feature
+   `tray-icon`) — đã sửa ở commit `037d3dd`. Toast chỉ được coi là
+   thật sau khi test tay trên Windows thật (CI chỉ chứng minh biên
+   dịch được).
 2. **Toast chưa kiểm chứng trên Windows thật:** xem (1). Trong Node/
    test, sender toast throw → Dispatcher không tính là delivered
    (không làm giả đã gửi) — đúng thiết kế.
@@ -303,6 +312,11 @@ ghi trong ADR được xác nhận đúng với code:
   (ADR-0016): đã thêm timeout 30s cho test đó; agent kiểm chứng chạy
   full suite 2 lần đều 477/477 không timeout — nhưng 2 lần chạy không
   chứng minh đã hết hẳn (xem mục 3.2).
+- **Test TC-10 ngắt mạng từng timeout trên CI** (chạy #46280852437,
+  476/477): replay thật 480 tick ở 5ms/tick + cửa sổ ngắt 60ms, dưới
+  tải CI setInterval trôi nên vượt timeout mặc định 5s (5015ms). Đã
+  thêm timeout 30s cho test đó (commit `4a06177`, theo tiền lệ
+  alert-runtime) — chạy #46285483443 xanh 477/477.
 - **Ngắt 30 giây không tự tạo được nến thiếu** (ADR-0013): một khoảng
   trống 30s không bao giờ bỏ qua trọn một phút M1 (cần ≥ 60s không
   tick), nên test TC-10 kết hợp cửa sổ provider-down (60 ms
