@@ -11,11 +11,16 @@
      được trên trình duyệt) để kiểm tra giao diện Giai đoạn 0.
   3. Cấu hình Tauri (`src-tauri/`, `tauri.conf.json`, `Cargo.toml`) và
      CI `.github/workflows/windows.yml` chuẩn bị sẵn để build `.msi`
-     trên runner `windows-latest` ngay khi có repo GitHub.
+     trên runner `windows-latest` ngay khi code được đẩy lên repo
+     https://github.com/hungtqno1/trading-tool.git.
 - **Hệ quả:**
   - Chưa có file `.msi` thật ở Giai đoạn 0; chưa xác minh được việc cài/chạy
     trên Windows 10/11 thật (TC-15) — việc này thuộc về người dùng / Giai đoạn 6.
-  - Cần tạo repo GitHub (chưa có — không bịa URL repo) rồi push code để CI chạy.
+  - Repo GitHub chính: https://github.com/hungtqno1/trading-tool.git
+    (remote `origin` đã gắn vào repo local ngày 2026-11-29). Chưa đẩy code
+    lên: đọc ẩn danh bị GitHub hỏi tài khoản (nhiều khả năng repo riêng tư),
+    nội dung hiện có trong repo chưa xác minh (không biết trống hay đã có
+    code); bước đẩy code cần quyền truy cập GitHub của người dùng.
   - Code signing là bước placeholder trong CI (cần chứng thư + secrets, chưa có).
 - **Phương án khác đã cân nhắc:** Dùng Electron để có bộ cài ngay — bị loại vì
   tài liệu mục 5 chỉ coi Electron là phương án dự phòng nếu gặp khó với Rust,
