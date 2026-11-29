@@ -3,6 +3,7 @@ import type { DrawingTool } from "../store.js";
 import { useT } from "../i18n.js";
 import { getEngine } from "../engine/engine.js";
 import { getChart } from "./chart-registry.js";
+import { openPriceAlertDialog } from "./AlertDialog.js";
 
 /**
  * Nhan qua useT(); key chua co trong dictionary cua nhom A thi dung
@@ -84,10 +85,7 @@ export function LeftToolbar() {
           {tool.label}
         </button>
       ))}
-      <button
-        title={tx(t, "tools.bell", "Cảnh báo tại giá")}
-        onClick={() => setNotice(tx(t, "notice.alertGd4", "Tạo cảnh báo là GĐ4"))}
-      >
+      <button title={tx(t, "tools.bell", "Cảnh báo tại giá")} onClick={openPriceAlertDialog}>
         🔔
       </button>
       <button title={tx(t, "tools.camera", "Chụp ảnh")} onClick={handleScreenshot}>
