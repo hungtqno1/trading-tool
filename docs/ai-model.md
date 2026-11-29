@@ -190,6 +190,89 @@ Lệnh đã chạy: `python3 scripts/train_ai_trend.py` (12,9 s, 2026-11-29).
 4. Không dùng tin tức / lịch kinh tế ở v1 (mục 3).
 5. Mọi đầu ra gắn nhãn "Không phải khuyến nghị đầu tư".
 
+### 1.8. Vòng cải thiện 2026-11-29 (v2) — GIỮ NGUYÊN v1
+
+**Báo cáo thử nghiệm đầy đủ: `docs/ai-improvement-experiments.md`.
+Quyết định: `docs/adr/0011-ai-cai-thien-giu-v1.md`. Kết quả: mục tiêu
+≥ 80% KHÔNG đạt; app tiếp tục dùng `weights-v1.json`, H = 5.
+`weights-v2.json` chỉ là artifact ứng viên, không nối vào code chạy.**
+
+**Dữ liệu vàng.** Nến M1 XAUUSD thật từ Twelve Data,
+`fixtures/xauusd_m1_45d.csv`: 65.623 nến, 2026-10-15 00:00 →
+2026-11-29 13:42 UTC. Close 4.111,86 → 3.654,48; min 3.427,59 /
+max 4.198,49 — toàn bộ cửa sổ 45 ngày là một xu hướng giảm lớn.
+Volume = 0 (Twelve Data không trả volume cho XAU/USD). Chia theo
+thời gian, không xáo trộn: 80% đầu = vùng train, 20% cuối =
+held-out; vùng train chia tiếp 80/20 thành train-sub / validation.
+Mọi lựa chọn chỉ quyết trên validation; held-out chỉ đo một lần duy
+nhất cho cấu hình đã chốt.
+
+**Quyết định loại nến đóng cửa cuối tuần.** Dữ liệu vàng có nến liên
+tục 24/7 kể cả khi thị trường đóng cửa (Fri 22:00 → Sun 22:00 UTC,
+đặc tả GD1 §6) — nhưng các nến này là filler, không phải giá giao
+dịch thật: biên độ nhỏ hơn ~15 lần giờ mở cửa; open đóng băng
+(chủ nhật 29/11 có đúng 1 giá trị open cho cả 823 nến; open lặp lại
+ở lag 6 giờ tới 49,32% vào chủ nhật, thứ 2–thứ 6 là 0,00%); nhãn
+H=60 trong cửa sổ đóng cửa lệch 88,6% về sideways (giờ mở cửa:
+8,9%). **Ranh giới chính xác (đã implement trong
+`scripts/train_ai_trend_v2.py:validity_mask`):** cửa sổ đóng cửa =
+nến có giờ UTC rơi vào **thứ 6 ≥ 22:00, hoặc thứ 7 (cả ngày), hoặc
+chủ nhật < 22:00**. Một mẫu tại chỉ số `t` chỉ hợp lệ khi **không có
+nến nào trong đoạn `[t−lookback, t+H]`** rơi vào cửa sổ đóng cửa,
+với `lookback = 54` cho bộ 10 đặc trưng gốc (cửa sổ EMA55) và
+`lookback = 224` cho bộ mở rộng (cửa sổ RSI M15). Loại 30,5–31,1%
+mẫu. Caveat: các chỉ báo đệ quy (EMA/RSI/ATR) tính trên toàn bộ
+chuỗi nên giá trị tại `t` vẫn chịu ảnh hưởng suy giảm theo cấp số
+nhân của nến đóng cửa cũ hơn `lookback` (trọng số còn lại sau 55
+nến của EMA55 ≈ 13%) — ảnh hưởng nhỏ, được chấp nhận. App cần lọc
+nến filler ở tầng dữ liệu (chưa làm — xem ADR-0011).
+
+**Bảng kết quả từng đòn bẩy (tóm tắt; chi tiết xem báo cáo thử
+nghiệm mục 5).** Tất cả trên validation vàng (~7.500 mẫu), Δ so với
+baseline lớp đa số; sai số chuẩn accuracy ≈ 0,56 điểm — chênh lệch
+dưới ~1,1 điểm nằm trong nhiễu.
+
+| Đòn bẩy                             | Kết quả validation                                                   | Kết luận                                                                           |
+| ----------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Huấn luyện riêng cho vàng, H=5      | 0,3806, Δ −1,44                                                      | Không cải thiện                                                                    |
+| Chân trời H=15 / H=60 / H=120       | Δ −0,64 / **+0,04** / −0,30                                          | H=60 duy nhất không âm; accuracy tuyệt đối tăng theo H chỉ vì baseline tăng theo H |
+| Thêm 4 đặc trưng đa khung (M5/M15)  | H=5: +0,17; H=60: −0,31                                              | LOẠI                                                                               |
+| Hồi quy bậc 2 (poly2, 65 đặc trưng) | H=5: Δ −0,30; H=60: Δ −1,18                                          | LOẠI                                                                               |
+| Cây quyết định depth 3/4            | H=5: Δ −1,23 / −0,45; H=60: Δ −2,25                                  | LOẠI                                                                               |
+| Boosting SAMME (30 cây sâu 2)       | H=5: Δ −0,93                                                         | LOẠI                                                                               |
+| L2 = 0,01 / 0,1                     | H=5: Δ −0,99 / −0,72                                                 | LOẠI                                                                               |
+| Hệ số nhân lớp sideways (m = 1,5–5) | Accuracy rơi ~9 điểm                                                 | LOẠI                                                                               |
+| Gating confidence ≥ 0,5 (H=60)      | Val 0,6071 @ 38,6% coverage; held-out 0,4306 @ 59,5% — không tái lập | Không dùng                                                                         |
+
+**Kết quả held-out chốt (đánh giá một lần duy nhất, cấu hình chốt:
+logreg, 10 đặc trưng gốc, H=60, L2=1e-3, fit lại trên toàn bộ vùng
+train 37.414 mẫu).** Held-out 20/11 10:58 → 27/11 20:59 UTC,
+n = 7.688:
+
+| Chỉ số                            | Giá trị                                               |
+| --------------------------------- | ----------------------------------------------------- |
+| Accuracy                          | **0,4627** (3.557/7.688)                              |
+| Baseline lớp đa số (down, 46,32%) | 0,4632                                                |
+| Δ so với baseline                 | **−0,05 điểm**                                        |
+| Confusion (up/sideways/down)      | `[[37, 0, 3314], [14, 0, 762], [41, 0, 3520]]`        |
+| Gating conf ≥ 0,5                 | coverage 59,48% / accuracy 0,4306 (thấp hơn toàn tập) |
+| Gating conf ≥ 0,7                 | 15 mẫu / accuracy 1,0 (vô nghĩa thống kê)             |
+
+Mô hình đoán down 7.596/7.688 mẫu (98,8%); lớp sideways precision /
+recall = 0/0 như v1. Số v1 tái tạo khớp tuyệt đối 0,4066 trên BTC
+(sanity-check, xem báo cáo thử nghiệm mục 1). Số held-out v2 đã
+được điều phối viên kiểm chứng độc lập bằng cách chạy lại script
+final.
+
+**Quyết định giữ v1 (ADR-0011).** v2 không hơn baseline ngoài mẫu
+(Δ −0,05) nên không tích hợp theo quy tắc vòng này (chỉ đổi khi đo
+được cải thiện thật); H=60 đổi ngữ nghĩa sản phẩm (dự báo 1 giờ
+thay vì 5 phút, không khớp chu kỳ cảnh báo Pre-signal/Confirmed)
+mà không có cơ sở đo lường để đổi. Mục tiêu ≥ 80% không đạt theo
+bất kỳ định nghĩa hợp lý nào đã thử; đề xuất mục tiêu thực tế hơn
+(Δ ≥ +3 điểm trên ≥ 4 tuần held-out không trùng lặp, hoặc đổi bài
+toán) xem ADR-0011 và báo cáo thử nghiệm mục 8.
+
 ---
 
 ## 2. Chỉ báo AI chấm điểm tín hiệu — `ai-score`
