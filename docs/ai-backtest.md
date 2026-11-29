@@ -219,7 +219,55 @@ cùng nến: up 0,3930 / sideways 0,2230 / down 0,3841.
    huấn luyện / thiết kế lại có phiên bản mới (v2) và backtest lại từ
    đầu, không sửa v1 cho khớp held-out.
 
-## 6. Tệp liên quan
+## 6. Số liệu v2 trên vàng (vòng cải thiện 2026-11-29) — ĐO BẰNG PYTHON, KHÔNG PHẢI HARNESS NÀY
+
+> **Phân biệt rõ:** mọi số v2 dưới đây được đo bằng script Python
+> `scripts/train_ai_trend_v2.py` trên dữ liệu vàng
+> (`fixtures/xauusd_m1_45d.csv`), **KHÔNG phải bằng harness
+> TypeScript `eval.ts`** trong tài liệu này. Harness `eval.ts` vẫn
+> chỉ bao BTC / H=5 / `weights-v1.json` (mục 1–5 ở trên, không đổi).
+> Không có test TypeScript nào chạy v2; `weights-v2.json` không được
+> nối vào code chạy. Báo cáo thử nghiệm đầy đủ:
+> `docs/ai-improvement-experiments.md`; quyết định giữ v1:
+> `docs/adr/0011-ai-cai-thien-giu-v1.md`.
+
+**Cấu hình ứng viên v2:** logreg tuyến tính, 10 đặc trưng gốc (như
+v1), **H=60** (1 giờ), L2=1e-3, huấn luyện riêng trên vàng, đã loại
+nến đóng cửa cuối tuần (ranh giới Fri 22:00 → Sun 22:00 UTC, xem
+`docs/ai-model.md` mục 1.8). File ứng viên:
+`packages/indicators/src/ai/weights-v2.json`
+(`version: "v2-candidate"`).
+
+**Kết quả held-out chốt (đánh giá một lần duy nhất, 20/11 10:58 →
+27/11 20:59 UTC, n = 7.688):**
+
+| Chỉ số                            | Giá trị                                        |
+| --------------------------------- | ---------------------------------------------- |
+| Accuracy                          | **0,4627** (3.557/7.688)                       |
+| Baseline lớp đa số (down, 46,32%) | 0,4632                                         |
+| Δ so với baseline                 | **−0,05 điểm phần trăm**                       |
+| Confusion (up/sideways/down)      | `[[37, 0, 3314], [14, 0, 762], [41, 0, 3520]]` |
+| Precision/recall/F1 up            | 0,4022 / 0,0110 / 0,0215                       |
+| Precision/recall/F1 sideways      | **0 / 0 / 0**                                  |
+| Precision/recall/F1 down          | 0,4634 / 0,9885 / 0,6310                       |
+| Gating conf ≥ 0,5                 | coverage 59,48% / accuracy 0,4306              |
+| Gating conf ≥ 0,7                 | 15 mẫu / accuracy 1,0 (vô nghĩa thống kê)      |
+
+Mô hình đoán down 7.596/7.688 mẫu (98,8%). Gating theo confidence
+không tái lập từ validation sang held-out (val H=60 conf ≥ 0,5:
+0,6071 @ 38,6% coverage; held-out: 0,4306 @ 59,5%). Số v1 tái tạo
+khớp tuyệt đối 0,4066 trên BTC. Số held-out v2 đã được điều phối
+viên kiểm chứng độc lập bằng cách chạy lại script final.
+
+**Diễn giải:** v2 không hơn baseline ngoài mẫu, nên **không tích
+hợp** (ADR-0011). Các số v1 trong mục 1–5 và file
+`fixtures/reference/ai_backtest_heldout.json` **không thay đổi** —
+không tái tạo file JSON, không đổi số v1. Nếu sau này v2 (hoặc một
+v3) được tích hợp vào TypeScript thì phải backtest lại từ đầu bằng
+harness này (mở rộng `eval.ts` cho đúng horizon/symbol) và ghi
+thành mục mới, không sửa các bảng v1.
+
+## 7. Tệp liên quan
 
 - Harness: `packages/indicators/src/ai/eval.ts`
   (`runHeldOutBacktest`, `classifyLabel`, `argmaxClass`).
