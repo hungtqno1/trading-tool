@@ -64,16 +64,16 @@ python3 scripts/train_ai_trend.py   # tải BTCUSDT M1 thật từ Binance
 
 ## 3. Báo cáo test (kiểm chứng độc lập bởi agent riêng + chạy lại bởi điều phối viên)
 
-| Kiểm tra | Kết quả |
-| -------- | ------- |
-| `pnpm test` (Vitest, toàn repo) | **353/353 pass, 0 fail** — 49 file (tăng 27 test so với phần đa nguồn: ai-trend 6, ai-score 6, ai-reference 4, ai-backtest 8, tc03 +2, perf +1) |
-| `pnpm test:coverage` | **97,11% lines · 86,28% branches · 96,29% functions** toàn repo; indicators 98,61% lines; `packages/indicators/src/ai/` 97,41% lines (ai-trend 97,05%, ai-score 98,83%, eval 96,86%) — vượt ngưỡng ≥ 80% lines cho code mới |
-| `pnpm typecheck` | Sạch (0 lỗi) |
-| `pnpm lint` (ESLint) | Sạch (0 lỗi, 0 warning trên file TS đã chạm) |
-| Prettier `--check` | Sạch (sau khi sửa định dạng weights-v1.json + docs/ai-model.md) |
-| Đối chiếu TS–Python (≤1e-6) | ai-trend max diff **1,47e-13** (201 nến BTC thật); ai-score max diff **1,35e-11**; kiểm chứng độc lập lại bằng script riêng: ≤1,2e-16 |
-| Perf NFR-02 (10 chỉ báo gồm cả 2 AI) | **0,0211 ms/tick** (giới hạn 50 ms); đo lại độc lập 0,0330 ms/tick |
-| CI "Windows build" #46242308765 (head `a0a1304`) | **success** (~6 phút, tất cả bước qua); artifact `goldpulse-desktop-msi` (id 15302621211) 2.603.247 byte, tạo 08:28:08Z, chưa hết hạn — tải tại trang lần chạy (mục Artifacts) |
+| Kiểm tra                                         | Kết quả                                                                                                                                                                                                                     |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm test` (Vitest, toàn repo)                  | **353/353 pass, 0 fail** — 49 file (tăng 27 test so với phần đa nguồn: ai-trend 6, ai-score 6, ai-reference 4, ai-backtest 8, tc03 +2, perf +1)                                                                             |
+| `pnpm test:coverage`                             | **97,11% lines · 86,28% branches · 96,29% functions** toàn repo; indicators 98,61% lines; `packages/indicators/src/ai/` 97,41% lines (ai-trend 97,05%, ai-score 98,83%, eval 96,86%) — vượt ngưỡng ≥ 80% lines cho code mới |
+| `pnpm typecheck`                                 | Sạch (0 lỗi)                                                                                                                                                                                                                |
+| `pnpm lint` (ESLint)                             | Sạch (0 lỗi, 0 warning trên file TS đã chạm)                                                                                                                                                                                |
+| Prettier `--check`                               | Sạch (sau khi sửa định dạng weights-v1.json + docs/ai-model.md)                                                                                                                                                             |
+| Đối chiếu TS–Python (≤1e-6)                      | ai-trend max diff **1,47e-13** (201 nến BTC thật); ai-score max diff **1,35e-11**; kiểm chứng độc lập lại bằng script riêng: ≤1,2e-16                                                                                       |
+| Perf NFR-02 (10 chỉ báo gồm cả 2 AI)             | **0,0211 ms/tick** (giới hạn 50 ms); đo lại độc lập 0,0330 ms/tick                                                                                                                                                          |
+| CI "Windows build" #46242308765 (head `a0a1304`) | **success** (~6 phút, tất cả bước qua); artifact `goldpulse-desktop-msi` (id 15302621211) 2.603.247 byte, tạo 08:28:08Z, chưa hết hạn — tải tại trang lần chạy (mục Artifacts)                                              |
 
 Test bao phủ: warmup/null, update/commit kiểu TC-03 cho cả hai chỉ báo
 (18 test TC-03 gồm cả AI), nến missing, xác định (determinism),
@@ -137,8 +137,9 @@ tái tạo (JSON khớp lần chạy lại). 326 test trước đó giữ nguyê
 ### 4.3. Backtest ngoài mẫu — số liệu thật (docs/ai-backtest.md)
 
 Held-out 8.729 mẫu (23/11 06:12 → 29/11 07:40 UTC sau khi trừ warmup
-+ 5 nến cuối). Số liệu khớp tuyệt đối giữa tính lại bằng Python độc
-lập và harness TypeScript.
+
+- 5 nến cuối). Số liệu khớp tuyệt đối giữa tính lại bằng Python độc
+  lập và harness TypeScript.
 
 **ai-trend:** accuracy **0,4066** (3.549/8.729); baseline lớp đa số
 (down) 0,3800 (+2,66 điểm); baseline luôn-sideways 0,2593.
