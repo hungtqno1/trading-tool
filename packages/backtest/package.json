@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@goldpulse/core": "workspace:*",
-    "@goldpulse/alerts": "workspace:*"
+    "@goldpulse/alerts": "workspace:*",
+    "@goldpulse/indicators": "workspace:*"
   }
 }
