@@ -69,7 +69,10 @@ describe("TC-10 — ngat mang 30 giay giua phien (provider down roi noi lai)", (
     expect(h.cancel).toHaveLength(0);
     expect(h.engine.stateOf("r-m5")).toBe(AlertState.COOLDOWN);
     await h.teardown();
-  });
+    // Timeout 30s (không dùng mặc định 5s): test chạy replay thật 480 tick
+    // ở 5ms/tick (~2,4s danh nghĩa) + cửa sổ ngắt 60ms; dưới tải CI,
+    // setInterval trôi khiến test vượt 5s (CI #46280852437 timeout ở 5015ms).
+  }, 30_000);
 
   it("khong ban canh bao tren nen thieu du lieu: nen M5 chua phut missing thi dong lang, sau do bao lai binh thuong", async () => {
     // Doan A: 12:00:00–12:03:59 (gia 3680 tu 12:03:30 -> Pre 12:03:33).
