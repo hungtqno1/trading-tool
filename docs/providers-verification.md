@@ -194,3 +194,86 @@ Trang pricing chính thức `https://alltick.co/pricing` và bài hướng dẫn
 5. **§6 không nêu giới hạn ngân sách free của Twelve Data:** 800 credit/ngày đủ cho backfill lịch sử (1 credit = 5.000 nến) nhưng **không đủ để polling REST realtime** (2 symbol × 1 phút = 2.880 credit/ngày). Thiết kế adapter phải dùng WebSocket, không polling `/quote`.
 6. **§6 không nêu interval thiếu của Twelve Data:** `/time_series` không có `3min`/`9min`/`20min` — không ảnh hưởng vì thiết kế gộp nến từ M1, nhưng cần ghi chú để khỏi ai đi gọi thẳng interval đó.
 7. **Tham chiếu cuối tài liệu:** mục "Nguồn tham khảo" dẫn "AllTick — so sánh API dữ liệu tick vàng 2026 (DEV Community)" — đó là bài blog thứ cấp, không phải docs chính thức; các con số độ trễ/giá trong bài đó (kể cả "170 ms" gán cho AllTick) chưa được xác minh.
+
+---
+
+## Phụ lục A. Kiểm chứng phần mở rộng đa nguồn — 29/11/2026
+
+- **Phạm vi:** 5 provider mới của phần mở rộng đa nguồn (sau GD2): AllTick (adapter đầy đủ), OANDA v20 (adapter đầy đủ), CoinGecko (tham chiếu crypto), goldapi.dev (tham chiếu vàng), Frankfurter v2 (tham chiếu tỷ giá ngày). Cầu nối MT5: đánh giá, giữ skeleton.
+- **Phương pháp:** như phần chính — đọc trang docs chính thức; cái gì không tìm thấy thì ghi **CHƯA XÁC MINH**, không bịa số. Quyết định chi tiết: ADR-0005.
+- **Lưu ý:** chưa có key/tài khoản thật nên chưa kiểm chứng end-to-end với server thật cho bất kỳ provider nào trong phụ lục này; các adapter được test bằng mock (fetch/WS inject được).
+
+### A.1. AllTick — endpoint v1 đã xác minh, mã vàng chưa xác minh
+
+| Hạng mục                          | Giá trị đã xác minh                                                                                                                                                                                                                                                                                                                                                               |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| REST base (forex/kim loại/crypto) | `https://quote.alltick.co/quote-b-api`                                                                                                                                                                                                                                                                                                                                            |
+| Auth REST v1                      | Header `X-API-Key: {token}` (không dùng `?token=` như legacy)                                                                                                                                                                                                                                                                                                                     |
+| Latest quotes                     | `POST /v1/quote`, JSON body (không có `{queryData}` trên URL)                                                                                                                                                                                                                                                                                                                     |
+| K-line đơn sản phẩm               | `GET /v1/kline/{queryData}` (queryData = JSON URL-encoded), tối đa **500** nến/request                                                                                                                                                                                                                                                                                            |
+| K-line params                     | `code`, `kline_type` (1=1m, 2=5m, 3=15m, 4=30m, 5=1h, 6=2h, 7=4h, 8=daily, 9=weekly, 10=monthly), `kline_timestamp_end` (0 = từ nến mới nhất), `query_kline_num`, `adjust_type`                                                                                                                                                                                                   |
+| WS                                | `wss://quote.alltick.co/quote-b-ws-api?token={token}`; subscribe `{ cmd_id: 22004, seq_id, trace, symbol_list: [{ code }] }` (gửi lại GHI ĐÈ subscription trước); push tick cmd_id 22998 (field `code`, `seq`, `tick_time` ms, `price`, `volume`, `turnover`, `trade_direction`); heartbeat cmd_id 22000/22001 mỗi 10s, quá 30s không heartbeat thì bị ngắt; WS không push K-line |
+| Gói Free                          | 10 demo products, 10 calls/phút, tối đa 1.000 request/ngày, 1 WS; có latest price + close + K-line lịch sử **1 NĂM** (7 ngày là thời hạn hiệu lực gói Free sau kích hoạt, không phải độ sâu lịch sử — đính chính hiểu lầm ở mục 3.2); KHÔNG có real-time tick, order book, latest K-line (từ Basic trở lên)                                                                       |
+| ToS                               | Cấm redistribute dữ liệu                                                                                                                                                                                                                                                                                                                                                          |
+
+- **CHƯA XÁC MINH:** mã vàng trên bảng mã chính thức (`GOLD` hay `XAUUSD` — bảng mã dùng pattern `XAU*`); adapter dùng bản đồ mã cấu hình được, mặc định thử `XAUUSD`, test mock cả hai mã.
+- **CHƯA XÁC MINH:** đơn vị của `kline_timestamp_end` (adapter giả định ms theo `tick_time`).
+- **CHƯA XÁC MINH:** giá gói trả phí trên trang chính thức (trang pricing render động, chỉ hiện "USDT/mo") — không hard-code giá.
+- **Sai lệch so với brief ban đầu:** brief ghi latest quote là `POST /v1/quote` — đúng theo trang mô tả địa chỉ API; bảng tổng quan trong thông báo ra mắt REST API (24/09/2026) liệt kê tắt `GET /v1/quote/{queryData}` nhưng trang mô tả địa chỉ xác nhận `/v1/quote` dùng POST với JSON body.
+
+**Nguồn:**
+
+- https://alltick.co/announcements/rest-api-launch (24/09/2026 — REST API live, `X-API-Key`, `/v1/kline/{queryData}`, `/v1/quote/{queryData}` trong bảng tổng quan)
+- https://alltick.co/apis/en/integration-process/rest-quotes-api-address-description (xác nhận `/v1/quote` và `/v1/depth` dùng POST, JSON body, không có `{queryData}`; K-line dùng GET với `queryData`)
+- https://alltick.co/apis/en/api-reference/stock/kline (kline_type, `kline_timestamp_end=0`)
+- https://alltick.co/apis/en/rest-api/introduction (hai hệ thống interface: legacy HTTP vs REST v1 `/v1/...`)
+
+### A.2. OANDA v20 — endpoint đã xác minh, instrument vàng chưa xác minh
+
+| Hạng mục             | Giá trị đã xác minh                                                                                                                                                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| REST practice / live | `https://api-fxpractice.oanda.com` / `https://api-fxtrade.oanda.com`                                                                                                                                                                  |
+| Stream practice      | `https://stream-fxpractice.oanda.com` (HTTP chunked, JSON từng dòng, KHÔNG phải WebSocket)                                                                                                                                            |
+| Auth                 | Header `Authorization: Bearer <token>`; gần như mọi endpoint cần accountID dạng `XXX-XXX-XXXXXXX-XXX`                                                                                                                                 |
+| Candles              | `GET /v3/instruments/{instrument}/candles` (không cần accountID), granularity M1…, price M/B/A, count tối đa 5.000/request, from/to RFC3339; candle có `time`, `volume`, `complete`, khối `mid`/`bid`/`ask` với `o,h,l,c` dạng string |
+| Pricing snapshot     | `GET /v3/accounts/{accountID}/pricing?instruments=...`                                                                                                                                                                                |
+| Pricing stream       | `GET /v3/accounts/{accountID}/pricing/stream?instruments=...`, tối đa 4 giá/giây/mã, heartbeat 5s                                                                                                                                     |
+| Tài khoản practice   | Miễn phí, không cần nạp tiền                                                                                                                                                                                                          |
+| REST limit           | 120 req/giây/IP                                                                                                                                                                                                                       |
+
+- **CHƯA XÁC MINH:** chuỗi instrument vàng `XAU_USD` chưa xác minh trong docs API (suy ra từ quy ước `BASE_QUOTE`); crypto qua v20 chưa chắc chắn — OANDA chỉ làm nguồn vàng/forex, KHÔNG coi là nguồn crypto chính.
+- Chỉ dùng endpoint market data, không gọi order endpoints.
+
+### A.3. CoinGecko — tham chiếu crypto
+
+| Hạng mục      | Giá trị đã xác minh                                                                                              |
+| ------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Base          | `https://api.coingecko.com/api/v3`                                                                               |
+| Latest        | `GET /simple/price?ids=bitcoin,ethereum&vs_currencies=usd&include_24hr_change=true&include_last_updated_at=true` |
+| Lịch sử       | `GET /coins/{id}/market_chart/range?vs_currency=usd&from=<unix>&to=<unix>`                                       |
+| Key           | Demo key miễn phí qua header `x-cg-demo-api-key`; key là optional (keyless gọi được)                             |
+| Giới hạn Demo | 10.000 calls/tháng, 100 calls/phút, độ tươi dữ liệu 60s, lịch sử tối đa 1 năm                                    |
+| Giấy phép     | Demo KHÔNG có quyền thương mại; mọi chỗ hiển thị công khai phải ghi attribution "Data provided by CoinGecko"     |
+
+### A.4. goldapi.dev — tham chiếu vàng
+
+| Hạng mục      | Giá trị đã xác minh                                                                            |
+| ------------- | ---------------------------------------------------------------------------------------------- |
+| Base          | `https://goldapi.dev/api/v1`                                                                   |
+| Giá spot      | `GET /api/v1/price/XAU/USD` (trả thêm giá/gram, updatedAt)                                     |
+| Auth          | Bắt buộc key qua header `X-API-Key` (key miễn phí)                                             |
+| Giới hạn Free | 100 requests/giờ, giá spot live, 5 kim loại; KHÔNG có daily history/OHLC trên free             |
+| Giấy phép     | Free cho phép dùng thương mại với điều kiện hiển thị link tới goldapi.dev gần chỗ hiển thị giá |
+
+### A.5. Frankfurter v2 — tham chiếu tỷ giá ngày
+
+| Hạng mục   | Giá trị đã xác minh                                                                                                                               |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Base       | `https://api.frankfurter.dev/v2` (v1 `api.frankfurter.app` đã deprecated)                                                                         |
+| Endpoints  | `GET /v2/rates?base=usd&quotes=eur,gbp`, `GET /v2/rate/{base}/{quote}`, lịch sử `GET /v2/rates?from=YYYY-MM-DD&to=YYYY-MM-DD&base=...&quotes=...` |
+| Auth/quota | Không cần key/tài khoản; không quota tháng/ngày; dùng thương mại miễn phí                                                                         |
+| Giới hạn   | XAU có trong v2 nhưng là reference rate NGÀY, không phải giá live ("isn't built for live trading") — chỉ làm nguồn tham chiếu ngày                |
+
+### A.6. Cầu nối MT5 local — giữ skeleton
+
+- Cầu nối local process đọc giá từ terminal MT5 không khả thi gọn trong phần này: cần terminal MT5 đang chạy + IPC (file/pipe/socket) + EA/script phía MT5 để xuất giá; terminal không tự xuất giá ra file/pipe nếu không có EA/script. Đây là một tích hợp riêng, ngoài phạm vi v1.0 (tài liệu thiết kế để MT5 cho v2). Quyết định: giữ `Mt5BridgeProvider` là skeleton, xem lại ở v2 cùng tính năng vào lệnh. Xem ADR-0005 §6.
