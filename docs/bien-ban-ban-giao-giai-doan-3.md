@@ -88,7 +88,8 @@ xem mục 4.4.
   (~6 phút, https://github.com/hungtqno1/trading-tool/actions/runs/46248582959).
   Artifact `goldpulse-desktop-msi` **2.715.175 byte**, tạo 09:46:01Z
   29/11/2026, chưa hết hạn (artifact id 15305585058) — tải được từ trang
-  run.
+  run. Lần chạy docs-only sau đó **#46250257112** (head `9197b92`, chỉ đổi
+  biên bản) cũng **success**.
 
 ## 4. Việc đã làm
 
@@ -152,10 +153,10 @@ xem mục 4.4.
 ## 5. Trạng thái web artifact `goldpulse-desktop`
 
 - Code `apps/desktop/src` đã cập nhật xong; `vite build` thành công.
-- Artifact cần được build lại từ code mới để hiển thị giao diện biểu đồ với
-  dữ liệu Replay demo — **đã gửi yêu cầu cập nhật (artifact.edit, 29/11)**,
-  builder đang chạy nền và sẽ báo lại; cập nhật trạng thái sau khi builder
-  xong.
+- Artifact đã được cập nhật lên giao diện biểu đồ GĐ3 (**v2, live**) bằng
+  `artifact.edit` (giữ nguyên cấu trúc component `apps/desktop/src`, dữ
+  liệu Replay demo, không key thật). Chưa kiểm chứng render bằng mắt trên
+  trình duyệt thật — cần mở artifact để xem chart chạy (xem mục 6.1).
 
 ## 6. Việc chưa làm / làm khác + lý do
 
