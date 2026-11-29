@@ -19,7 +19,7 @@ Scaffold monorepo hoàn chỉnh, **chưa có nghiệp vụ đầy đủ**:
 - ✅ `packages/backtest`: stub interface — Giai đoạn 5
 - ✅ `apps/desktop`: layout đúng mục 9 (top bar, toolbar trái, vùng biểu đồ trống, tối đa 3 pane trống, panel phải thu gọn được, thanh trạng thái, màn hình lần đầu hiện tuyên bố rủi ro), giao diện tối, nến tăng `#26A69A` / giảm `#EF5350`
 - ✅ CI Windows (`.github/workflows/windows.yml`): test + build Tauri + upload `.msi`
-- ❌ **Chưa có repo GitHub — cần tạo repo để CI chạy** (không bịa URL repo)
+- 🔶 Repo GitHub chính: https://github.com/hungtqno1/trading-tool.git (remote `origin` đã gắn vào repo local ngày 2026-11-29) — **chưa đẩy code lên**: đọc ẩn danh bị GitHub hỏi tài khoản (nhiều khả năng repo riêng tư), nội dung hiện có trong repo chưa xác minh (không biết trống hay đã có code); bước đẩy code cần quyền truy cập GitHub của người dùng
 - ❌ Chưa có file `.msi` thật: Muse chạy trên máy ảo đám mây Linux, không xuất được `.msi` ký số — xem `docs/adr/0001-web-artifact-truoc-tauri-msi.md`
 - ❌ Chưa có code signing (cần chứng thư + secrets, chưa có — bước placeholder trong CI)
 
