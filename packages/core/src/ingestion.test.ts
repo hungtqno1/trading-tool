@@ -298,3 +298,33 @@ describe("start/stop — lich chay bang timer inject duoc", () => {
     ).toThrow(/Trung symbol/);
   });
 });
+
+describe("GĐ6 — loc nen filler cuoi tuan khi ingestion (ADR-0025)", () => {
+  it("runCycle: nen filler thu Bay bi loai, chi luu nen that thu Hai", async () => {
+    const { store, provider, service } = setup({ lookbackMinutes: 4320 });
+    // Cua so tai: thu Bay 28/11 ~12:00 -> thu Hai 30/11 11:59.
+    const filler: Candle[] = [];
+    for (let i = 0; i < 40; i++) {
+      filler.push({
+        ts: Date.UTC(2026, 10, 28, 12, i, 0),
+        o: 3654.5,
+        h: 3654.55,
+        l: 3654.5,
+        c: 3654.5 + (i % 7) * 0.01,
+        v: 5,
+        closed: true,
+      });
+    }
+    const monday: Candle[] = [];
+    for (let i = 0; i < 120; i++) {
+      const ts = Date.UTC(2026, 10, 30, 10, 0, 0) + i * MIN;
+      monday.push(candle(ts, 3670 + i * 0.01));
+    }
+    provider.historyData = [...filler, ...monday];
+    await service.runCycle(NOW);
+    expect(store.count("XAUUSD")).toBe(120);
+    expect(
+      store.get("XAUUSD", Date.UTC(2026, 10, 28, 0, 0, 0), Date.UTC(2026, 10, 28, 23, 59, 0)),
+    ).toEqual([]);
+  });
+});

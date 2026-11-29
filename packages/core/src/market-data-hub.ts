@@ -1,7 +1,12 @@
 import { CandleAggregator } from "./candle-aggregator.js";
 import type { ServerClock } from "./clock.js";
 import type { EventBus } from "./event-bus.js";
+import { goldMarketStatus } from "./gold-market-hours.js";
+import { filterWeekendFillerCandles } from "./weekend-filler.js";
 import type { Candle, IMarketDataProvider, ProviderStatus, SourceLight, Tick } from "./types.js";
+
+/** Re-export de code cu (test, engine) van import tu day duoc. */
+export { goldMarketStatus } from "./gold-market-hours.js";
 
 /**
  * Market Data Hub — Giai doan 1 (doc muc 5, 6, 12: TC-01/TC-10/TC-11).
@@ -22,21 +27,11 @@ export interface SourceState {
 }
 
 /**
- * Trang thai thi truong vang (XAUUSD/XAGUSD) theo gio UTC.
- * Quy tac don gian hoa cho Giai doan 1: dong cua tu thu Sau 22:00 UTC
- * den Chu nhat 22:00 UTC. Gio mo/dong chinh xac theo broker va DST
- * se tinh chinh sau.
+ * Trang thai thi truong vang — xem gold-market-hours.ts (GĐ6, ADR-0025).
+ * Giu lai day de doc muc 12 (TC-01/TC-10/TC-11) van dung: gio dong cua
+ * thi truong vang (XAUUSD/XAGUSD) theo gio UTC, dong cua tu thu Sau
+ * 22:00 UTC den Chu nhat 22:00 UTC (quy tac don gian hoa GĐ1).
  */
-export function goldMarketStatus(symbol: string, nowMs: number): "open" | "closed" {
-  if (symbol !== "XAUUSD" && symbol !== "XAGUSD") return "open";
-  const d = new Date(nowMs);
-  const day = d.getUTCDay(); // 0 = Chu nhat, 5 = thu Sau, 6 = thu Bay
-  const hour = d.getUTCHours();
-  if (day === 5 && hour >= 22) return "closed";
-  if (day === 6) return "closed";
-  if (day === 0 && hour < 22) return "closed";
-  return "open";
-}
 
 /** Khoang gap chua va: [from, to] la moc mo nen M1 placeholder (bao gom ca 2 dau). */
 interface Gap {
@@ -127,7 +122,11 @@ export class MarketDataHub {
     if (this.preloadHistory) {
       try {
         const hist = await provider.history(symbol, "1m", now - this.historyCount * MIN_MS, now);
-        state.m1 = [...hist].sort((a, b) => a.ts - b.ts).map((c) => ({ ...c, closed: true }));
+        // Loc nen filler cuoi tuan cua vang truoc khi dua vao chi bao
+        // (GĐ6, ADR-0025 — weekend-filler.ts): nen filler trong lich su
+        // troi nhu nen that, lam lech chi bao de quy.
+        const { kept } = filterWeekendFillerCandles(symbol, hist);
+        state.m1 = [...kept].sort((a, b) => a.ts - b.ts).map((c) => ({ ...c, closed: true }));
       } catch {
         // Loi history thi tiep tuc voi rong, khong throw (TC-10: mat mang luc khoi dong).
         state.m1 = [];
@@ -367,7 +366,10 @@ export class MarketDataHub {
     for (const gap of gaps) {
       let real: Candle[];
       try {
-        real = await state.provider.history(symbol, "1m", gap.from, gap.to);
+        const fetched = await state.provider.history(symbol, "1m", gap.from, gap.to);
+        // Cung loc filler nhu luc preload (GĐ6, ADR-0025): nen filler
+        // trong khoang va khong duoc tro thanh nen "that" da va.
+        real = filterWeekendFillerCandles(symbol, fetched).kept;
       } catch {
         state.gaps.push(gap);
         continue;

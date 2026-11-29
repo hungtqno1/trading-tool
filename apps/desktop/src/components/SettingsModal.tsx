@@ -19,6 +19,7 @@ import {
   validateFieldValue,
 } from "../settings/settingsLogic.js";
 import { testProviderConnection, type ConnectionCheckResult } from "../settings/connectionCheck.js";
+import { UpdateSettingsSection } from "../updater/UpdateSettingsSection.js";
 
 /**
  * Màn Cài đặt — Giai đoạn 5, nhóm D (FR-20, NFR-08).
@@ -248,10 +249,27 @@ export function SettingsModal() {
             );
           })}
         </div>
+        {/* Cap nhat phan mem (FR-21, GĐ6 nhom B): kiem tra + cai ban moi tu GitHub Releases. */}
+        <UpdateSettingsSection />
         <p className="gp-modal-note">
           {tx(t, "disclaimer", "Không phải khuyến nghị đầu tư.")} v1.0 chỉ phân tích + cảnh báo,
           không đặt lệnh thật.
         </p>
+        <div className="gp-modal-section">
+          <strong>{tx(t, "settings.helpTitle", "Trợ giúp — Hướng dẫn sử dụng")}</strong>
+          <p className="gp-modal-note">
+            {tx(
+              t,
+              "settings.helpText",
+              "Hướng dẫn đầy đủ (cài đặt, nhập key, cảnh báo, backtest, xử lý sự cố) nằm trong mã nguồn dự án:",
+            )}
+          </p>
+          <p className="gp-modal-note">
+            <code>docs/huong-dan-su-dung.md</code>
+            {` · `}
+            <code>docs/user-guide.md</code>
+          </p>
+        </div>
         <div className="gp-settings-actions">
           <button onClick={closeSettings}>{tx(t, "settings.close", "Đóng")}</button>
         </div>
