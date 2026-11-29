@@ -1,5 +1,8 @@
 import { create } from "zustand";
 import type { ProviderStatus, SourceLight } from "@goldpulse/core";
+import type { AlertEvent, AlertRule, AlertState } from "@goldpulse/alerts";
+import { RuleStore } from "@goldpulse/alerts";
+import type { AlertLogEntry } from "@goldpulse/alerts";
 import { getIndicator, MAX_INDICATORS_PER_CHART } from "@goldpulse/indicators";
 
 export type CandleType = "candles" | "heikin-ashi" | "line";
@@ -50,6 +53,74 @@ export const INDICATOR_COLORS: readonly string[] = [
 
 export const LIMIT10_NOTICE = "Đã đủ 10 chỉ báo — xóa bớt trước khi thêm";
 
+// ---- Canh bao GD4 (nhom D) ----
+
+/** Key localStorage luu rule canh bao — CHI luu rule, KHONG luu key/token. */
+export const ALERT_RULES_KEY = "goldpulse.alerts.rules.v1";
+/** Nhat ky canh bao chi giu 200 muc moi nhat (append-only, cat phan cu). */
+export const ALERT_LOG_MAX = 200;
+
+/**
+ * Nhat ky canh bao dung kieu AlertLogEntry cua nhom B
+ * (packages/alerts/src/log.ts: AlertEvent + note?). Ma/huong lay tu rule
+ * theo ruleId khi render (entry khong mang symbol/side).
+ */
+export type { AlertLogEntry };
+
+/** Du lieu mo san cho dialog tao canh bao (Alt+A / nut chuong). */
+export interface AlertDialogPrefill {
+  preset: "trend-buy" | "trend-sell" | "price" | "custom";
+  price?: number;
+  priceSource?: "crosshair" | "tick" | "none";
+}
+
+/** Doc rule da luu qua RuleStore (nhom A): validate + dien mac dinh. */
+function loadPersistedRules(): AlertRule[] {
+  try {
+    if (typeof localStorage === "undefined") return [];
+    const raw = localStorage.getItem(ALERT_RULES_KEY);
+    if (!raw) return [];
+    return RuleStore.fromJSON(JSON.parse(raw)).list();
+  } catch {
+    return [];
+  }
+}
+
+function persistRules(rules: AlertRule[]): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(ALERT_RULES_KEY, JSON.stringify(new RuleStore(rules).toJSON()));
+  } catch {
+    /* bo qua — khong ghi duoc thi rule chi ton tai trong phien */
+  }
+}
+
+let alertSeq = 0;
+
+/** Sinh id rule duy nhat trong phien (`alert-<base36 ms>-<so tang dan>`). */
+export function nextAlertRuleId(): string {
+  alertSeq += 1;
+  return `alert-${Date.now().toString(36)}-${alertSeq}`;
+}
+
+/**
+ * Dinh nghia "so canh bao dang chay" (ADR-0015): so rule DANG BAT
+ * (rule.enabled) ma may trang thai cua no dang o ARMED hoac PRE_ALERT.
+ * Rule tat, IDLE, CONFIRMED, CANCELLED, COOLDOWN deu khong tinh.
+ */
+export function countRunningAlerts(s: {
+  rules: AlertRule[];
+  alertStates: Record<string, AlertState>;
+}): number {
+  let n = 0;
+  for (const rule of s.rules) {
+    if (!rule.enabled) continue;
+    const st = s.alertStates[rule.id];
+    if (st === "ARMED" || st === "PRE_ALERT") n += 1;
+  }
+  return n;
+}
+
 interface AppState {
   language: Language;
   sourceMode: SourceMode;
@@ -66,6 +137,17 @@ interface AppState {
   watchlist: Record<string, { price: number; ts: number }>;
   sourceStates: Record<string, SourceStateView>;
   serverNowMs: number;
+  // Canh bao GD4 (nhom D) — xem ADR-0015.
+  rules: AlertRule[];
+  /** Trang thai may canh bao hien tai theo rule id (engine cap nhat). */
+  alertStates: Record<string, AlertState>;
+  /** Su kien PRE/CONFIRM chua het cooldown — moi nhat theo rule. */
+  activeAlerts: AlertEvent[];
+  /** Nhat ky canh bao (kieu AlertLogEntry cua nhom B), moi nhat truoc. */
+  alertLog: AlertLogEntry[];
+  soundEnabled: boolean;
+  alertDialogOpen: boolean;
+  alertDialogPrefill: AlertDialogPrefill | null;
   setLanguage(l: Language): void;
   setSourceMode(m: SourceMode): void;
   setLayout(l: LayoutMode): void;
@@ -98,6 +180,17 @@ interface AppState {
   setWatchTick(symbol: string, price: number, ts: number): void;
   setSourceState(symbol: string, s: SourceStateView): void;
   setServerNow(ms: number): void;
+  addAlertRule(rule: AlertRule): void;
+  updateAlertRule(id: string, patch: Partial<AlertRule>): void;
+  removeAlertRule(id: string): void;
+  setAlertRuleEnabled(id: string, enabled: boolean): void;
+  recordAlertEvent(e: AlertEvent): void;
+  /** Thay toan bo nhat ky bang ban moi nhat truoc (cat 200 muc). */
+  setAlertLog(entries: AlertLogEntry[]): void;
+  setAlertState(ruleId: string, state: AlertState): void;
+  setSoundEnabled(enabled: boolean): void;
+  openAlertDialog(prefill: AlertDialogPrefill | null): void;
+  closeAlertDialog(): void;
 }
 
 const ACK_KEY = "goldpulse.firstrun.ack";
@@ -149,6 +242,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
   watchlist: {},
   sourceStates: {},
   serverNowMs: Date.now(),
+  rules: loadPersistedRules(),
+  alertStates: {},
+  activeAlerts: [],
+  alertLog: [],
+  soundEnabled: true,
+  alertDialogOpen: false,
+  alertDialogPrefill: null,
   setLanguage: (language) => set({ language }),
   setSourceMode: (sourceMode) => set({ sourceMode }),
   setLayout: (layout) => {
@@ -300,4 +400,54 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setSourceState: (symbol, sourceState) =>
     set((s) => ({ sourceStates: { ...s.sourceStates, [symbol]: sourceState } })),
   setServerNow: (serverNowMs) => set({ serverNowMs }),
+  addAlertRule: (rule) => {
+    const rules = [...get().rules, rule];
+    persistRules(rules);
+    set((s) => ({
+      rules,
+      alertStates: { ...s.alertStates, [rule.id]: "IDLE" },
+    }));
+  },
+  updateAlertRule: (id, patch) => {
+    const rules = get().rules.map((r) => (r.id === id ? { ...r, ...patch, id: r.id } : r));
+    persistRules(rules);
+    set({ rules });
+  },
+  removeAlertRule: (id) => {
+    const rules = get().rules.filter((r) => r.id !== id);
+    persistRules(rules);
+    set((s) => {
+      const alertStates = { ...s.alertStates };
+      delete alertStates[id];
+      return {
+        rules,
+        alertStates,
+        activeAlerts: s.activeAlerts.filter((a) => a.ruleId !== id),
+        alertLog: s.alertLog.filter((l) => l.ruleId !== id),
+      };
+    });
+  },
+  setAlertRuleEnabled: (id, enabled) => {
+    const rules = get().rules.map((r) => (r.id === id ? { ...r, enabled } : r));
+    persistRules(rules);
+    set({ rules });
+  },
+  recordAlertEvent: (e) => {
+    // Chi cap nhat activeAlerts (PRE/CONFIRM moi nhat theo rule; CANCEL
+    // xoa). Nhat ky nam o AlertLog cua engine, sync qua setAlertLog.
+    const s = get();
+    const activeAlerts =
+      e.stage === "CANCEL"
+        ? s.activeAlerts.filter((a) => a.ruleId !== e.ruleId)
+        : [...s.activeAlerts.filter((a) => a.ruleId !== e.ruleId), e];
+    set({ activeAlerts });
+  },
+  setAlertLog: (entries) => set({ alertLog: entries.slice(0, ALERT_LOG_MAX) }),
+  setAlertState: (ruleId, alertState) => {
+    if (get().alertStates[ruleId] === alertState) return;
+    set((s) => ({ alertStates: { ...s.alertStates, [ruleId]: alertState } }));
+  },
+  setSoundEnabled: (soundEnabled) => set({ soundEnabled }),
+  openAlertDialog: (alertDialogPrefill) => set({ alertDialogOpen: true, alertDialogPrefill }),
+  closeAlertDialog: () => set({ alertDialogOpen: false, alertDialogPrefill: null }),
 }));
