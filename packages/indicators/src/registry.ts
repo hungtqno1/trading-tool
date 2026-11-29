@@ -4,14 +4,11 @@ import type { IndicatorOutputType, IndicatorPlacement } from "@goldpulse/core";
 export const MAX_INDICATORS_PER_CHART = 10;
 
 export type IndicatorGroup =
-  "Xu hướng" | "Biến động" | "Động lượng" | "Sức mạnh xu hướng" | "Cấu trúc" | "AI";
+  "Xu hướng" | "Biến động" | "Động lượng" | "Sức mạnh xu hướng" | "Cấu trúc";
 
 /**
- * Metadata cua 1 chi bao (doc muc 7). Cong thuc toan day du
- * (create/update/commit) duoc implement o Giai doan 2, moi chi bao
- * 1 file trong cung thu muc; defs.ts gom cac def theo thu tu registry.
- * Danh sach mo: them chi bao moi chi can them metadata vao day + def
- * vao INDICATOR_DEFS (defs.ts); khong hard-code so luong chi bao.
+ * Metadata cua 1 chi bao (doc muc 7). Giai doan 0 CHI co metadata + warmup;
+ * cong thuc toan day du (create/update/commit) la Giai doan 2.
  */
 export interface IndicatorMeta {
   id: string;
@@ -53,10 +50,7 @@ export const INDICATOR_REGISTRY: readonly IndicatorMeta[] = [
     group: "Xu hướng",
     placement: "overlay",
     defaults: { fast: 21, slow: 55 },
-    outputs: [
-      { key: "fast", type: "line" },
-      { key: "slow", type: "line" },
-    ],
+    outputs: [{ key: "band", type: "band" }],
     warmup: 55,
     signalNote: "Dải đổi màu; giá hồi về dải trong xu hướng",
   },
@@ -70,7 +64,7 @@ export const INDICATOR_REGISTRY: readonly IndicatorMeta[] = [
       { key: "value", type: "line" },
       { key: "dir", type: "marker" },
     ],
-    warmup: 11,
+    warmup: 10,
     signalNote: "SuperTrend lật chiều",
   },
   {
@@ -99,11 +93,7 @@ export const INDICATOR_REGISTRY: readonly IndicatorMeta[] = [
     group: "Biến động",
     placement: "overlay",
     defaults: { period: 20, stdDev: 2 },
-    outputs: [
-      { key: "upper", type: "line" },
-      { key: "middle", type: "line" },
-      { key: "lower", type: "line" },
-    ],
+    outputs: [{ key: "band", type: "band" }],
     warmup: 20,
     signalNote: "Giá chạm dải ngoài; dải co hẹp (squeeze)",
   },
@@ -114,7 +104,7 @@ export const INDICATOR_REGISTRY: readonly IndicatorMeta[] = [
     placement: "pane",
     defaults: { period: 14 },
     outputs: [{ key: "value", type: "line" }],
-    warmup: 15,
+    warmup: 14,
     signalNote: "Dùng tính SL/TP, bộ lọc biến động",
   },
   {
@@ -127,7 +117,7 @@ export const INDICATOR_REGISTRY: readonly IndicatorMeta[] = [
       { key: "value", type: "line" },
       { key: "ma", type: "line" },
     ],
-    warmup: 15,
+    warmup: 14,
     signalNote: "Vượt 30 từ dưới lên (mua), xuống 70 từ trên (bán); RSI cắt MA",
   },
   {
@@ -140,7 +130,7 @@ export const INDICATOR_REGISTRY: readonly IndicatorMeta[] = [
       { key: "k", type: "line" },
       { key: "d", type: "line" },
     ],
-    warmup: 18,
+    warmup: 14,
     signalNote: "%K cắt %D trong vùng quá bán/quá mua",
   },
   {
@@ -177,15 +167,7 @@ export const INDICATOR_REGISTRY: readonly IndicatorMeta[] = [
     group: "Cấu trúc",
     placement: "overlay",
     defaults: { type: "classic", timeframe: "daily" },
-    outputs: [
-      { key: "p", type: "line" },
-      { key: "r1", type: "line" },
-      { key: "r2", type: "line" },
-      { key: "r3", type: "line" },
-      { key: "s1", type: "line" },
-      { key: "s2", type: "line" },
-      { key: "s3", type: "line" },
-    ],
+    outputs: [{ key: "levels", type: "line" }],
     warmup: 1,
     signalNote: "Giá chạm/phá R hoặc S",
   },
@@ -195,10 +177,7 @@ export const INDICATOR_REGISTRY: readonly IndicatorMeta[] = [
     group: "Cấu trúc",
     placement: "overlay",
     defaults: { fractal: 5 },
-    outputs: [
-      { key: "swingHigh", type: "line" },
-      { key: "swingLow", type: "line" },
-    ],
+    outputs: [{ key: "levels", type: "line" }],
     warmup: 5,
     signalNote: "Giá quét thanh khoản rồi đóng nến quay lại",
   },
@@ -208,44 +187,9 @@ export const INDICATOR_REGISTRY: readonly IndicatorMeta[] = [
     group: "Cấu trúc",
     placement: "overlay",
     defaults: { displacementAtr: 1.5 },
-    outputs: [
-      { key: "buyTop", type: "box" },
-      { key: "buyBottom", type: "box" },
-      { key: "sellTop", type: "box" },
-      { key: "sellBottom", type: "box" },
-    ],
-    warmup: 15,
+    outputs: [{ key: "zones", type: "box" }],
+    warmup: 14,
     signalNote: "Giá quay về OB mua/bán",
-  },
-  {
-    id: "ai-trend",
-    name: "AI dự báo xu hướng",
-    group: "AI",
-    placement: "pane",
-    defaults: { modelVersion: "v1" },
-    outputs: [
-      { key: "up", type: "line" },
-      { key: "sideways", type: "line" },
-      { key: "down", type: "line" },
-      { key: "confidence", type: "line" },
-    ],
-    warmup: 55,
-    signalNote:
-      "Xác suất mô hình (BTCUSDT M1, hơn baseline 2,66 điểm) — không phải khuyến nghị đầu tư",
-  },
-  {
-    id: "ai-score",
-    name: "AI chấm điểm tín hiệu",
-    group: "AI",
-    placement: "pane",
-    defaults: { modelVersion: "v1" },
-    outputs: [
-      { key: "score", type: "line" },
-      { key: "confidence", type: "line" },
-    ],
-    warmup: 55,
-    signalNote:
-      "Điểm đồng thuận 12 chỉ báo (0–100); độ tin cậy là mức đồng thuận, không phải xác suất đúng — không phải khuyến nghị đầu tư",
   },
 ];
 
@@ -257,7 +201,7 @@ export function listIndicatorsByGroup(group: IndicatorGroup): IndicatorMeta[] {
   return INDICATOR_REGISTRY.filter((i) => i.group === group);
 }
 
-/** Preset mau "Xu hướng + Động lượng" (muc 7): thay cum chi bao cua app tham chieu. */
+/** Preset mau "Xu hướng + Động lượng" (muc 7): thay cum chi bao VIP cua app tham chieu. */
 export const PRESET_TREND_MOMENTUM: readonly string[] = [
   "ema-cloud",
   "supertrend",
