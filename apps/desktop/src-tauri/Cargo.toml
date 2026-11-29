@@ -10,6 +10,10 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+# Toast Windows that (tich hop GD4): plugin notification Tauri 2, dong bo
+# voi @tauri-apps/plugin-notification 2.8.1 o apps/desktop/package.json.
+# Can CI Windows bien dich (VM nay khong co cargo) — xem ADR-0016.
+tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

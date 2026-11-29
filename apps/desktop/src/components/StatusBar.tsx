@@ -1,4 +1,4 @@
-import { useAppStore } from "../store.js";
+import { useAppStore, countRunningAlerts } from "../store.js";
 import { useT } from "../i18n.js";
 
 /**
@@ -28,6 +28,9 @@ function providerName(sourceMode: string, symbol: string): string {
 export function StatusBar() {
   const t = useT();
   const { sourceMode, cells, activeCellId, sourceStates, serverNowMs } = useAppStore();
+  const running = useAppStore((s) =>
+    countRunningAlerts({ rules: s.rules, alertStates: s.alertStates }),
+  );
   const activeCell = cells.find((c) => c.id === activeCellId) ?? cells[0];
   const symbol = activeCell?.symbol ?? "XAUUSD";
   const state = sourceStates[symbol];
@@ -45,7 +48,9 @@ export function StatusBar() {
         {tx(t, "status.latency", "Độ trễ")}:{" "}
         {state?.latencyMs != null ? `${state.latencyMs} ms` : "—"}
       </span>
-      <span>{tx(t, "status.alertsRunning", "Cảnh báo đang chạy")}: 0</span>
+      <span>
+        {tx(t, "status.alertsRunning", "Cảnh báo đang chạy")}: {running}
+      </span>
       <span>
         {tx(t, "status.serverTime", "Giờ server")}: {serverTime}
       </span>
