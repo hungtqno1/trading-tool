@@ -9,8 +9,9 @@ import type { IMarketDataProvider } from "@goldpulse/core";
 /**
  * Providers — Giai doan 1: Binance + Twelve Data la adapter that
  * (test chi tiet bang mock nam o binance.test.ts / twelvedata.test.ts);
- * AllTick / OANDA / MT5 van la skeleton. Test ReplayProvider chi tiet
- * nam o replay.test.ts.
+ * AllTick / OANDA la adapter that tu phan mo rong da nguon (test chi tiet
+ * bang mock nam o alltick.test.ts / oanda.test.ts); chi MT5 van la
+ * skeleton. Test ReplayProvider chi tiet nam o replay.test.ts.
  */
 describe("Providers — Giai doan 1", () => {
   it("Binance: khoi tao khong tham so, symbols() mac dinh co BTCUSDT", async () => {
@@ -35,19 +36,39 @@ describe("Providers — Giai doan 1", () => {
     );
   });
 
-  it("AllTick / OANDA / MT5 van la skeleton: moi phuong thuc mang deu nem 'not implemented in Phase 0'", async () => {
-    const providers: IMarketDataProvider[] = [
-      new AllTickProvider(),
-      new OandaProvider(),
-      new Mt5BridgeProvider(),
-    ];
-    for (const p of providers) {
-      expect(Array.isArray(await p.symbols())).toBe(true);
-      await expect(p.connect()).rejects.toThrow("not implemented in Phase 0");
-      expect(() => p.subscribe([p.id], () => undefined)).toThrow("not implemented in Phase 0");
-      await expect(p.history("XAUUSD", "1m", 0, 1)).rejects.toThrow("not implemented in Phase 0");
-      await expect(p.serverTime()).rejects.toThrow("not implemented in Phase 0");
-    }
-    expect(new Mt5BridgeProvider().id).toBe("mt5");
+  it("AllTick / OANDA la adapter that (mo rong da nguon): thieu key thi cac phuong thuc mang bao loi ro rang, khong goi mang", async () => {
+    const alltick = new AllTickProvider();
+    expect(alltick.id).toBe("alltick");
+    expect(await alltick.symbols()).toContain("XAUUSD");
+    await expect(alltick.connect()).rejects.toThrow("Chua cau hinh API key AllTick");
+    await expect(alltick.history("XAUUSD", "1m", 0, 1)).rejects.toThrow(
+      "Chua cau hinh API key AllTick",
+    );
+    await expect(alltick.serverTime()).rejects.toThrow("Chua cau hinh API key AllTick");
+    expect(() => alltick.subscribe(["XAUUSD"], () => undefined)).toThrow(
+      "Chua cau hinh API key AllTick",
+    );
+
+    const oanda = new OandaProvider();
+    expect(oanda.id).toBe("oanda");
+    expect(await oanda.symbols()).toContain("XAUUSD");
+    await expect(oanda.connect()).rejects.toThrow("Chua cau hinh API key OANDA");
+    await expect(oanda.history("XAUUSD", "1m", 0, 1)).rejects.toThrow(
+      "Chua cau hinh API key OANDA",
+    );
+    await expect(oanda.serverTime()).rejects.toThrow("Chua cau hinh API key OANDA");
+    expect(() => oanda.subscribe(["XAUUSD"], () => undefined)).toThrow(
+      "Chua cau hinh API key OANDA",
+    );
+  });
+
+  it("MT5 van la skeleton: moi phuong thuc mang deu nem 'not implemented in Phase 0'", async () => {
+    const p: IMarketDataProvider = new Mt5BridgeProvider();
+    expect(p.id).toBe("mt5");
+    expect(Array.isArray(await p.symbols())).toBe(true);
+    await expect(p.connect()).rejects.toThrow("not implemented in Phase 0");
+    expect(() => p.subscribe([p.id], () => undefined)).toThrow("not implemented in Phase 0");
+    await expect(p.history("XAUUSD", "1m", 0, 1)).rejects.toThrow("not implemented in Phase 0");
+    await expect(p.serverTime()).rejects.toThrow("not implemented in Phase 0");
   });
 });
