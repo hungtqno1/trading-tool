@@ -3,7 +3,3 @@ dist
 target
 coverage
 pnpm-lock.yaml
-# File du lieu ky vong sinh tu dong (fixtures/reference/reference.py);
-# SHA256 da ghi trong tai lieu (docs/gd2-indicator-spec.md muc 5).
-# Khong format lai: reformat se doi SHA ma khong doi noi dung y nghia.
-fixtures/reference/expected_5000.json
