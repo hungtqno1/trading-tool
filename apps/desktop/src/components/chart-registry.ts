@@ -23,6 +23,29 @@ export interface ChartApi {
 const charts = new Map<string, ChartApi>();
 /** Chart cua cac pane (chi bao pane) theo cell — dung de dong bo crosshair giua cac cell. */
 const paneCharts = new Map<string, IChartApi[]>();
+/**
+ * Gia tai vi tri con trỏ cuoi cung cua moi cell (GD4, nhom D — tich hop:
+ * ChartCell goi setLastCrosshairPrice trong handler crosshair cua chart
+ * chinh). Alt+A doc qua getLastCrosshairPrice de mo dialog canh bao gia
+ * tai dung gia con tro thay vi gia tick moi nhat. Handler pane khong ghi
+ * (truc Y cua pane la thang chi bao, khong phai gia); ChartArea chi dong
+ * bo crosshair giua cac cell nen khong can ghi them.
+ */
+const lastCrosshairPrice = new Map<string, number>();
+
+/** Ghi gia con tro cua 1 cell — goi tu handler crosshair cua ChartCell/ChartArea. */
+export function setLastCrosshairPrice(cellId: string, price: number): void {
+  if (Number.isFinite(price)) lastCrosshairPrice.set(cellId, price);
+}
+
+/** Gia con tro cuoi cung cua 1 cell; undefined neu chuot chua qua chart. */
+export function getLastCrosshairPrice(cellId: string): number | undefined {
+  return lastCrosshairPrice.get(cellId);
+}
+
+export function clearLastCrosshairPrice(cellId: string): void {
+  lastCrosshairPrice.delete(cellId);
+}
 
 export function registerChart(cellId: string, api: ChartApi): void {
   charts.set(cellId, api);
