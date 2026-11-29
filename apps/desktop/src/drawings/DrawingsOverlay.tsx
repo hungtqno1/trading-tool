@@ -4,6 +4,7 @@ import type {
   PointerEvent as ReactPointerEvent,
   ReactNode,
 } from "react";
+import { useT } from "../i18n.js";
 import {
   DEFAULT_DRAWING_COLOR,
   createDrawingId,
@@ -63,6 +64,7 @@ interface StoreLike {
   cells?: CellLike[];
   symbol?: string;
   timeframe?: string;
+  activeCellId?: string;
 }
 
 const OB_COLORS: Record<ObBox["side"], string> = {
@@ -105,6 +107,7 @@ interface Pixel {
 }
 
 export function DrawingsOverlay({ cellId, boxes }: DrawingsOverlayProps) {
+  const t = useT();
   const store = useAppStore() as unknown as StoreLike;
   const tool: DrawingTool = store.drawingTool ?? "cursor";
   const cell = store.cells?.find((c) => c.id === cellId);
@@ -258,6 +261,32 @@ export function DrawingsOverlay({ cellId, boxes }: DrawingsOverlayProps) {
     setDrawings((prev) => prev.filter((d) => d.id !== id));
     setSelectedId((prev) => (prev === id ? null : prev));
   };
+
+  // Phim Delete / Backspace xoa drawing dang chon (GĐ6, ADR-0025 —
+  // ton dong GĐ3). Chi khi tool cursor, cell nay dang active, va
+  // khong go trong input/textarea/select (tranh xoa nham khi go chu).
+  useEffect(() => {
+    if (selectedId === null) return undefined;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key !== "Delete" && e.key !== "Backspace") return;
+      if (tool !== "cursor") return;
+      if (store.activeCellId !== undefined && store.activeCellId !== cellId) return;
+      const target = e.target;
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable) {
+          return;
+        }
+      }
+      e.preventDefault();
+      deleteDrawing(selectedId);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+    // store doc truc tiep trong handler (khong dua vao deps) de tranh
+    // dang ky lai moi khi store doi; chi selection/tool/cell moi doi
+    // hanh vi.
+  }, [selectedId, tool, cellId]);
 
   const handleCatcherClick = (e: ReactMouseEvent<SVGRectElement>) => {
     if (tool === "cursor" || tool === "erase") return;
@@ -618,6 +647,7 @@ export function DrawingsOverlay({ cellId, boxes }: DrawingsOverlayProps) {
         <button
           type="button"
           className="drawing-delete-btn"
+          title={t("drawings.deleteHint")}
           style={{
             left: Math.min(selectedPt.x + 8, Math.max(0, size.w - 70)),
             top: Math.max(0, selectedPt.y - 30),

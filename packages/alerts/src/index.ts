@@ -18,6 +18,7 @@ export * from "./preset-io.js";
 export * from "./sltp.js";
 export * from "./engine.js";
 export * from "./log.js";
+export * from "./sqlite-log.js";
 export * from "./stats.js";
 export * from "./dispatcher.js";
 export * from "./telegram.js";

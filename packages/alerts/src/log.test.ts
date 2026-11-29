@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AlertLog } from "./log.js";
+import { AlertLog, SwitchableAlertLog } from "./log.js";
 import type { AlertLogEntry } from "./log.js";
 
 function entry(overrides: Partial<AlertLogEntry> = {}): AlertLogEntry {
@@ -42,5 +42,42 @@ describe("AlertLog", () => {
     expect(json).toHaveLength(1);
     expect(json[0]?.note).toBe("Đã hủy");
     expect(JSON.parse(JSON.stringify(json))).toEqual(json);
+  });
+});
+
+describe("SwitchableAlertLog — uy quyen sang log dich (GD6)", () => {
+  it("uy quyen add/list/markDelivered/toJSON sang log dich", () => {
+    const inner = new AlertLog();
+    const sw = new SwitchableAlertLog(inner);
+    expect(sw.current()).toBe(inner);
+    sw.add(entry());
+    expect(inner.list()).toHaveLength(1);
+    expect(sw.list()).toHaveLength(1);
+    expect(sw.markDelivered("r1-PRE-1000", ["popup"])).toBe(true);
+    expect(sw.toJSON()[0]?.deliveredChannels).toEqual(["popup"]);
+  });
+
+  it("switchTo sao chep entry cu sang log moi truoc khi doi; log cu khong doi", () => {
+    const oldLog = new AlertLog();
+    const sw = new SwitchableAlertLog(oldLog);
+    sw.add(entry());
+    sw.add(entry({ id: "r1-CONFIRM-1000", stage: "CONFIRM", firedAt: 2000 }));
+    const next = new AlertLog();
+    sw.switchTo(next);
+    expect(sw.current()).toBe(next);
+    expect(next.list().map((e) => e.id)).toEqual(["r1-PRE-1000", "r1-CONFIRM-1000"]);
+    expect(oldLog.list()).toHaveLength(2);
+    // Ghi moi chi vao log moi.
+    sw.add(entry({ id: "r1-PRE-2000", barTs: 2000, firedAt: 3000 }));
+    expect(next.list()).toHaveLength(3);
+    expect(oldLog.list()).toHaveLength(2);
+  });
+
+  it("switchTo sang chinh log hien tai thi khong nhan doi entry", () => {
+    const inner = new AlertLog();
+    const sw = new SwitchableAlertLog(inner);
+    sw.add(entry());
+    sw.switchTo(inner);
+    expect(inner.list()).toHaveLength(1);
   });
 });

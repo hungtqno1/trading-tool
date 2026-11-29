@@ -1,5 +1,6 @@
 import { useAppStore, countRunningAlerts } from "../store.js";
 import { useT } from "../i18n.js";
+import { useUpdateStore } from "../updater/updateStore.js";
 
 /**
  * Nhan qua useT(); key chua co trong dictionary cua nhom A thi dung
@@ -28,6 +29,10 @@ function providerName(sourceMode: string, symbol: string): string {
 export function StatusBar() {
   const t = useT();
   const { sourceMode, cells, activeCellId, sourceStates, serverNowMs } = useAppStore();
+  const openSettings = useAppStore((s) => s.openSettings);
+  // Ban moi da tim thay o lan kiem tra khi mo app (FR-21, GĐ6 nhom B):
+  // bam de mo man Cai dat — muc Cap nhat phan mem.
+  const availableUpdate = useUpdateStore((s) => s.availableUpdate);
   const running = useAppStore((s) =>
     countRunningAlerts({ rules: s.rules, alertStates: s.alertStates }),
   );
@@ -60,6 +65,19 @@ export function StatusBar() {
         </span>
       )}
       <span>GoldPulse Desktop v0.1.0</span>
+      {availableUpdate !== null && (
+        <span
+          role="button"
+          tabIndex={0}
+          style={{ cursor: "pointer", textDecoration: "underline" }}
+          onClick={openSettings}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") openSettings();
+          }}
+        >
+          {tx(t, "update.availableBanner", "Có bản cập nhật mới")} v{availableUpdate.version}
+        </span>
+      )}
       <span className="gp-disclaimer gp-disclaimer--end">
         {tx(t, "disclaimer", "Không phải khuyến nghị đầu tư.")}
       </span>

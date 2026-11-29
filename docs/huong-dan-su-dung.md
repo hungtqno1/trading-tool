@@ -1,0 +1,362 @@
+# Hướng dẫn sử dụng — GoldPulse Desktop v0.1.0
+
+> **Không phải khuyến nghị đầu tư.** GoldPulse Desktop v1.0 chỉ phân tích và
+> cảnh báo — không tự đặt lệnh giao dịch thật. Mọi con số trong app là thông
+> tin tham khảo, không phải lời khuyên mua/bán.
+>
+> Bản tiếng Anh: [docs/user-guide.md](user-guide.md).
+
+## Mục lục
+
+1. [Cài đặt](#1-cài-đặt)
+2. [Lần đầu mở app](#2-lần-đầu-mở-app)
+3. [Nhập API key (màn Cài đặt)](#3-nhập-api-key-màn-cài-đặt)
+4. [Chọn nguồn dữ liệu Demo / Live](#4-chọn-nguồn-dữ-liệu-demo--live)
+5. [Màn hình chính](#5-màn-hình-chính)
+6. [Xem biểu đồ và chỉ báo](#6-xem-biểu-đồ-và-chỉ-báo)
+7. [Vẽ lên biểu đồ](#7-vẽ-lên-biểu-đồ)
+8. [Tạo quy tắc và cảnh báo](#8-tạo-quy-tắc-và-cảnh-báo)
+9. [Đọc thống kê cảnh báo](#9-đọc-thống-kê-cảnh-báo)
+10. [Gợi ý SL/TP](#10-gợi-ý-sltp)
+11. [Chạy backtest và xuất CSV](#11-chạy-backtest-và-xuất-csv)
+12. [Preset và template](#12-preset-và-template)
+13. [Khay hệ thống (system tray)](#13-khay-hệ-thống-system-tray)
+14. [Phím tắt](#14-phím-tắt)
+15. [Xử lý sự cố thường gặp](#15-xử-lý-sự-cố-thường-gặp)
+
+## 1. Cài đặt
+
+1. Chạy file `.msi` do nhóm phát hành cung cấp (artifact từ CI) và làm theo
+   trình cài đặt Windows.
+2. **Windows SmartScreen:** vì bản `.msi` hiện tại **chưa được ký mã** (code
+   signing thuộc Giai đoạn 6), Windows có thể hiện cảnh báo "Windows protected
+   your PC". Bấm **More info** → **Run anyway** để tiếp tục. Chỉ chạy file
+   `.msi` lấy từ nguồn phát hành chính thức của dự án.
+3. Yêu cầu hệ thống: Windows 10/11 64-bit. App chạy hoàn toàn trên máy của
+   bạn; dữ liệu nến và key lưu cục bộ, không gửi lên máy chủ nào khác ngoài
+   nhà cung cấp dữ liệu mà bạn cấu hình.
+
+## 2. Lần đầu mở app
+
+Lần đầu mở app, màn hình chào mừng hiện ra:
+
+- **Cảnh báo rủi ro:** đọc kỹ — giao dịch vàng/coin dùng đòn bẩy có rủi ro
+  mất vốn cao.
+- **Chọn nguồn dữ liệu:**
+  - **Demo** — dữ liệu mẫu (không phải giá thật), dùng để làm quen với app.
+    Đây là lựa chọn mặc định an toàn.
+  - **Live** — giá thật từ nhà cung cấp (cần nhập key, xem mục 3).
+- **Key còn thiếu:** màn hình liệt kê key nào chưa có để lấy dữ liệu live.
+  Bạn vẫn có thể tiếp tục ở chế độ Demo và nhập key sau.
+- **Áp dụng preset mẫu:** mặc định bật — thêm bộ chỉ báo "Xu hướng + Động
+  lượng" vào ô biểu đồ đầu tiên.
+- Bấm **"Tôi đã hiểu — tiếp tục"** để vào app. Màn hình này chỉ hiện một
+  lần; muốn đổi nguồn dữ liệu sau đó thì dùng nút **Demo/Live** trên thanh
+  trên cùng.
+
+## 3. Nhập API key (màn Cài đặt)
+
+Mở màn **Cài đặt** bằng nút **Cài đặt** trên thanh trên cùng.
+
+### Key nào để làm gì
+
+| Nhóm                          | Dùng cho                        |
+| ----------------------------- | ------------------------------- |
+| Twelve Data                   | Giá vàng live (XAUUSD, XAGUSD)  |
+| AllTick                       | Nguồn vàng đối chiếu / dự phòng |
+| OANDA (+ accountID)           | Nguồn vàng đối chiếu / dự phòng |
+| MarketAux                     | Tin tức thị trường              |
+| FRED                          | Dữ liệu kinh tế vĩ mô           |
+| goldApi.dev                   | Giá vàng đối chiếu              |
+| CoinGecko Demo                | Giá coin đối chiếu              |
+| Telegram (bot token + chatId) | Gửi cảnh báo qua Telegram       |
+
+Chỉ cần **Twelve Data** là đã có giá vàng live; coin live dùng Binance
+(không cần key riêng cho giá công khai). Các key còn lại là tùy chọn — app
+vẫn chạy khi thiếu, chỉ mất nguồn đối chiếu hoặc kênh Telegram.
+
+### Cách nhập
+
+1. Dán key vào ô của nhóm tương ứng rồi bấm **Lưu**.
+2. Key đã lưu chỉ hiển thị dạng che (4 ký tự cuối); định danh như OANDA
+   accountID hay Telegram chatId hiển thị đủ để đối chiếu.
+3. Bấm **Kiểm tra kết nối** để thử gọi nhà cung cấp. Nút này chỉ gọi mạng
+   khi bạn đã nhập đủ key của nhóm đó.
+4. Muốn xóa key: bấm **Xóa** bên cạnh ô nhập.
+
+### Key được lưu ở đâu — và quy tắc an toàn
+
+- Trên Windows, key lưu trong **Windows Credential Manager** (qua Tauri
+  keyring), không lưu trong file cấu hình hay mã nguồn.
+- **Không bao giờ gửi key qua chat, email hay bất kỳ kênh nào khác.**
+  Người hỗ trợ không bao giờ cần key thật của bạn — chỉ cần biết key đã
+  lưu hay chưa (trạng thái "Đã lưu" / "Chưa nhập" trong màn Cài đặt).
+- Sau khi lưu key Twelve Data, app tự kiểm tra lại và mở nguồn vàng live.
+- Trên bản web demo (không phải bản desktop), ô nhập bị vô hiệu hóa và
+  không cho nhập/lưu key thật.
+
+## 4. Chọn nguồn dữ liệu Demo / Live
+
+Nút **Demo/Live** nằm trên thanh trên cùng (và trong màn chào mừng lần đầu).
+
+- **Demo:** dữ liệu mẫu phát lại từ file (Replay). Mọi giá, tín hiệu và kết
+  quả backtest đều là mẫu — thanh trạng thái và panel Backtest ghi rõ
+  "Dữ liệu mẫu (demo)". Chức năng **Phát lại** (nút ▶ trên thanh công cụ
+  trái) chỉ có ở chế độ Demo.
+- **Live:** giá thật. Vàng lấy từ Twelve Data, coin lấy từ Binance. Nếu
+  chưa nhập key Twelve Data mà chọn Live cho vàng, biểu đồ hiện
+  "Chưa có dữ liệu" — nhập key theo mục 3 rồi thử lại.
+
+Đổi nguồn không làm mất quy tắc, preset hay template đã lưu.
+
+## 5. Màn hình chính
+
+| Vùng                       | Nội dung                                                                                                       |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Thanh trên cùng            | Mã, khung thời gian, kiểu nến, bố cục, chỉ báo, cảnh báo, template, nguồn Demo/Live, ngôn ngữ (vi/en), Cài đặt |
+| Thanh công cụ trái         | Công cụ vẽ, chuông (cảnh báo tại giá), chụp ảnh, phát lại                                                      |
+| Giữa                       | Lưới biểu đồ 1 / 2 / 4 ô                                                                                       |
+| Panel phải                 | 4 tab: Theo dõi · Luồng tín hiệu · Cảnh báo · Backtest                                                         |
+| Thanh trạng thái dưới cùng | Đèn nguồn, độ trễ, số cảnh báo đang chạy, giờ server (giờ Việt Nam), trạng thái thị trường đóng/mở, phiên bản  |
+
+**Đèn nguồn** (góc trái thanh trạng thái):
+
+- 🟢 **Xanh:** đã kết nối, độ trễ ≤ 1 giây.
+- 🟡 **Vàng:** đang kết nối lại, hoặc độ trễ > 1 giây.
+- 🔴 **Đỏ:** provider down / mất mạng (xem mục 15).
+- Khi **thị trường đóng cửa** (vàng: thứ Sáu 22:00 UTC → Chủ nhật 22:00
+  UTC), thanh trạng thái hiện thêm "Thị trường đóng cửa" và cảnh báo tạm
+  dừng.
+
+## 6. Xem biểu đồ và chỉ báo
+
+- **Mã:** XAUUSD, BTCUSDT, ETHUSDT, XAGUSD — đổi ở thanh trên cùng hoặc
+  bấm vào ô biểu đồ rồi đổi.
+- **Khung thời gian:** M1, M3, M5, M9, M15, M20, M30, M45, H1, H4, D1,
+  hoặc khung tùy chỉnh M + số phút (1–1440) nhập ở ô bên cạnh.
+- **Kiểu nến:** Nến Nhật, Heikin Ashi, Đường.
+- **Bố cục:** 1, 2 hoặc 4 ô biểu đồ; bấm vào một ô để chọn ô đang thao tác
+  (ô active có viền đậm).
+- **Đồng hồ đếm ngược:** trên đầu mỗi ô hiện "Đóng nến sau MM:SS" (khung
+  ≥ H1 hiện HH:MM:SS). Giờ hiển thị theo UTC.
+- **Thêm chỉ báo:** bấm `/` hoặc nút **Chỉ báo** để mở thư viện, gõ tên để
+  tìm, bấm **Thêm**. Tối đa 10 chỉ báo mỗi ô.
+  - Chỉ báo overlay (MA, Bollinger, PSAR…) vẽ trực tiếp lên nến chính.
+  - Chỉ báo pane (RSI, MACD, Stochastic…) vẽ ở pane riêng bên dưới, tối
+    đa 3 pane; hai chỉ báo pane đầu mỗi cái một pane, các cái sau chung
+    pane thứ 3. Kéo đường phân cách để đổi chiều cao pane.
+  - Đổi số pane (thêm/bớt chỉ báo pane) **giữ nguyên vùng zoom** đang xem.
+- **Cài đặt chỉ báo:** bấm nút **Cài đặt** trên tiêu đề chỉ báo để đổi tham
+  số, màu, độ dày đường, ngưỡng; nút **Ẩn/Hiện** để tạm ẩn; nút **Xóa** để
+  gỡ.
+- **Chụp ảnh biểu đồ:** nút máy ảnh trên thanh công cụ trái lưu ảnh PNG
+  của ô đang active.
+- **Phát lại (Demo):** nút ▶ chỉ có ở chế độ Demo — phát lại dữ liệu mẫu
+  từ đầu để xem tín hiệu hình thành theo thời gian.
+
+## 7. Vẽ lên biểu đồ
+
+Chọn công cụ ở thanh trái rồi bấm/kéo trên biểu đồ:
+
+| Công cụ                                               | Cách dùng                                      |
+| ----------------------------------------------------- | ---------------------------------------------- |
+| Con trỏ                                               | Xem giá/crosshair; bấm vào một hình để chọn nó |
+| Đường ngang / Đường dọc                               | Bấm một điểm để đặt đường                      |
+| Đường xu hướng / Hình chữ nhật / Fibonacci / Thước đo | Bấm điểm đầu, bấm điểm cuối                    |
+| Chữ                                                   | Bấm một điểm, gõ chữ, Enter để ghi             |
+| Xóa (tẩy)                                             | Bấm vào hình để xóa ngay                       |
+
+- Hình đã chọn hiện đậm hơn và có tay nắm ở hai đầu — kéo tay nắm để
+  chỉnh.
+- **Xóa hình đã chọn:** chọn hình bằng tool Con trỏ rồi bấm phím
+  **Delete** (hoặc **Backspace**), hoặc bấm nút **✕ Xóa** hiện cạnh hình.
+- Hình vẽ được lưu tự động trên máy (theo mã + khung) và hiện lại khi mở
+  app.
+
+## 8. Tạo quy tắc và cảnh báo
+
+### Cảnh báo giá nhanh
+
+Bấm nút **chuông** trên thanh công cụ trái (hoặc **Alt+A**): dialog mở ra
+với giá tại vị trí con trỏ (nếu không lấy được thì dùng giá tick mới nhất
+— dialog ghi rõ nguồn giá). Nhập giá mục tiêu, chọn hướng MUA/BÁN và kênh
+gửi, bấm **Tạo cảnh báo**.
+
+### Quy tắc theo chỉ báo
+
+Tab **Cảnh báo** ở panel phải → tạo quy tắc từ các mẫu có sẵn:
+
+- **Xu hướng + Động lượng — MUA / BÁN** (preset mẫu).
+- **Cảnh báo giá** (chạm một mức giá).
+- **Tùy chỉnh** (điều kiện chỉ báo, ví dụ RSI cắt ngưỡng, giá cắt MA…).
+
+Mỗi quy tắc gồm: mã, khung, hướng, điều kiện, **báo trước (giây)** — thời
+gian báo sớm trước khi nến đóng; với khung ≤ M2, lead time tự giảm một nửa
+— và **nghỉ sau mỗi lần báo (số nến)**.
+
+### Kênh gửi
+
+Chọn ít nhất một kênh: popup trong app, âm thanh, thông báo Windows
+(toast), Telegram (cần bot token + chatId ở mục 3). Nếu toast chưa khả
+dụng, app tự gửi popup trong app thay thế và báo rõ.
+
+### Vòng đời cảnh báo
+
+`Chờ → Theo dõi → Sớm (PRE) → Xác nhận / Hủy → Nghỉ (cooldown)`:
+
+- **Sớm:** điều kiện sắp thỏa trước khi nến đóng (trong lead time).
+- **Xác nhận:** điều kiện thỏa khi nến đã đóng — đây mới là tín hiệu chính.
+- **Hủy:** điều kiện không còn thỏa khi nến đóng.
+- Cảnh báo **tạm dừng** khi thị trường đóng cửa, provider down, hoặc nến
+  đang thiếu dữ liệu — không báo sai trên dữ liệu không tin cậy.
+- Tab **Cảnh báo** liệt kê quy tắc đang chạy, nhật ký các lần kích hoạt và
+  nút xóa quy tắc.
+
+## 9. Đọc thống kê cảnh báo
+
+Tab **Cảnh báo** → mục **Thống kê cảnh báo**:
+
+- **Tổng tín hiệu**, **% hủy** (= số lần hủy / số lần báo sớm),
+  **% xác nhận** (= số lần xác nhận / số lần báo sớm). Chưa có dữ liệu thì
+  hiện "—".
+- Bảng theo quy tắc / theo kênh / theo mã / theo khung: số lần đã thử gửi,
+  số lần đã gửi thành công, tỷ lệ gửi. Chỉ tính kênh **đã gửi thành công
+  thật** — kênh chưa cấu hình không tính vào tỷ lệ.
+- Lưu ý: "% đúng hướng sau N nến" **không** tính ở đây (cần dữ liệu nến)
+  — xem Backtest ở mục 11.
+
+## 10. Gợi ý SL/TP
+
+Khi tạo cảnh báo, dialog hiện gợi ý **SL = 1,5×ATR(14), TP = 3×ATR(14)**
+tính từ biến động thực tế của mã đó.
+
+- Gợi ý chỉ mang tính **tham khảo** — không phải khuyến nghị đặt lệnh.
+- Khi chưa đủ dữ liệu ATR(14), dialog báo "Chưa đủ dữ liệu ATR(14) để gợi
+  ý SL/TP" thay vì bịa số.
+- GoldPulse không đặt lệnh — SL/TP chỉ là con số tham khảo để bạn tự cân
+  nhắc ở nơi khác.
+
+## 11. Chạy backtest và xuất CSV
+
+Tab **Backtest** ở panel phải. **Backtest chỉ chạy trên dữ liệu mẫu
+(demo)** — kết quả không phải hiệu quả thật trên thị trường.
+
+1. Chọn **quy tắc** và khoảng thời gian **Từ → Đến**.
+2. Bấm **Chạy backtest**.
+3. Kết quả: số lệnh, tỷ lệ thắng, profit factor, drawdown tối đa, số lần
+   báo sớm / xác nhận / hủy.
+4. Bảng hiện tối đa 100 lệnh đầu; bấm **Tải CSV** để tải file
+   `goldpulse-backtest.csv` chứa **toàn bộ** lệnh (thời gian vào/ra, giá
+   vào/ra, lãi/lỗ, lý do).
+
+Quy tắc tính toán (để đọc kết quả đúng):
+
+- Vào lệnh tại lúc cảnh báo **xác nhận** (nến đóng), ra tại SL/TP hoặc hết
+  khoảng thời gian.
+- Không tính phí giao dịch và trượt giá.
+- Kết quả 0 lệnh trong một ngày không có nghĩa là lỗi — có thể quy tắc
+  hôm đó không thỏa điều kiện lần nào.
+
+## 12. Preset và template
+
+**Preset chiến lược** (tab Cảnh báo):
+
+- **Mẫu có sẵn:** "Xu hướng + Động lượng" — bấm **Áp dụng** để thêm toàn
+  bộ quy tắc của preset vào danh sách (quy tắc trùng id được cấp id mới,
+  không ghi đè).
+- **Lưu preset:** nhập tên rồi bấm **Lưu cảnh báo hiện tại** để lưu toàn
+  bộ quy tắc đang có thành preset riêng.
+- **Xuất/Nhập:** xuất preset ra file `.json`, nhập lại từ file `.json`
+  (file sai định dạng sẽ bị từ chối kèm thông báo rõ ràng).
+
+**Template biểu đồ** (menu Template trên thanh trên cùng):
+
+- **Ctrl+S** lưu bố cục + toàn bộ ô hiện tại thành template.
+- Menu Template cho tải/xóa template đã lưu, xuất/nhập template `.json`.
+
+## 13. Khay hệ thống (system tray)
+
+- Đóng cửa sổ app thì app **ẩn xuống khay hệ thống** thay vì thoát hẳn —
+  cảnh báo vẫn chạy ngầm.
+- Bấm chuột phải (hoặc bấm) vào biểu tượng GoldPulse ở khay để mở menu:
+  **Hiển thị / Ẩn**, **Cảnh báo đang chạy: N** (số cập nhật theo thời
+  gian thực), **Thoát**.
+- Muốn thoát hẳn: chọn **Thoát** trong menu khay.
+
+## 14. Phím tắt
+
+| Phím                   | Tác dụng                                                             |
+| ---------------------- | -------------------------------------------------------------------- |
+| `/`                    | Mở thư viện chỉ báo                                                  |
+| `1`–`9`                | Đổi khung của ô đang active (M1, M3, M5, M9, M15, M20, M30, M45, H1) |
+| `Ctrl+S`               | Lưu template hiện tại                                                |
+| `Alt+A`                | Mở dialog cảnh báo giá tại vị trí con trỏ                            |
+| `Delete` / `Backspace` | Xóa hình vẽ đang chọn (tool Con trỏ, ô đang active)                  |
+
+Phím tắt không hoạt động khi đang gõ trong ô nhập.
+
+## 15. Xử lý sự cố thường gặp
+
+**Đèn nguồn đỏ (mất kết nối)**
+
+1. Kiểm tra mạng của máy.
+2. Xem lại key ở màn Cài đặt: key sai/thiếu thì provider từ chối kết nối
+   (trạng thái "Chưa nhập" hoặc kiểm tra kết nối báo lỗi).
+3. Nếu dùng Live cho vàng mà chưa nhập key Twelve Data: chuyển tạm sang
+   Demo để dùng tiếp, nhập key rồi chuyển lại Live.
+4. Mất mạng lúc khởi động không làm app lỗi — app chạy tiếp với dữ liệu
+   trống và tự vá khoảng trống khi mạng trở lại.
+
+**Đèn vàng, giá live chưa về**
+
+- Đèn vàng = đang kết nối lại, hoặc độ trễ > 1 giây. Đợi vài giây; nếu
+  kéo dài, kiểm tra mạng và thử **Kiểm tra kết nối** trong Cài đặt.
+- Nếu đèn xanh nhưng giá đứng yên: có thể thị trường đang đóng cửa (vàng
+  đóng thứ Sáu 22:00 UTC → Chủ nhật 22:00 UTC) — xem dòng "Thị trường
+  đóng cửa" ở thanh trạng thái. Cuối tuần Twelve Data vẫn trả nến nhưng
+  đó là nến filler (giá đóng băng), app đã tự lọc phần lớn khi tải lịch
+  sử.
+
+**Telegram chưa gửi cảnh báo**
+
+1. Kiểm tra đã nhập đủ **bot token + chatId** ở màn Cài đặt chưa.
+2. Bấm **Kiểm tra kết nối** cho nhóm Telegram.
+3. Kiểm tra đã chọn kênh Telegram khi tạo quy tắc chưa (mỗi quy tắc chọn
+   kênh riêng).
+4. Xem **Thống kê cảnh báo** (mục 9): cột "Đã thử gửi / Đã gửi" cho biết
+   Telegram có được gọi không. App tự thử lại tối đa 3 lần khi lỗi mạng /
+   lỗi server Telegram; lỗi sai token (401) thì không thử lại — kiểm tra
+   lại token.
+5. Cảnh báo chỉ gửi khi nến đã đóng và điều kiện được xác nhận; tín hiệu
+   "Sớm" (PRE) không gửi Telegram.
+
+**SmartScreen chặn file .msi**
+
+- Do `.msi` chưa được ký mã: bấm **More info** → **Run anyway**. Chỉ chạy
+  file lấy từ nguồn phát hành chính thức.
+
+**App báo "Chưa có dữ liệu"**
+
+- Chế độ Live + mã vàng + chưa có key Twelve Data → nhập key (mục 3).
+- Chế độ Live + mã coin: kiểm tra mạng tới Binance.
+- Chế độ Demo mà vẫn trống: thử bấm Phát lại (▶) để nạp lại dữ liệu mẫu.
+
+**Cảnh báo không kích hoạt**
+
+- Kiểm tra quy tắc có đang ở trạng thái "Theo dõi" không (tab Cảnh báo).
+- Thị trường đóng cửa hoặc provider down thì cảnh báo tạm dừng — đây là
+  hành vi đúng, không phải lỗi.
+- Kiểm tra khung thời gian của quy tắc: quy tắc M15 chỉ đánh giá khi nến
+  M15 đóng.
+
+**Giờ server lệch**
+
+- Giờ server ở thanh trạng thái lấy từ nhà cung cấp và hiển thị theo giờ
+  Việt Nam. Nếu thấy lệch nhiều, kiểm tra lại key và kết nối; giờ đếm
+  ngược đóng nến luôn tính theo giờ UTC của nến.
+
+---
+
+_GoldPulse Desktop v0.1.0 — Giai đoạn 6. Tài liệu thiết kế: xem file thiết
+kế 20 trang của dự án. Mọi thắc mắc về key/tài khoản, xem lại mục 3 — không
+gửi key cho bất kỳ ai._
