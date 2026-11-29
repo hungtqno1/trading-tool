@@ -1,3 +1,4 @@
+import { DEFAULT_SL_ATR, DEFAULT_TP_ATR } from "./sltp.js";
 import { DEFAULT_COOLDOWN_BARS, DEFAULT_LEAD_TIME_SEC, DEFAULT_STABILITY_SEC } from "./types.js";
 import type { AlertRule } from "./types.js";
 
@@ -23,7 +24,8 @@ export function createTrendMomentumRules(symbol: string, timeframe: string): Ale
     stabilitySec: DEFAULT_STABILITY_SEC,
     channels: ["popup", "sound", "toast", "telegram"] as const,
     cooldownBars: DEFAULT_COOLDOWN_BARS,
-    riskHint: { slAtr: 1.5, tpAtr: 3.0 },
+    // He so SL/TP dung chung tu sltp.ts (FR-17): SL 1,5xATR / TP 3xATR.
+    riskHint: { slAtr: DEFAULT_SL_ATR, tpAtr: DEFAULT_TP_ATR },
   };
   const buy: AlertRule = {
     ...base,

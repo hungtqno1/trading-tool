@@ -38,6 +38,9 @@ importers:
       '@goldpulse/alerts':
         specifier: workspace:*
         version: link:../../packages/alerts
+      '@goldpulse/backtest':
+        specifier: workspace:*
+        version: link:../../packages/backtest
       '@goldpulse/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -47,6 +50,9 @@ importers:
       '@goldpulse/providers':
         specifier: workspace:*
         version: link:../../packages/providers
+      '@tauri-apps/api':
+        specifier: ^2.13.0
+        version: 2.13.0
       '@tauri-apps/plugin-notification':
         specifier: ^2.8.1
         version: 2.8.1
@@ -96,6 +102,9 @@ importers:
       '@goldpulse/core':
         specifier: workspace:*
         version: link:../core
+      '@goldpulse/indicators':
+        specifier: workspace:*
+        version: link:../indicators
 
   packages/core: {}
 
