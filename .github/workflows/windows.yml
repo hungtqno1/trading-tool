@@ -50,7 +50,7 @@ jobs:
       # de CI khong fail; bat len o Giai doan 6 khi co chung thu that.
       - name: Code signing (placeholder — can chung thu + secrets, chua co)
         if: false
-        run: echo "Code signing chua cau hinh: can chung thu code signing va secrets."
+        run: echo 'Code signing chua cau hinh: can chung thu code signing va secrets.'
 
       - name: Upload .msi artifact
         uses: actions/upload-artifact@v4
