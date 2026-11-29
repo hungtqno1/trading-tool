@@ -49,6 +49,30 @@ describe("MemoryReplayProvider", () => {
     expect(p.getSimulatedTime()).toBe(data[4]?.ts);
   });
 
+  it("ohlcTicks: 4 tick/nen o/h/l/c, trai thoi gian trong phut (+0/+15/+30/+45s)", async () => {
+    const data = candles(3);
+    const p = new MemoryReplayProvider(data, "XAUUSD", 0, { ohlcTicks: true });
+    await p.connect();
+    const seen: Tick[] = [];
+    p.subscribe(["XAUUSD"], (t) => seen.push(t));
+    expect(seen).toHaveLength(12);
+    expect(p.getTotalTicks()).toBe(12);
+    for (let i = 0; i < 3; i++) {
+      const c = data[i];
+      const group = seen.slice(i * 4, i * 4 + 4);
+      expect(group.map((t) => t.ts)).toEqual([
+        c?.ts,
+        (c?.ts ?? 0) + 15_000,
+        (c?.ts ?? 0) + 30_000,
+        (c?.ts ?? 0) + 45_000,
+      ]);
+      expect(group.map((t) => t.last)).toEqual([c?.o, c?.h, c?.l, c?.c]);
+      expect(group.map((t) => t.volume)).toEqual([0, 0, 0, c?.v]);
+    }
+    // Gio gia lap = ts tick cuoi (nen cuoi +45s).
+    expect(p.getSimulatedTime()).toBe((data[2]?.ts ?? 0) + 45_000);
+  });
+
   it("pause/resume khong phat trung, phat het tong so tick", async () => {
     const data = candles(6);
     const p = new MemoryReplayProvider(data, "XAUUSD", 15);

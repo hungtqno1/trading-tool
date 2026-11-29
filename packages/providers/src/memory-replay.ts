@@ -17,6 +17,13 @@ import { createStatusSubject } from "./base.js";
  * Mac dinh moi nen chi phat 1 tick mang gia dong. Bat `ohlcTicks` de
  * phat 4 tick/nen theo thu tu open, high, low, close (volume chi o
  * tick close) — bat buoc neu muon Hub dung lai dung OHLC tu replay.
+ *
+ * KhaC ReplayProvider (file): 4 tick ohlcTicks o day DUOC TRAI THOI GIAN
+ * trong phut (+0s/+15s/+30s/+45s) thay vi cung 1 ts. Ly do (tich hop GD4):
+ * AlertEngine yeu cau on dinh >= 3 tick VA >= 3 giay trong cung 1 nen;
+ * 4 tick cung ts thi elapsed luon 0s nen canh bao khong bao gio PRE du
+ * co 4 tick. Hub gom tick theo phut (floor ts / 60s) nen OHLC van dung.
+ * ReplayProvider giu nguyen cung-ts vi test cua no pin hanh vi do.
  */
 export interface MemoryReplayProviderOptions {
   ohlcTicks?: boolean;
@@ -93,11 +100,14 @@ export class MemoryReplayProvider implements IMarketDataProvider {
         volume: c.v,
       }));
     }
+    // 4 tick trai deu trong phut (+0/+15/+30/+45s): gio gia lap tien
+    // trong nen nen AlertEngine do duoc do on dinh theo thoi gian that
+    // (xem ghi chu o dau file). Hub gom theo phut nen OHLC khong doi.
     return this.candles.flatMap((c) => [
       { symbol: this.symbol, ts: c.ts, last: c.o, bid: c.o, volume: 0 },
-      { symbol: this.symbol, ts: c.ts, last: c.h, bid: c.h, volume: 0 },
-      { symbol: this.symbol, ts: c.ts, last: c.l, bid: c.l, volume: 0 },
-      { symbol: this.symbol, ts: c.ts, last: c.c, bid: c.c, volume: c.v },
+      { symbol: this.symbol, ts: c.ts + 15_000, last: c.h, bid: c.h, volume: 0 },
+      { symbol: this.symbol, ts: c.ts + 30_000, last: c.l, bid: c.l, volume: 0 },
+      { symbol: this.symbol, ts: c.ts + 45_000, last: c.c, bid: c.c, volume: c.v },
     ]);
   }
 

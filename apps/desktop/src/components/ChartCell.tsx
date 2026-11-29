@@ -35,6 +35,7 @@ import {
   createChartApi,
   registerCellPanes,
   registerChart,
+  setLastCrosshairPrice,
   unregisterChart,
 } from "./chart-registry.js";
 import type { MainSeriesApi } from "./chart-registry.js";
@@ -563,6 +564,11 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
       }
       price ??= lastCloseRef.current;
       if (price === null) return;
+      // Gia con tro cho Alt+A (tich hop GD4): uu tien gia tai toa do Y cua
+      // chuot tren main series; khong doi duoc thi dung gia cua nen duoi
+      // con tro / gia tick moi nhat (price o tren).
+      const cursorPrice = mainSeriesRef.current?.coordinateToPrice(param.point.y) ?? null;
+      setLastCrosshairPrice(cell.id, cursorPrice ?? price);
       syncGuardRef.current = true;
       try {
         for (const target of chartsInCell()) {
