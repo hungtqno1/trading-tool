@@ -83,12 +83,16 @@ describe("Doi chieu tham chieu doc lap — 15 chi bao tren 5000 nen (TC-02)", ()
     expect(EXPECTED.meta.fixture).toBe("xauusd_m1_5000.csv");
   });
 
-  it("defs co du 15 chi bao, dung id va thu tu registry", () => {
-    expect(INDICATOR_DEFS).toHaveLength(15);
-    expect(INDICATOR_DEFS.map((d) => d.id)).toEqual([...EXPECTED_IDS]);
+  it("defs co du 15 chi bao chuan, dung id va thu tu registry (2 chi bao AI\n   ai-trend/ai-score dung sau danh sach chuan, doi chieu rieng o\n   ai-reference.test.ts — khong nam trong file ky vong 5000 nen nay)", () => {
+    expect(INDICATOR_DEFS.slice(0, 15).map((d) => d.id)).toEqual([...EXPECTED_IDS]);
+    expect(INDICATOR_DEFS.map((d) => d.id).slice(15)).toEqual(["ai-trend", "ai-score"]);
   });
 
-  for (const def of INDICATOR_DEFS) {
+  // Chi 15 chi bao chuan co gia tri ky vong trong file nay; 2 chi bao AI
+  // doi chieu rieng o ai-reference.test.ts.
+  for (const def of INDICATOR_DEFS.filter((d) =>
+    (EXPECTED_IDS as readonly string[]).includes(d.id),
+  )) {
     it(`chi bao ${def.id}: sai so toi da <= ${TOLERANCE} tren 5000 nen`, () => {
       const expectedForId = EXPECTED.values[def.id];
       expect(expectedForId).toBeDefined();
