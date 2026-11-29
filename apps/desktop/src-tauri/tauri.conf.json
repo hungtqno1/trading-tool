@@ -36,5 +36,14 @@
     ],
     "shortDescription": "Phan tich va canh bao vang XAUUSD / crypto realtime",
     "longDescription": "GoldPulse Desktop — ung dung desktop Windows phan tich va canh bao vang XAUUSD va crypto realtime. v1.0 chi phan tich va canh bao, khong dat lenh giao dich."
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/hungtqno1/trading-tool/releases/latest/download/latest.json"
+      ],
+      "dialog": false,
+      "pubkey": "PLACEHOLDER-CHUA-CO-KHOA-KY"
+    }
   }
 }

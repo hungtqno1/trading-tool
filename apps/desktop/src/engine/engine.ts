@@ -1,10 +1,13 @@
 import {
   EventBus,
+  InMemoryCandleStore,
   MarketDataHub,
   ServerClock,
+  migrateCandleStore,
   timeframeToMs,
   type AlertBusPayload,
   type Candle,
+  type CandleStore,
   type IMarketDataProvider,
   type IndicatorDef,
 } from "@goldpulse/core";
@@ -19,9 +22,9 @@ import type {
 } from "@goldpulse/alerts";
 import {
   AlertEngine,
-  AlertLog,
   NotificationDispatcher,
   RuleStore,
+  SwitchableAlertLog,
   TelegramChannel,
 } from "@goldpulse/alerts";
 import {
@@ -44,6 +47,7 @@ import {
 import { getCredentialStore } from "../credentials/tauriCredentialStore.js";
 import { useAppStore, type SourceMode } from "../store.js";
 import { loadDemoCandles } from "./demo-data.js";
+import { openDesktopStorage, type DesktopStorage } from "./sqlite-store.js";
 
 /**
  * Engine GD3 muc 2 — noi store <-> Hub/provider, singleton.
@@ -109,6 +113,8 @@ export interface EngineHandle {
   indicatorSnapshot(symbol: string, timeframeMinutes: number): AlertIndicatorSnapshot | null;
   /** Trang thai may canh bao cua 1 rule (undefined neu chua co rule). */
   alertStateOf(ruleId: string): AlertStateType | undefined;
+  /** Kho luu tru dang dung: ben (SQLite) hay tam (bo nho) + ghi chu. */
+  storageInfo(): { durable: boolean; note: string };
   dispose(): void;
 }
 
@@ -256,8 +262,19 @@ class Engine implements EngineHandle {
   private lastSyncKey = "";
   private disposed = false;
   // ---- Canh bao GD4 (nhom D) ----
-  /** Nhat ky dung chung cho AlertEngine + Dispatcher (nhom B). */
-  private readonly alertLog = new AlertLog();
+  /**
+   * Nhat ky dung chung cho AlertEngine + Dispatcher (nhom B).
+   * GD6 (nhom C): log uy quyen — luc dau bo nho, chuyen sang SQLite
+   * khi mo xong (initStorage) ma khong doi tham chieu cua engine/
+   * dispatcher; entry ghi truoc khi doi duoc migration sang kho ben.
+   */
+  private readonly alertLog = new SwitchableAlertLog();
+  /** Kho nen M1: luc dau bo nho, chuyen sang SQLite khi mo xong (GD6). */
+  private candleStore: CandleStore = new InMemoryCandleStore();
+  /** Kho ben da mo (null khi dang mo hoac mo that bai -> fallback bo nho). */
+  private storage: DesktopStorage | null = null;
+  /** Moc nen M1 moi nhat da luu vao kho ben theo symbol. */
+  private readonly lastSavedCandleTs = new Map<string, number>();
   /** Kenh Telegram — lay token/chatId tu CredentialStore (GD5, ADR-0020).
    * Chua nhap thi store tra null -> kenh tat, khong goi mang (ADR-0014). */
   private readonly telegramChannel: TelegramChannel;
@@ -323,6 +340,9 @@ class Engine implements EngineHandle {
       this.bus.on("candle:update", () => this.notifyCandlesChanged()),
       this.bus.on("candle:close", () => this.notifyCandlesChanged()),
       this.bus.on("candle:patched", () => this.notifyCandlesChanged()),
+      // Canh bao GD6 (nhom C): luu nen M1 da dong vao kho ben (chi live).
+      this.bus.on("candle:close", () => this.persistClosedCandles()),
+      this.bus.on("candle:patched", () => this.persistClosedCandles()),
       // Canh bao GD4: bom tick/nen vao AlertEngine theo (symbol, timeframe).
       this.bus.on("tick", (t) => this.pumpAlertsFor(t.symbol, t.last)),
       // candle:close khong mang symbol — chi dung de bat rollover con sot.
@@ -345,10 +365,55 @@ class Engine implements EngineHandle {
       for (const symbol of this.wantedSymbols()) this.refreshSourceState(symbol);
     }, 1000);
 
+    // GD6 (nhom C): mo kho ben SQLite (bat dong bo, fallback bo nho
+    // neu loi — khong chan khoi dong engine).
+    void this.initStorage();
     // GD5 (nhom D): kiem tra key Twelve Data luc khoi dong de note
     // thieu key chinh xac ngay tu dau (khong doi toi luc startSymbol).
     void this.refreshCredentialStatus();
     void this.requestSync();
+  }
+
+  /**
+   * Mo kho ben SQLite (GD6, nhom C). Mo xong: migration du lieu da
+   * ghi trong phien (truoc khi SQLite mo xong) sang kho ben, roi doi
+   * log/kho sang ban ben; dong bo lai nhat ky vao store de thong ke
+   * GD5 hien du lieu cu. Mo that bai thi giu fallback bo nho
+   * (openDesktopStorage da ghi chu ro) — khong throw.
+   */
+  private async initStorage(): Promise<void> {
+    const storage = await openDesktopStorage();
+    if (this.disposed) {
+      storage.close();
+      return;
+    }
+    this.storage = storage;
+    if (!storage.durable) return;
+    migrateCandleStore(this.candleStore, storage.candles);
+    this.alertLog.switchTo(storage.alertLog);
+    this.candleStore = storage.candles;
+    this.syncAlertStore();
+  }
+
+  /**
+   * Luu nen M1 da dong vao kho ben (GD6, nhom C).
+   * Chi che do live: demo phat lai fixture — khong ghi du lieu mau
+   * vao kho that. Chi luu nen that da dong (closed, khong missing):
+   * placeholder missing khong duoc luu vi findGaps() coi "da co dong"
+   * la khong thieu, se lam mat gap can va. candle:close khong mang
+   * symbol nen quet nen moi nhat cua cac symbol dang chay.
+   */
+  private persistClosedCandles(): void {
+    if (this.disposed || this.mode !== "live") return;
+    for (const symbol of this.running.keys()) {
+      const m1 = this.hub.candles(symbol, 1);
+      const lastSaved = this.lastSavedCandleTs.get(symbol) ?? -Infinity;
+      const fresh = m1.filter((c) => c.closed === true && c.missing !== true && c.ts > lastSaved);
+      if (fresh.length === 0) continue;
+      this.candleStore.save(symbol, fresh);
+      const last = fresh[fresh.length - 1];
+      if (last) this.lastSavedCandleTs.set(symbol, last.ts);
+    }
   }
 
   /**
@@ -491,6 +556,11 @@ class Engine implements EngineHandle {
     return store.alertStates[ruleId];
   }
 
+  storageInfo(): { durable: boolean; note: string } {
+    if (!this.storage) return { durable: false, note: "Đang mở kho lưu trữ…" };
+    return { durable: this.storage.durable, note: this.storage.note };
+  }
+
   onCandlesChanged(cb: () => void): () => void {
     this.candleChangedCbs.add(cb);
     return () => {
@@ -501,6 +571,9 @@ class Engine implements EngineHandle {
   dispose(): void {
     this.disposed = true;
     clearInterval(this.timer);
+    // GD6 (nhom C): ghi ngay du lieu dang cho truoc khi dong DB.
+    void this.storage?.flush();
+    this.storage?.close();
     for (const unsub of this.unsubscribes) unsub();
     this.unsubscribes.length = 0;
     for (const symbol of [...this.running.keys()]) this.stopSymbol(symbol);
