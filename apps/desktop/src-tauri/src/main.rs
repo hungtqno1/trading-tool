@@ -13,7 +13,19 @@
 //! Manager (DPAPI) qua crate `keyring` 3.x (NFR-08, FR-20, ADR-0020) +
 //! lenh set_tray_alert_count cap nhat so canh bao tren menu tray theo
 //! thoi gian thuc (sua ton dong GD4, ADR-0015 muc 5).
-//! Auto-update thuoc Giai doan 6 (§11), khong lam o GĐ4/GĐ5.
+//! Giai doan 6 (nhom B): tu cap nhat qua GitHub Releases (FR-21,
+//! ADR-0023) — plugin `tauri_plugin_updater` dang ky o main(), cau hinh
+//! endpoint + pubkey trong tauri.conf.json (plugins.updater). Pubkey
+//! that CHUA CO (placeholder) — updater chua chay end-to-end cho toi
+//! khi nguoi dung tao khoa + co release that da ky (xem
+//! docs/release-flow.md). Rust chua bien dich tren VM nay (khong co
+//! cargo) — CI Windows kiem chung.
+//! Giai doan 6 (nhom C): lenh db_read/db_write doc/ghi file SQLite
+//! goldpulse.db (doc muc 10, ADR-0024). Frontend KHONG tu ghi file:
+//! sql.js giu DB trong bo nho, export toan bo anh DB roi gui qua
+//! db_write; Rust chi doc/ghi bytes, khong hieu SQL. Rust chua bien
+//! dich tren VM nay (khong co cargo) — CI Windows kiem chung, xem
+//! ADR-0016.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use keyring::{Entry, Error as KeyringError};
@@ -135,16 +147,63 @@ fn set_tray_alert_count(app: AppHandle, count: u32) -> Result<(), String> {
     Ok(())
 }
 
+/// Duong dan file SQLite ben (doc muc 10): %APPDATA%\GoldPulse\goldpulse.db.
+/// Dung bien APPDATA de khop dung doc — khong dung app_data_dir()
+/// (no tra %APPDATA%\<identifier> = com.goldpulse.desktop). Khong co
+/// APPDATA (ngoai Windows) thi dung app_data_dir() cua Tauri.
+fn db_path(app: &AppHandle) -> std::path::PathBuf {
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        return std::path::PathBuf::from(appdata)
+            .join("GoldPulse")
+            .join("goldpulse.db");
+    }
+    app.path()
+        .app_data_dir()
+        .unwrap_or_default()
+        .join("goldpulse.db")
+}
+
+/// Doc toan bo file goldpulse.db; tra None khi chua co file (lan chay dau).
+/// Loi tra ve KHONG bao gom noi dung file.
+#[tauri::command]
+fn db_read(app: AppHandle) -> Result<Option<Vec<u8>>, String> {
+    let path = db_path(&app);
+    match std::fs::read(&path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err("db read failed".to_string()),
+    }
+}
+
+/// Ghi de toan bo file goldpulse.db bang anh DB frontend gui len.
+/// Tao thu muc cha neu chua co. Frontend goi debounce + flush luc dong
+/// app (apps/desktop/src/engine/sqlite-store.ts) de han che ghi file lon.
+#[tauri::command]
+fn db_write(app: AppHandle, bytes: Vec<u8>) -> Result<(), String> {
+    let path = db_path(&app);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|_| "db write failed".to_string())?;
+    }
+    std::fs::write(&path, bytes).map_err(|_| "db write failed".to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        // Tu cap nhat (GĐ6, nhom B — FR-21, ADR-0023): plugin updater
+        // doc cau hinh plugins.updater trong tauri.conf.json (endpoint
+        // GitHub Releases + pubkey minisign). Frontend goi qua
+        // @tauri-apps/plugin-updater (apps/desktop/src/updater/).
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             credential_backend,
             credential_get,
             credential_set,
             credential_delete,
             credential_has,
-            set_tray_alert_count
+            set_tray_alert_count,
+            db_read,
+            db_write
         ])
         .setup(|app| {
             // Menu tray: Hien thi/An, so canh bao dang chay, Thoat.

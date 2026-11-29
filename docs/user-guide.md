@@ -1,0 +1,383 @@
+# User Guide — GoldPulse Desktop v0.1.0
+
+> **Not investment advice.** GoldPulse Desktop v1.0 only analyses and alerts
+> — it never places real orders. All numbers in the app are reference
+> information, not buy/sell recommendations.
+>
+> Vietnamese version: [docs/huong-dan-su-dung.md](huong-dan-su-dung.md).
+
+## Contents
+
+1. [Install](#1-install)
+2. [First launch](#2-first-launch)
+3. [Entering API keys (Settings screen)](#3-entering-api-keys-settings-screen)
+4. [Choosing Demo / Live data source](#4-choosing-demo--live-data-source)
+5. [Main screen](#5-main-screen)
+6. [Viewing charts and indicators](#6-viewing-charts-and-indicators)
+7. [Drawing on the chart](#7-drawing-on-the-chart)
+8. [Creating rules and alerts](#8-creating-rules-and-alerts)
+9. [Reading alert statistics](#9-reading-alert-statistics)
+10. [SL/TP hints](#10-sltp-hints)
+11. [Running a backtest and exporting CSV](#11-running-a-backtest-and-exporting-csv)
+12. [Presets and templates](#12-presets-and-templates)
+13. [System tray](#13-system-tray)
+14. [Keyboard shortcuts](#14-keyboard-shortcuts)
+15. [Troubleshooting](#15-troubleshooting)
+
+## 1. Install
+
+1. Run the `.msi` file provided by the release team (CI artifact) and
+   follow the Windows installer.
+2. **Windows SmartScreen:** the current `.msi` is **not code-signed** (code
+   signing is part of Phase 6), so Windows may show "Windows protected
+   your PC". Click **More info** → **Run anyway** to continue. Only run an
+   `.msi` obtained from the project's official release source.
+3. System requirements: Windows 10/11 64-bit. The app runs entirely on
+   your machine; candle data and keys are stored locally and are not sent
+   to any server other than the data providers you configure.
+
+## 2. First launch
+
+On first launch a welcome screen appears:
+
+- **Risk warning:** read it — leveraged gold/crypto trading carries a high
+  risk of losing capital.
+- **Choose a data source:**
+  - **Demo** — sample data (not real prices), for getting familiar with the
+    app. This is the safe default.
+  - **Live** — real prices from providers (requires keys, see section 3).
+- **Missing keys:** the screen lists which keys are still missing for live
+  data. You can continue in Demo mode and enter keys later.
+- **Apply sample preset:** on by default — adds the "Trend + Momentum"
+  indicator set to the first chart cell.
+- Click **"Understood — continue"** to enter the app. This screen shows
+  only once; to change the data source later, use the **Demo/Live** button
+  in the top bar.
+
+## 3. Entering API keys (Settings screen)
+
+Open **Settings** with the **Settings** button in the top bar.
+
+### Which key is for what
+
+| Group                         | Used for                           |
+| ----------------------------- | ---------------------------------- |
+| Twelve Data                   | Live gold prices (XAUUSD, XAGUSD)  |
+| AllTick                       | Gold cross-check / fallback source |
+| OANDA (+ accountID)           | Gold cross-check / fallback source |
+| MarketAux                     | Market news                        |
+| FRED                          | Macro-economic data                |
+| goldApi.dev                   | Gold cross-check price             |
+| CoinGecko Demo                | Crypto cross-check price           |
+| Telegram (bot token + chatId) | Sending alerts via Telegram        |
+
+Only **Twelve Data** is needed for live gold; live crypto uses Binance
+(no separate key needed for public prices). The rest are optional — the
+app still runs without them, you only lose a cross-check source or the
+Telegram channel.
+
+### How to enter
+
+1. Paste the key into the matching group's field and click **Save**.
+2. A saved key is shown masked (last 4 characters only); identifiers such
+   as the OANDA accountID or Telegram chatId are shown in full so you can
+   verify them.
+3. Click **Test connection** to try the provider. This button only makes a
+   network call once you have entered that group's keys.
+4. To remove a key, click **Delete** next to its field.
+
+### Where keys are stored — and safety rules
+
+- On Windows, keys are stored in **Windows Credential Manager** (via the
+  Tauri keyring), never in config files or source code.
+- **Never send a key via chat, email or any other channel.** Support never
+  needs your real key — only whether it is saved ("Saved" / "Not set" in
+  the Settings screen).
+- After you save the Twelve Data key, the app re-checks it and opens the
+  live gold source automatically.
+- In the web demo build (not the desktop app), the input fields are
+  disabled and no real key can be entered or saved.
+
+## 4. Choosing Demo / Live data source
+
+The **Demo/Live** button is in the top bar (and in the first-launch
+screen).
+
+- **Demo:** sample data replayed from a file (Replay). All prices, signals
+  and backtest results are samples — the status bar and the Backtest panel
+  clearly say "Sample data (demo)". The **Replay** button (▶ in the left
+  toolbar) is only available in Demo mode.
+- **Live:** real prices. Gold comes from Twelve Data, crypto from Binance.
+  If you pick Live for gold without a Twelve Data key, the chart shows "No
+  data yet" — enter the key (section 3) and try again.
+
+Switching sources does not delete your rules, presets or templates.
+
+## 5. Main screen
+
+| Area              | Contents                                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Top bar           | Symbol, timeframe, candle type, layout, indicators, alerts, template, Demo/Live source, language (vi/en), Settings |
+| Left toolbar      | Drawing tools, bell (alert at price), screenshot, replay                                                           |
+| Centre            | Chart grid with 1 / 2 / 4 cells                                                                                    |
+| Right panel       | 4 tabs: Watchlist · Signal stream · Alerts · Backtest                                                              |
+| Bottom status bar | Source light, latency, running alerts, server time (Vietnam time), market open/closed state, version               |
+
+**Source light** (left of the status bar):
+
+- 🟢 **Green:** connected, latency ≤ 1 second.
+- 🟡 **Yellow:** reconnecting, or latency > 1 second.
+- 🔴 **Red:** provider down / no network (see section 15).
+- When the **market is closed** (gold: Friday 22:00 UTC → Sunday 22:00
+  UTC), the status bar also shows "Market closed" and alerts are paused.
+
+## 6. Viewing charts and indicators
+
+- **Symbols:** XAUUSD, BTCUSDT, ETHUSDT, XAGUSD — change them in the top
+  bar or by clicking a chart cell first.
+- **Timeframes:** M1, M3, M5, M9, M15, M20, M30, M45, H1, H4, D1, or a
+  custom M + N minutes (1–1440) typed in the box next to them.
+- **Candle types:** Candlesticks, Heikin Ashi, Line.
+- **Layout:** 1, 2 or 4 chart cells; click a cell to make it active (the
+  active cell has a bold border).
+- **Countdown:** each cell header shows "Closes in MM:SS" (HH:MM:SS for
+  frames ≥ H1). Times are UTC.
+- **Adding indicators:** press `/` or the **Indicators** button to open
+  the library, type to search, click **Add**. Maximum 10 indicators per
+  cell.
+  - Overlay indicators (MA, Bollinger, PSAR…) draw directly on the main
+    candles.
+  - Pane indicators (RSI, MACD, Stochastic…) draw in separate panes
+    below, up to 3 panes; the first two pane indicators each get their own
+    pane, later ones share the third pane. Drag the divider to resize a
+    pane.
+  - Changing the number of panes (adding/removing a pane indicator)
+    **keeps your current zoom level**.
+- **Indicator settings:** click **Settings** on an indicator's title to
+  change parameters, colour, line width and thresholds; **Hide/Show** to
+  hide it temporarily; **Delete** to remove it.
+- **Chart screenshot:** the camera button in the left toolbar saves a PNG
+  of the active cell.
+- **Replay (Demo):** the ▶ button is only available in Demo mode — it
+  replays the sample data from the start so you can watch signals form
+  over time.
+
+## 7. Drawing on the chart
+
+Pick a tool in the left bar, then click/drag on the chart:
+
+| Tool                                         | How to use                                          |
+| -------------------------------------------- | --------------------------------------------------- |
+| Cursor                                       | View prices/crosshair; click a drawing to select it |
+| Horizontal / Vertical line                   | Click one point to place the line                   |
+| Trend line / Rectangle / Fibonacci / Measure | Click the first point, then the second              |
+| Text                                         | Click a point, type the text, press Enter           |
+| Erase                                        | Click a drawing to delete it immediately            |
+
+- A selected drawing is drawn bolder and shows handles at both ends —
+  drag a handle to adjust it.
+- **Delete the selected drawing:** select it with the Cursor tool, then
+  press **Delete** (or **Backspace**), or click the **✕ Delete** button
+  next to it.
+- Drawings are saved automatically on your machine (per symbol +
+  timeframe) and reappear when you reopen the app.
+
+## 8. Creating rules and alerts
+
+### Quick price alert
+
+Click the **bell** button in the left toolbar (or press **Alt+A**): the
+dialog opens with the price at your cursor position (if that cannot be
+read, it uses the latest tick price — the dialog states the price source).
+Enter a target price, pick a direction (BUY/SELL) and channels, then click
+**Create alert**.
+
+### Indicator rules
+
+In the **Alerts** tab of the right panel, create a rule from the built-in
+presets:
+
+- **Trend + Momentum — BUY / SELL** (sample preset).
+- **Price alert** (touch a price level).
+- **Custom** (indicator conditions, e.g. RSI crossing a threshold, price
+  crossing an MA…).
+
+Each rule has: symbol, timeframe, direction, condition, **lead time
+(seconds)** — how early to warn before the candle closes; for frames ≤ M2
+the lead time is automatically halved — and a **cooldown (bars)** after
+each alert.
+
+### Channels
+
+Pick at least one channel: in-app popup, sound, Windows notification
+(toast), Telegram (needs bot token + chatId, see section 3). If toast is
+unavailable, the app sends an in-app popup instead and says so.
+
+### Alert lifecycle
+
+`Idle → Armed → Pre-alert (PRE) → Confirmed / Cancelled → Cooldown`:
+
+- **Pre-alert:** the condition is about to be met before the candle closes
+  (within the lead time).
+- **Confirmed:** the condition holds when the candle closes — this is the
+  real signal.
+- **Cancelled:** the condition no longer holds when the candle closes.
+- Alerts are **paused** when the market is closed, the provider is down,
+  or candles are missing data — no false alerts on unreliable data.
+- The **Alerts** tab lists running rules, a log of fired alerts, and a
+  button to delete a rule.
+
+## 9. Reading alert statistics
+
+**Alerts** tab → **Alert statistics**:
+
+- **Total signals**, **cancel %** (= cancelled / pre-alerts),
+  **confirm %** (= confirmed / pre-alerts). With no data yet, these show
+  "—".
+- Tables by rule / by channel / by symbol / by timeframe: attempted sends,
+  successful sends, delivery rate. Only channels that were **actually
+  delivered** count — an unconfigured channel does not affect the rate.
+- Note: "direction accuracy after N bars" is **not** computed here (it
+  needs candle data) — see Backtest in section 11.
+
+## 10. SL/TP hints
+
+When you create an alert, the dialog shows a hint of
+**SL = 1.5×ATR(14), TP = 3×ATR(14)** computed from that symbol's actual
+volatility.
+
+- The hint is **reference only** — not an order recommendation.
+- When there is not enough data for ATR(14), the dialog says so instead of
+  inventing a number.
+- GoldPulse places no orders — SL/TP are reference numbers for you to
+  consider elsewhere.
+
+## 11. Running a backtest and exporting CSV
+
+The **Backtest** tab in the right panel. **Backtests only run on sample
+(demo) data** — results are not real market performance.
+
+1. Pick a **rule** and a **From → To** time range.
+2. Click **Run backtest**.
+3. Results: number of trades, win rate, profit factor, max drawdown, and
+   pre-alert / confirmed / cancelled counts.
+4. The table shows at most the first 100 trades; click **Download CSV** to
+   download `goldpulse-backtest.csv` with **all** trades (entry/exit time,
+   entry/exit price, P&L, reason).
+
+How results are computed (so you read them correctly):
+
+- Enter at the moment an alert is **confirmed** (candle close), exit at
+  SL/TP or at the end of the range.
+- No trading fees or slippage are included.
+- Zero trades in a day does not mean an error — the rule may simply not
+  have triggered that day.
+
+## 12. Presets and templates
+
+**Strategy presets** (Alerts tab):
+
+- **Built-in:** "Trend + Momentum" — click **Apply** to add all of its
+  rules to your list (a rule whose id clashes gets a new id, nothing is
+  overwritten).
+- **Save a preset:** type a name and click **Save current alerts** to save
+  all current rules as your own preset.
+- **Export/Import:** export a preset to a `.json` file and import it back
+  from a `.json` file (an invalid file is rejected with a clear message).
+
+**Chart templates** (Template menu in the top bar):
+
+- **Ctrl+S** saves the current layout + all cells as a template.
+- The Template menu loads/deletes saved templates and exports/imports
+  templates as `.json`.
+
+## 13. System tray
+
+- Closing the app window **hides the app to the system tray** instead of
+  quitting — alerts keep running in the background.
+- Right-click (or click) the GoldPulse icon in the tray to open the menu:
+  **Show / Hide**, **Alerts running: N** (updated in real time),
+  **Quit**.
+- To quit completely, choose **Quit** in the tray menu.
+
+## 14. Keyboard shortcuts
+
+| Key                    | Action                                                                      |
+| ---------------------- | --------------------------------------------------------------------------- |
+| `/`                    | Open the indicator library                                                  |
+| `1`–`9`                | Change the active cell's timeframe (M1, M3, M5, M9, M15, M20, M30, M45, H1) |
+| `Ctrl+S`               | Save the current template                                                   |
+| `Alt+A`                | Open the price-alert dialog at the cursor price                             |
+| `Delete` / `Backspace` | Delete the selected drawing (Cursor tool, active cell)                      |
+
+Shortcuts do nothing while you are typing in an input field.
+
+## 15. Troubleshooting
+
+**Red source light (no connection)**
+
+1. Check the machine's network.
+2. Recheck your keys in Settings: a wrong or missing key makes the
+   provider refuse the connection ("Not set" state, or a failed connection
+   test).
+3. If you use Live for gold without a Twelve Data key: switch to Demo
+   temporarily, enter the key, then switch back to Live.
+4. Losing the network at startup does not break the app — it keeps running
+   with empty data and patches the gap when the network returns.
+
+**Yellow light, live prices not arriving**
+
+- Yellow means reconnecting, or latency > 1 second. Wait a few seconds;
+  if it persists, check the network and run **Test connection** in
+  Settings.
+- If the light is green but prices are frozen, the market may be closed
+  (gold closes Friday 22:00 UTC → Sunday 22:00 UTC) — see the "Market
+  closed" note in the status bar. Twelve Data still returns candles on
+  weekends, but those are filler candles (frozen prices); the app already
+  filters most of them when loading history.
+
+**Telegram alerts not arriving**
+
+1. Check that both the **bot token and chatId** are entered in Settings.
+2. Click **Test connection** for the Telegram group.
+3. Check that the Telegram channel is selected for the rule (channels are
+   chosen per rule).
+4. Check **Alert statistics** (section 9): the "Attempted / Delivered"
+   columns show whether Telegram was called. The app retries up to 3 times
+   on network / Telegram server errors; a wrong token (401) is not
+   retried — recheck the token.
+5. Alerts are only sent once a candle has closed and the condition is
+   confirmed; "Pre-alert" (PRE) signals are not sent to Telegram.
+
+**SmartScreen blocks the .msi**
+
+- Because the `.msi` is not code-signed yet: click **More info** →
+  **Run anyway**. Only run files from the official release source.
+
+**App says "No data yet"**
+
+- Live mode + gold symbol + no Twelve Data key → enter the key
+  (section 3).
+- Live mode + crypto symbol: check the network to Binance.
+- Demo mode still empty: press Replay (▶) to reload the sample data.
+
+**Alerts not firing**
+
+- Check the rule is in the "Armed" state (Alerts tab).
+- Alerts pause while the market is closed or the provider is down — this
+  is correct behaviour, not a bug.
+- Check the rule's timeframe: an M15 rule is only evaluated when an M15
+  candle closes.
+
+**Server time looks wrong**
+
+- The server time in the status bar comes from the provider and is shown
+  in Vietnam time. If it looks far off, recheck the key and connection;
+  the candle-close countdown is always computed from the candles' UTC
+  time.
+
+---
+
+_GoldPulse Desktop v0.1.0 — Phase 6. Design document: see the project's
+20-page design file. For any key/account questions, re-read section 3 —
+never send a key to anyone._

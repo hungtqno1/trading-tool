@@ -8,6 +8,7 @@ name: Windows build
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -48,13 +49,59 @@ jobs:
       - name: Build Tauri (.msi)
         run: pnpm --filter @goldpulse/desktop tauri build
 
-      # PLACEHOLDER — ky so code signing (NFR-09):
-      # Can chung thu code signing + secrets (vd. WINDOWS_CERTIFICATE).
-      # Hien CHUA CO chung thu va secrets, buoc nay de dang tam (if: false)
-      # de CI khong fail; bat len o Giai doan 6 khi co chung thu that.
-      - name: Code signing (placeholder — can chung thu + secrets, chua co)
-        if: false
-        run: "echo 'Code signing chua cau hinh: can chung thu code signing va secrets.'"
+      # Ky so .msi (NFR-09, GĐ6 nhom A — ADR-0022):
+      # Chung thu code signing do nguoi dung cung cap qua GitHub Secrets:
+      #   WINDOWS_CERTIFICATE          — file PFX (.p12) ma hoa base64
+      #   WINDOWS_CERTIFICATE_PASSWORD — mat khau cua file PFX
+      # Buoc nay CHI chay khi secret WINDOWS_CERTIFICATE co gia tri;
+      # chua co chung thu thi CI van xanh va .msi ra lo CHUA KY
+      # (Windows se hien SmartScreen). Khong co chung thu gia nao
+      # duoc tao hay dua vao repo. Ky bang signtool (Windows SDK, co
+      # san tren runner windows-latest) + timestamp RFC 3161.
+      # Chi ky file .msi ngoai (du de SmartScreen nhan dien bo cai);
+      # file .exe ben trong .msi van chua ky — xem ADR-0022.
+      - name: Code signing (.msi)
+        if: secrets.WINDOWS_CERTIFICATE != ''
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        shell: pwsh
+        run: |
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) { throw "Khong tim thay signtool tren runner (Windows SDK)." }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "goldpulse-code-signing.pfx"
+          try {
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+            $msi = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi/*.msi" |
+              Select-Object -First 1 -ExpandProperty FullName
+            if (-not $msi) { throw "Khong tim thay file .msi de ky." }
+            & $signtool sign /f $pfxPath /p $env:WINDOWS_CERTIFICATE_PASSWORD `
+              /tr http://timestamp.digicert.com /td sha256 /fd sha256 $msi
+            if ($LASTEXITCODE -ne 0) { throw "signtool sign that bai (exit $LASTEXITCODE)." }
+            & $signtool verify /pa $msi
+            if ($LASTEXITCODE -ne 0) { throw "signtool verify that bai (exit $LASTEXITCODE)." }
+          } finally {
+            if (Test-Path $pfxPath) { Remove-Item $pfxPath -Force }
+          }
+
+      # Ghi ro trang thai CHUA KY vao log CI khi chua co chung thu,
+      # de khong ai doc log ma tuong .msi da ky.
+      - name: Ghi chu ky so (khi chua co chung thu)
+        if: secrets.WINDOWS_CERTIFICATE == ''
+        run: "echo 'CHUA KY: chua co secret WINDOWS_CERTIFICATE — .msi se khong co chu ky so, Windows co the hien SmartScreen. Xem ADR-0022.'"
+
+      # Kiem tra kich thuoc .msi (NFR-09: <= 30 MB, tinh theo byte thap phan).
+      # Chay SAU buoc ky (chu ky so lam tang kich thuoc vai KB) va TRUOC
+      # khi upload, de artifact nao vuot nguong cung fail CI thay vi phat hanh.
+      - name: Kiem tra kich thuoc .msi (NFR-09 <= 30 MB)
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi/*.msi" | Select-Object -First 1
+          if (-not $msi) { throw "Khong tim thay file .msi." }
+          $mb = [math]::Round($msi.Length / 1MB, 2)
+          Write-Host ("MSI: {0} — {1} MB ({2} byte)" -f $msi.Name, $mb, $msi.Length)
+          if ($msi.Length -gt 30000000) { throw "MSI vuot NFR-09: $mb MB > 30 MB." }
 
       - name: Upload .msi artifact
         uses: actions/upload-artifact@v4
@@ -62,3 +109,119 @@ jobs:
           name: goldpulse-desktop-msi
           path: apps/desktop/src-tauri/target/release/bundle/msi/*.msi
           if-no-files-found: error
+
+  # Job phat hanh (FR-21, GĐ6 — ADR-0027): chi chay khi push tag v*.
+  # Tao GitHub Release kem .msi + artifact updater (.msi.zip + .sig) +
+  # latest.json de updater trong app tu kiem tra. Job nay KHONG tao tag —
+  # tag do nguoi dung tao (git tag -a vX.Y.Z + push), job chi phan hoi
+  # lai tag do. Can secret TAURI_SIGNING_PRIVATE_KEY (xem
+  # docs/release-flow.md §1); chua co secret thi job FAIL ro rang thay
+  # vi lang le bo qua, de khong ai tuong release da xong.
+  # createUpdaterArtifacts KHONG dat trong tauri.conf.json: dat true o
+  # do se khien MOI lan `tauri build` doi khoa ky va fail khi chua co
+  # khoa — chi truyen qua --config o job nay.
+  release:
+    needs: build-windows
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Kiem tra secret ky updater
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            throw "Chua co secret TAURI_SIGNING_PRIVATE_KEY — khong the tao ban phat hanh co ky updater. Xem docs/release-flow.md §1."
+          }
+
+      - name: Build Tauri + artifact updater
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm --filter @goldpulse/desktop tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'
+
+      # Ky so .msi (giong job build-windows — ADR-0022). Chi chay khi co secret.
+      - name: Code signing (.msi)
+        if: secrets.WINDOWS_CERTIFICATE != ''
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        shell: pwsh
+        run: |
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) { throw "Khong tim thay signtool tren runner (Windows SDK)." }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "goldpulse-code-signing.pfx"
+          try {
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+            $msi = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi/*.msi" |
+              Select-Object -First 1 -ExpandProperty FullName
+            if (-not $msi) { throw "Khong tim thay file .msi de ky." }
+            & $signtool sign /f $pfxPath /p $env:WINDOWS_CERTIFICATE_PASSWORD `
+              /tr http://timestamp.digicert.com /td sha256 /fd sha256 $msi
+            if ($LASTEXITCODE -ne 0) { throw "signtool sign that bai (exit $LASTEXITCODE)." }
+            & $signtool verify /pa $msi
+            if ($LASTEXITCODE -ne 0) { throw "signtool verify that bai (exit $LASTEXITCODE)." }
+          } finally {
+            if (Test-Path $pfxPath) { Remove-Item $pfxPath -Force }
+          }
+
+      - name: Ghi chu ky so (khi chua co chung thu)
+        if: secrets.WINDOWS_CERTIFICATE == ''
+        run: "echo 'CHUA KY: chua co secret WINDOWS_CERTIFICATE — .msi se khong co chu ky so, Windows co the hien SmartScreen. Xem ADR-0022.'"
+
+      # Soan latest.json roi tao GitHub Release (khong phai prerelease,
+      # khong phai draft — updater chi doc release chinh thuc moi nhat).
+      # Ten file artifact updater (.msi.zip) lay bang glob, khong
+      # hard-code — xac nhan ten chinh xac tu log build lan phat hanh
+      # dau tien.
+      - name: Soan latest.json + tao GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $conf = Get-Content "apps/desktop/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
+          $version = $conf.version
+          if ("v$version" -ne $tag) { throw "Tag $tag khong khop version $version trong tauri.conf.json — sua version (4 noi, xem docs/release-flow.md §2) roi tag lai." }
+          $zip = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi/*.msi.zip" | Select-Object -First 1
+          if (-not $zip) { throw "Khong tim thay artifact updater (.msi.zip) — kiem tra log build (createUpdaterArtifacts)." }
+          $sigFile = "$($zip.FullName).sig"
+          if (-not (Test-Path $sigFile)) { throw "Khong tim thay file .sig cho $($zip.Name)." }
+          $signature = Get-Content $sigFile -Raw
+          $msi = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi/*.msi" | Select-Object -First 1
+          if (-not $msi) { throw "Khong tim thay file .msi." }
+          $latest = @{
+            version = $version
+            notes = "GoldPulse Desktop $tag — xem docs/huong-dan-su-dung.md."
+            pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = @{
+              "windows-x86_64" = @{
+                signature = $signature
+                url = "https://github.com/hungtqno1/trading-tool/releases/download/$tag/$($zip.Name)"
+              }
+            }
+          }
+          $latest | ConvertTo-Json -Depth 5 | Set-Content "latest.json" -Encoding utf8
+          $check = Get-Content "latest.json" -Raw | ConvertFrom-Json
+          if (-not $check.platforms."windows-x86_64".signature) { throw "latest.json thieu signature." }
+          gh release create $tag --title "GoldPulse Desktop $tag" --notes "GoldPulse Desktop $tag — huong dan su dung: docs/huong-dan-su-dung.md." $msi.FullName $zip.FullName $sigFile "latest.json"
+          if ($LASTEXITCODE -ne 0) { throw "gh release create that bai (exit $LASTEXITCODE) — neu release da ton tai (chay lai sau khi loi), xoa release cu roi chay lai job." }
