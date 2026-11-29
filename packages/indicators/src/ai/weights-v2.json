@@ -1,0 +1,231 @@
+{
+  "version": "v2-candidate",
+  "model": "logreg",
+  "classes": [
+    "up",
+    "sideways",
+    "down"
+  ],
+  "features": [
+    "ema21_slope_atr",
+    "price_ema55_atr",
+    "ema_cloud_spread_atr",
+    "rsi_centered",
+    "adx_norm",
+    "macd_hist_atr",
+    "ret5_atr",
+    "bb_pos_centered",
+    "stoch_k_centered",
+    "supertrend_dir"
+  ],
+  "horizon_h": 60,
+  "sideways_threshold_atr": 0.5,
+  "warmup_candles": 55,
+  "feature_mean": [
+    -0.011288,
+    -0.257212,
+    -0.14468,
+    -0.016744,
+    0.298489,
+    -0.004005,
+    -0.057625,
+    -0.046068,
+    -0.041408,
+    -0.000214
+  ],
+  "feature_std": [
+    0.129693,
+    2.339168,
+    1.278385,
+    0.219596,
+    0.117541,
+    0.223399,
+    1.490516,
+    0.65774,
+    0.609015,
+    1.0
+  ],
+  "training": {
+    "symbol": "XAUUSD",
+    "timeframe": "M1",
+    "source": "Twelve Data (file CSV local, khong goi API)",
+    "data_file": "xauusd_m1_45d.csv",
+    "candles_total": 65623,
+    "data_start_utc": "2026-10-15T00:00:00Z",
+    "data_end_utc": "2026-11-29T13:42:00Z",
+    "split_candle_80pct": 52498,
+    "train_region_samples": 37414,
+    "val_samples_within_train_region": 7483,
+    "heldout_samples": 7688,
+    "heldout_accuracy": 0.4627,
+    "heldout_baseline_majority_accuracy": 0.4632,
+    "heldout_confusion_matrix": [
+      [
+        37,
+        0,
+        3314
+      ],
+      [
+        14,
+        0,
+        762
+      ],
+      [
+        41,
+        0,
+        3520
+      ]
+    ],
+    "heldout_per_class": [
+      {
+        "class": "up",
+        "precision": 0.4022,
+        "recall": 0.011,
+        "f1": 0.0215,
+        "support": 3351
+      },
+      {
+        "class": "sideways",
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "support": 776
+      },
+      {
+        "class": "down",
+        "precision": 0.4634,
+        "recall": 0.9885,
+        "f1": 0.631,
+        "support": 3561
+      }
+    ],
+    "heldout_calibration": [
+      {
+        "bin": "0.3-0.4",
+        "n": 0,
+        "mean_conf": null,
+        "accuracy": null
+      },
+      {
+        "bin": "0.4-0.5",
+        "n": 3115,
+        "mean_conf": 0.4838,
+        "accuracy": 0.5098
+      },
+      {
+        "bin": "0.5-0.6",
+        "n": 4453,
+        "mean_conf": 0.5283,
+        "accuracy": 0.4287
+      },
+      {
+        "bin": "0.6-0.7",
+        "n": 105,
+        "mean_conf": 0.6409,
+        "accuracy": 0.4286
+      },
+      {
+        "bin": "0.7-0.8",
+        "n": 15,
+        "mean_conf": 0.7085,
+        "accuracy": 1.0
+      },
+      {
+        "bin": "0.8-0.9",
+        "n": 0,
+        "mean_conf": null,
+        "accuracy": null
+      },
+      {
+        "bin": "0.9-1.0",
+        "n": 0,
+        "mean_conf": null,
+        "accuracy": null
+      }
+    ],
+    "heldout_gating": [
+      {
+        "threshold": 0.4,
+        "coverage": 1.0,
+        "n_covered": 7688,
+        "accuracy_covered": 0.4627
+      },
+      {
+        "threshold": 0.5,
+        "coverage": 0.5948,
+        "n_covered": 4573,
+        "accuracy_covered": 0.4306
+      },
+      {
+        "threshold": 0.6,
+        "coverage": 0.0156,
+        "n_covered": 120,
+        "accuracy_covered": 0.5
+      },
+      {
+        "threshold": 0.7,
+        "coverage": 0.002,
+        "n_covered": 15,
+        "accuracy_covered": 1.0
+      }
+    ],
+    "weekend_rule": "loai mau co bat ky nen nao trong [t-lookback, t+H] roi vao Fri 22:00-Sun 22:00 UTC; lookback=54",
+    "heldout_evaluations": 1
+  },
+  "hyperparameters": {
+    "optimizer": "Adam (full-batch)",
+    "learning_rate": 0.05,
+    "epochs": 1500,
+    "l2_lambda": 0.001,
+    "seed": 42,
+    "max_depth": null,
+    "min_leaf": null,
+    "rounds": null,
+    "standardization": "z-score bang mean/std cua vung train",
+    "model_selection": "chon tren validation (train-sub 80% / val 20% cua vung train); held-out danh gia 1 lan duy nhat"
+  },
+  "note": "Mo hinh UNG VIEN vong cai thien ai-trend (XAUUSD M1) — chua chot tich hop TS. Moi dau ra gan nhan 'Khong phai khuyen nghi dau tu'.",
+  "weights": [
+    [
+      -0.002138,
+      -0.230689,
+      0.091734,
+      0.132042,
+      -0.011581,
+      0.027763,
+      -0.000812,
+      -0.039789,
+      0.010764,
+      0.003147
+    ],
+    [
+      0.021217,
+      0.050242,
+      -0.090095,
+      -0.023785,
+      -0.014997,
+      -0.058763,
+      -0.001838,
+      0.011016,
+      0.030864,
+      -0.003146
+    ],
+    [
+      -0.019032,
+      0.180497,
+      -0.001624,
+      -0.108183,
+      0.026573,
+      0.031055,
+      0.002691,
+      0.028754,
+      -0.041611,
+      -3.6e-05
+    ]
+  ],
+  "bias": [
+    0.715987,
+    -0.893313,
+    0.934255
+  ]
+}
