@@ -12,19 +12,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@goldpulse/alerts": "workspace:*",
-    "@goldpulse/backtest": "workspace:*",
-    "@goldpulse/core": "workspace:*",
-    "@goldpulse/indicators": "workspace:*",
-    "@goldpulse/providers": "workspace:*",
-    "@goldpulse/updater": "workspace:*",
-    "@tauri-apps/api": "^2.13.0",
-    "@tauri-apps/plugin-notification": "^2.8.1",
-    "@tauri-apps/plugin-updater": "^2.14.1",
     "lightweight-charts": "^5.0.8",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "sql.js": "1.13.0",
     "zustand": "^5.0.2"
   },
   "devDependencies": {
