@@ -16,16 +16,9 @@ bàn giao: điều phối viên / người dùng
 ## 1. Link repo + commit
 
 - Repo: https://github.com/hungtqno1/trading-tool.git — nhánh `main`
-- Commit HEAD lúc kiểm chứng: local **`11e0854`**
-  (`11e0854f85b7a3eefc0827e9fa65ff6bb42653a5`, "docs: biên bản GĐ4 — CI
-  #46285483443 success, .msi 3.014.701 byte, artifact v3 live").
-- **Trạng thái: CHƯA PUSH, CHƯA TẠO TAG.** Toàn bộ thay đổi GĐ5 đang
-  ở dạng uncommitted trên cây local (23 file sửa, 32 file mới — chưa
-  tính 2 tài liệu tích hợp, xem
-  mục 4); điều phối viên push sau khi nhận biên bản này.
-- Trạng thái CI: **chưa có run CI cho GĐ5** (chưa push nên chưa có).
-  CI Windows là nơi duy nhất kiểm chứng được code Rust mới
-  (`keyring` + lệnh `set_tray_alert_count`) — xem mục 6.1.
+- Commit GĐ5: local **`1ef629d`** → remote **`ce4cdac`** (đã push, nhánh `main`).
+- Trạng thái CI: chạy "Windows build" **#46307073499 — success** (head `ce4cdac`, https://github.com/hungtqno1/trading-tool/actions/runs/46307073499). Code Rust mới (`keyring` + lệnh `set_tray_alert_count`) ĐÃ biên dịch thành công trên CI Windows — xem mục 6.1.
+- Artifact `goldpulse-desktop-msi` **3.055.627 byte**, id 15328362269, tạo 20:39:53Z 29/11/2026, chưa hết hạn — tải được từ trang run.
 - Thay đổi duy nhất của agent tích hợp ngoài tài liệu:
   `pnpm-lock.yaml` +3 dòng (đồng bộ `@tauri-apps/api`, xem ADR-0021
   §2). Không sửa mã nguồn hay test nào của các nhóm.
@@ -60,13 +53,8 @@ không gặp lỗi EPERM khi ghi lockfile (chạy root) nên không cần chown.
 
 ### Cài đặt từ .msi (Windows 10/11 64-bit)
 
-- **Chưa có .msi cho GĐ5** (chưa push → chưa có run CI Windows).
-  Bản .msi mới nhất vẫn là của GĐ4: artifact `goldpulse-desktop-msi`
-  **3.014.701 byte** từ run #46285483443 (xem biên bản GĐ4 mục 2).
-- Sau khi push GĐ5, CI "Windows build" sẽ tạo .msi mới; kiểm tra tay
-  trên Windows: nhập key Twelve Data thật ở màn Cài đặt → đèn vàng
-  live chuyển xanh + nến M1 về; nhập bot token + chatId Telegram →
-  bấm "Kiểm tra kết nối" Telegram OK.
+- Artifact `goldpulse-desktop-msi` **3.055.627 byte**, id 15328362269, tạo 20:39:53Z 29/11/2026, từ run CI #46307073499 — tải được từ trang run.
+- Kiểm tra tay trên Windows: nhập key Twelve Data thật ở màn Cài đặt → đèn vàng live chuyển xanh + nến M1 về; nhập bot token + chatId Telegram → bấm "Kiểm tra kết nối" Telegram OK.
 - Mặc định app mở ở chế độ **Demo** với dữ liệu mẫu — không cần key.
   Lần đầu mở app: màn hình chào mừng đọc trạng thái key thật qua
   CredentialStore (không còn danh sách cứng), chọn nguồn Demo/Live,
@@ -337,7 +325,7 @@ delete/has`, `set_tray_alert_count`) trong `main.rs` chỉ được đọc
    chỉ tiếng Việt (cả khi UI tiếng Anh).
 5. **Chưa có nút "Thử trên 30 ngày qua"** trong dialog tạo cảnh báo
    như mục 9 gợi ý (chỉ có màn Backtest riêng).
-6. **Chưa có .msi GĐ5** (chưa push → chưa có run CI Windows).
+6. **Đã có .msi GĐ5** (run #46307073499, 3.055.627 byte) — code Rust keyring + tray command đã biên dịch được trên CI Windows.
 7. UI mới chưa kiểm chứng bằng tay trên app chạy (xem §5).
 8. Kết nối thật với Twelve Data/Telegram chưa thử (cần key thật của
    người dùng + mạng) — xem §6.4.
