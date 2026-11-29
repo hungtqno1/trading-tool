@@ -545,3 +545,54 @@ describe("Placeholder gap khi tick nhay phut", () => {
     await hub.stop("XAUUSD");
   });
 });
+
+describe("GĐ6 — loc nen filler cuoi tuan khi preload history (ADR-0025)", () => {
+  it("history co chuoi open dong bang thu Bay -> Hub chi giu nen that", async () => {
+    const { hub } = makeHub();
+    const provider = new FakeProvider();
+    // Dong bo clock ve thu Hai 30/11/2026 12:00 UTC de cua so history
+    // (5000 phut) bao ca thu Sau 27/11 -> thu Hai 30/11.
+    provider.serverTimeValue = MONDAY;
+    const live = (ts: number, price: number): Candle => ({
+      ts,
+      o: price,
+      h: price + 0.5,
+      l: price - 0.5,
+      c: price + 0.2,
+      v: 10,
+      closed: true,
+    });
+    const friday: Candle[] = [];
+    for (let i = 0; i < 10; i++) {
+      friday.push(live(Date.UTC(2026, 10, 27, 12, i, 0), 3669 + i * 0.1));
+    }
+    // 40 nen filler thu Bay 28/11 00:00–00:39: cung open, close nhich nhe.
+    const filler: Candle[] = [];
+    for (let i = 0; i < 40; i++) {
+      filler.push({
+        ts: Date.UTC(2026, 10, 28, 0, i, 0),
+        o: 3654.5,
+        h: 3654.55,
+        l: 3654.5,
+        c: 3654.5 + (i % 7) * 0.01,
+        v: 5,
+        closed: true,
+      });
+    }
+    const monday: Candle[] = [];
+    for (let i = 0; i < 5; i++) {
+      monday.push(live(Date.UTC(2026, 10, 30, 11, 55 + i, 0), 3670 + i * 0.1));
+    }
+    provider.historyData = [...friday, ...filler, ...monday];
+    await hub.start("XAUUSD", provider);
+    const m1 = hub.candles("XAUUSD", 1);
+    expect(m1).toHaveLength(15);
+    expect(
+      m1.some(
+        (c) => c.ts >= Date.UTC(2026, 10, 28, 0, 0, 0) && c.ts < Date.UTC(2026, 10, 28, 1, 0, 0),
+      ),
+    ).toBe(false);
+    expect(m1.filter((c) => c.ts < Date.UTC(2026, 10, 28, 0, 0, 0))).toHaveLength(10);
+    await hub.stop("XAUUSD");
+  });
+});

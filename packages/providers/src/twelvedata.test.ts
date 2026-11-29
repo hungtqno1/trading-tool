@@ -209,6 +209,33 @@ describe("TwelveDataProvider", () => {
     expect(urls[0]).toContain("interval=1min");
   });
 
+  it("serverTime uu tien timestamp (epoch UTC) hon datetime dia phuong (GĐ6, ADR-0025)", async () => {
+    const urls: string[] = [];
+    const fetchImpl = async (url: string) => {
+      urls.push(url);
+      // datetime la gio san (~11h lech neu parse nhu UTC), timestamp la gio UTC that.
+      return jsonResponse(200, {
+        datetime: "2026-11-29 11:05:30",
+        timestamp: Date.UTC(2026, 10, 29, 0, 5, 30) / 1000,
+        close: "2655",
+      });
+    };
+    const p = makeProvider({ fetchImpl });
+    await expect(p.serverTime()).resolves.toBe(Date.UTC(2026, 10, 29, 0, 5, 30));
+    expect(urls[0]).toContain("timezone=UTC");
+  });
+
+  it("serverTime chap nhan timestamp dang chuoi so", async () => {
+    const fetchImpl = async () =>
+      jsonResponse(200, {
+        datetime: "2026-11-29 11:05:30",
+        timestamp: String(Date.UTC(2026, 10, 29, 0, 5, 30) / 1000),
+        close: "2655",
+      });
+    const p = makeProvider({ fetchImpl });
+    await expect(p.serverTime()).resolves.toBe(Date.UTC(2026, 10, 29, 0, 5, 30));
+  });
+
   it("subscribe: WS gui dung message subscribe, parse price event (giay -> ms), bo qua event khac", async () => {
     const p = makeProvider();
     await p.connect();

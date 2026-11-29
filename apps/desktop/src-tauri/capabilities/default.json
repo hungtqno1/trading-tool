@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Capability mac dinh \u2014 Giai doan 0 chi can core.",
   "windows": ["main"],
-  "permissions": ["core:default", "notification:default"]
+  "permissions": ["core:default", "notification:default", "updater:default"]
 }
