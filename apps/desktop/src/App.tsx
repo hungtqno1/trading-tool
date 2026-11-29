@@ -9,6 +9,8 @@ import { StatusBar } from "./components/StatusBar.js";
 import { FirstRunModal } from "./components/FirstRunModal.js";
 import { SettingsModal } from "./components/SettingsModal.js";
 import { syncTrayAlertCount } from "./tray.js";
+import { checkForUpdate } from "./updater/updater.js";
+import { useUpdateStore } from "./updater/updateStore.js";
 
 export default function App() {
   useShortcuts();
@@ -31,6 +33,24 @@ export default function App() {
   useEffect(() => {
     void syncTrayAlertCount(runningAlerts);
   }, [runningAlerts]);
+
+  // Tu kiem tra cap nhat mot lan khi mo app (FR-21, GĐ6 nhom B).
+  // Lang, chi hien khi co ban moi (StatusBar + man Cai dat); khong
+  // tu tai/cai. Tren web artifact thi checkForUpdate la no-op.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const result = await checkForUpdate();
+      if (cancelled) return;
+      useUpdateStore.getState().setLastCheckedAt(Date.now());
+      if (result.status === "available") {
+        useUpdateStore.getState().setAvailableUpdate(result.update);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <div className="app">

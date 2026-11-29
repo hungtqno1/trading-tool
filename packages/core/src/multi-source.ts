@@ -12,8 +12,7 @@ import type { IMarketDataProvider, ProviderStatus, Tick } from "./types.js";
  *   Binance cho coin, Twelve Data cho vang); cac nguon con lai lam
  *   doi chieu theo thu tu uu tien cau hinh duoc.
  *
- * Event phat ra (dang string — chua them vao GoldPulseEvents trong
- * event-bus.ts vi pham vi nay khong sua file do; xem ADR-0006 muc 5):
+ * Event phat ra (da dinh kieu trong GoldPulseEvents, event-bus.ts — GĐ6, ADR-0025):
  * - "source:divergence": lech gia nguon phu so voi nguon chinh vuot nguong.
  * - "source:divergence-resolved": lech gia tro ve duoi nguong.
  * - "source:failover": chuyen nguon dang dung (chinh down / chinh hoi phuc).
@@ -75,9 +74,11 @@ export interface SourceUnavailablePayload {
 }
 
 /**
- * Khe cam nhan event. EventBus hien tai thoa man kieu nay ve mat cau truc
- * (emit nhan string); khi GoldPulseEvents duoc mo rong o Giai doan 6 thi
- * co the siet kieu lai ma khong doi module nay.
+ * Khe cam nhan event. EventBus thoa man kieu nay ve mat cau truc
+ * (emit nhan string — method bivariant); cac event source:* da co
+ * kieu day du trong GoldPulseEvents (event-bus.ts, GĐ6, ADR-0025),
+ * nen truyen EventBus that lam sink van duoc kiem tra kieu o cho goi
+ * emit cu the. Giu sink dang rong de test dung fake sink don gian.
  */
 export interface MultiSourceEventSink {
   emit(event: string, payload: unknown): void;

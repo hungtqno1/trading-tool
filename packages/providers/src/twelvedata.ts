@@ -192,13 +192,36 @@ export class TwelveDataProvider implements IMarketDataProvider {
     return candles.filter((c) => c.ts >= from && c.ts <= to);
   }
 
+  /**
+   * Gio server qua /quote (GĐ6, ADR-0025 — sua lech mui gio ~11h).
+   *
+   * Loi cu: datetime cua /quote la gio dia phuong cua san (khong phai
+   * UTC) nhung code cu parse nhu UTC, lech ~11h so voi gio that; trong
+   * khi time_series (co timezone=UTC) thi dung gio UTC.
+   *
+   * Sua: uu tien truong `timestamp` cua /quote (Unix epoch giay, khong
+   * phu thuoc mui gio); dong thoi them timezone=UTC vao request de
+   * truong `datetime` du phong cung tra ve theo UTC. Khong ton them
+   * credit (van 1 call /quote nhu cu).
+   */
   async serverTime(): Promise<number> {
     const key = await this.getKey();
     const url =
       `${this.restBase}/quote?symbol=${encodeURIComponent(toApiSymbol(this.configuredSymbols[0] ?? "XAUUSD"))}` +
-      `&interval=1min&apikey=${encodeURIComponent(key)}`;
+      `&interval=1min&timezone=UTC&apikey=${encodeURIComponent(key)}`;
     const data = await fetchJson(this.fetchImpl, url);
     throwIfErrorPayload(data);
+    const timestamp = (data as { timestamp?: unknown })?.timestamp;
+    const tsSeconds =
+      typeof timestamp === "number"
+        ? timestamp
+        : typeof timestamp === "string"
+          ? Number(timestamp)
+          : Number.NaN;
+    if (Number.isFinite(tsSeconds)) {
+      return tsSeconds * 1000;
+    }
+    // Du phong: API cu / thieu timestamp — datetime nay da xin theo UTC.
     const datetime = (data as { datetime?: unknown })?.datetime;
     const ms = typeof datetime === "string" ? parseTwelveDataDatetime(datetime) : Number.NaN;
     if (!Number.isFinite(ms)) {
