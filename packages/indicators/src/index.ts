@@ -1,4 +1,6 @@
 export * from "./adx.js";
+export * from "./ai/ai-score.js";
+export * from "./ai/ai-trend.js";
 export * from "./atr.js";
 export * from "./bollinger.js";
 export * from "./defs.js";
