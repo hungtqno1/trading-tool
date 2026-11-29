@@ -89,7 +89,8 @@ xem mục 4.4.
   Artifact `goldpulse-desktop-msi` **2.715.175 byte**, tạo 09:46:01Z
   29/11/2026, chưa hết hạn (artifact id 15305585058) — tải được từ trang
   run. Lần chạy docs-only sau đó **#46250257112** (head `9197b92`, chỉ đổi
-  biên bản) cũng **success**.
+  biên bản) cũng **success**. Lần chạy cuối **#46252026355** (head `780518a`,
+  biên bản cuối) cũng **success**.
 
 ## 4. Việc đã làm
 
@@ -154,22 +155,34 @@ xem mục 4.4.
 
 - Code `apps/desktop/src` đã cập nhật xong; `vite build` thành công.
 - Artifact đã được cập nhật lên giao diện biểu đồ GĐ3 (**v2, live**) bằng
-  `artifact.edit` (giữ nguyên cấu trúc component `apps/desktop/src`, dữ
-  liệu Replay demo, không key thật). Chưa kiểm chứng render bằng mắt trên
-  trình duyệt thật — cần mở artifact để xem chart chạy (xem mục 6.1).
+  `artifact.edit` (port nguyên cấu trúc + mã nguồn `apps/desktop/src`,
+  dữ liệu Replay demo, không key thật, không gọi API live). **Kiểm chứng
+  bởi builder: audit đạt (không lỗi console, không request ngoài —
+  egress 0); lái thử trực tiếp: màn chào mừng → preset Xu hướng + Động
+  lượng được áp; thư viện đủ 6 nhóm, bộ đếm 0/10; thêm SMA → legend hiện
+  giá trị 3680.8425 kèm nút Ẩn/Cài đặt/Chuông/Xóa; layout 2 ô
+  (BTCUSDT·M15) chạy song song; chuyển EN → Watchlist/Signal
+  stream/Alerts/"Sample data (demo)"/"Not investment advice."; bấm Live →
+  toast "Bản web chỉ chạy dữ liệu demo Replay — Live cần bản desktop và
+  key nhà cung cấp (GĐ5)" và giữ nguyên Demo. Chưa lái thử bằng probe:
+  phím tắt (/, 1–9, Ctrl+S, Alt+A), giới hạn 10 chỉ báo, lưu bản vẽ
+  localStorage (code port nguyên văn, đã qua 387 test monorepo). Lưu ý:
+  hàng điều khiển cuộn ngang ở bề rộng điện thoại (thanh khung thời gian
+  TopBar, đúng thiết kế terminal của monorepo; không tràn ngang ở cấp
+  document); panel phải trên điện thoại mặc định thu gọn.
 
 ## 6. Việc chưa làm / làm khác + lý do
 
 ### 6.1 Chưa làm (chuyển GĐ sau hoặc cần máy thật / người dùng)
 
-1. **Kiểm chứng render trên trình duyệt/máy thật:** Vite build thành công
-   và luồng dữ liệu đã kiểm chứng bằng test tích hợp engine (Node), nhưng
-   **chưa mở app trên trình duyệt thật** — Chromium của VM từ chối khởi
-   động từ exec ("Hatch WebGL domain policy is required for browser
-   startup"), nên chưa chụp được ảnh màn hình và chưa kiểm tra bằng mắt:
-   đồng bộ crosshair giữa các cell, kéo đổi chiều cao pane, marker,
-   box Order Block, đếm ngược demo. Cần kiểm tra khi mở app lần đầu
-   (trên Windows hoặc qua artifact đã rebuild).
+1. **Kiểm chứng render của bản desktop (.msi) trên máy thật:** artifact
+   web v2 đã được builder lái thử trực tiếp và đạt (xem mục 5), nhưng
+   **bản desktop Tauri/.msi chưa mở trên Windows thật** — Chromium của VM
+   từ chối khởi động từ exec ("Hatch WebGL domain policy is required for
+   browser startup") nên bản `vite build` của repo cũng chưa được xem
+   bằng mắt: đồng bộ crosshair giữa các cell, kéo đổi chiều cao pane,
+   marker, box Order Block, đếm ngược demo trong code repo (khác với bản
+   port artifact). Cần kiểm tra khi mở app/.msi lần đầu trên Windows.
 2. **NFR-03 (≥ 50 FPS khi kéo/zoom) và NFR-01 đầu-cuối:** chỉ đo được
    phần tính toán trong Node (~2 ms/tick); FPS render canvas phải đo trên
    máy thật (Core i5 8 GB). Chưa có bằng chứng FPS.
