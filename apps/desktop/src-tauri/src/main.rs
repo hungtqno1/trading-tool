@@ -1,8 +1,9 @@
 //! GoldPulse Desktop — vo Tauri 2 (doc muc 5).
 //! Rust CHI lam viec cua he dieu hanh (tray, notification, keyring, SQL,
 //! updater). Toan bo logic nghiep vu viet bang TypeScript, chay trong Web Worker.
-//! Giai doan 4 (nhom D): them system tray bang Tauri 2 core (khong them
-//! dependency). Dong cua so thi an xuong tray thay vi thoat (chi khi chay
+//! Giai doan 4 (nhom D): them system tray bang Tauri 2 core (can bat
+//! feature "tray-icon" trong Cargo.toml — module tauri::tray bi gate
+//! sau feature nay). Dong cua so thi an xuong tray thay vi thoat (chi khi chay
 //! Tauri that). Windows toast THAT (tich hop GD4): plugin
 //! tauri-plugin-notification da dang ky `.plugin(...)` + quyen
 //! `notification:default` trong capabilities/default.json; frontend goi
