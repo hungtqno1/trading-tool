@@ -16,11 +16,11 @@ tài liệu. GĐ0, GĐ1, GĐ2 và phần đa nguồn đã xong trước phần n
 - **Mã nguồn local: `~/workspace/goldpulse/`** (monorepo pnpm, Git local).
 - **Commit phần mở rộng:** local `c2b03e6`
   ("AI indicators: trend forecast + signal score + out-of-sample
-  backtest", 24 file, 47.621 insertions). Remote `main` = xem `git log`
-  sau khi push (helper đẩy rebuild lại chuỗi commit trên đầu nhánh hiện
-  tại nên SHA remote khác SHA local, nội dung giống hệt — như các giai
-  đoạn trước). Tag `v0.1.0-phase0` giữ nguyên ở commit GĐ0, không tạo
-  tag mới.
+  backtest", 24 file, 47.621 insertions). Remote `main` =
+  `a0a130468d4dbd6bd372d1ec8e49c6c931ebbead` (helper đẩy rebuild lại chuỗi
+  commit trên đầu nhánh hiện tại nên SHA remote khác SHA local, nội dung
+  giống hệt — như các giai đoạn trước). Tag `v0.1.0-phase0` giữ nguyên ở
+  commit GĐ0, không tạo tag mới.
 - **Biên bản này:** commit riêng sau (docs-only), xem `git log`.
 
 ## 2. Hướng dẫn build / cài đặt
@@ -73,7 +73,7 @@ python3 scripts/train_ai_trend.py   # tải BTCUSDT M1 thật từ Binance
 | Prettier `--check` | Sạch (sau khi sửa định dạng weights-v1.json + docs/ai-model.md) |
 | Đối chiếu TS–Python (≤1e-6) | ai-trend max diff **1,47e-13** (201 nến BTC thật); ai-score max diff **1,35e-11**; kiểm chứng độc lập lại bằng script riêng: ≤1,2e-16 |
 | Perf NFR-02 (10 chỉ báo gồm cả 2 AI) | **0,0211 ms/tick** (giới hạn 50 ms); đo lại độc lập 0,0330 ms/tick |
-| CI "Windows build" | Xem mã lần chạy + kết luận sau khi push (mục 1) |
+| CI "Windows build" #46242308765 (head `a0a1304`) | **success** (~6 phút, tất cả bước qua); artifact `goldpulse-desktop-msi` (id 15302621211) 2.603.247 byte, tạo 08:28:08Z, chưa hết hạn — tải tại trang lần chạy (mục Artifacts) |
 
 Test bao phủ: warmup/null, update/commit kiểu TC-03 cho cả hai chỉ báo
 (18 test TC-03 gồm cả AI), nến missing, xác định (determinism),
