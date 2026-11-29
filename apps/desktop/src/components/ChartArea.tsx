@@ -1,45 +1,87 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
+import type { IChartApi, MouseEventParams } from "lightweight-charts";
 import { useAppStore } from "../store.js";
+import { ChartCell } from "./ChartCell.js";
+import { IndicatorLibrary } from "./IndicatorLibrary.js";
+import { IndicatorSettings } from "./IndicatorSettings.js";
+import { getAllCharts } from "./chart-registry.js";
+import "./chart.css";
 
-/** Đếm ngược tới lúc đóng nến M1 — placeholder Giai đoạn 0 (dùng giờ máy, chưa đồng bộ giờ server). */
-function useCountdownSeconds(): number {
-  const [sec, setSec] = useState(60 - (Math.floor(Date.now() / 1000) % 60));
-  useEffect(() => {
-    const id = setInterval(() => setSec(60 - (Math.floor(Date.now() / 1000) % 60)), 500);
-    return () => clearInterval(id);
-  }, []);
-  return sec;
+/**
+ * Nhom B — ChartArea (GD3, dac ta muc 6): luoi cell theo layout, click cell
+ * de active, dong bo crosshair giua cac cell (moi cell tu dong bo main <->
+ * pane cua no trong ChartCell; setCrosshairPosition kich hoat lai handler
+ * crosshair cua cell dich nen pane cung duoc dong bo).
+ */
+
+function priceFromParam(param: MouseEventParams): number | null {
+  for (const value of param.seriesData.values()) {
+    if ("close" in value && typeof value.close === "number") return value.close;
+    if ("value" in value && typeof value.value === "number") return value.value;
+  }
+  return null;
 }
 
 export function ChartArea() {
-  const { symbol, timeframe } = useAppStore();
-  const countdown = useCountdownSeconds();
-  const mm = String(Math.floor(countdown / 60)).padStart(2, "0");
-  const ss = String(countdown % 60).padStart(2, "0");
+  const layout = useAppStore((s) => s.layout);
+  const cells = useAppStore((s) => s.cells);
+  const activeCellId = useAppStore((s) => s.activeCellId);
+  const setActiveCell = useAppStore((s) => s.setActiveCell);
+  const syncGuardRef = useRef(false);
+
+  const visibleCells = cells.slice(0, layout);
+
+  // Dong bo crosshair giua cac cell: dang ky lai khi danh sach cell doi.
+  useEffect(() => {
+    const subscribed: { chart: IChartApi; handler: (param: MouseEventParams) => void }[] = [];
+    for (const api of getAllCharts()) {
+      const handler = (param: MouseEventParams): void => {
+        if (syncGuardRef.current) return;
+        // v5.3 khong co clearCrosshair(): khi chuot roi khoi chart thi chi
+        // dung dong bo (crosshair tren chart khac tu bien mat khi chuot roi khoi no).
+        if (param.point === undefined) return;
+        if (param.time === undefined) return;
+        const price = priceFromParam(param);
+        if (price === null) return;
+        syncGuardRef.current = true;
+        try {
+          for (const other of getAllCharts()) {
+            if (other.chart === api.chart) continue;
+            other.chart.setCrosshairPosition(price, param.time, other.mainSeries);
+          }
+        } finally {
+          syncGuardRef.current = false;
+        }
+      };
+      api.chart.subscribeCrosshairMove(handler);
+      subscribed.push({ chart: api.chart, handler });
+    }
+    return () => {
+      for (const { chart, handler } of subscribed) {
+        try {
+          chart.unsubscribeCrosshairMove(handler);
+        } catch {
+          /* chart co the da bi huy */
+        }
+      }
+    };
+  }, [visibleCells.map((c) => c.id).join(","), layout]);
+
   return (
-    <div className="center">
-      <div className="chart-area">
-        <div className="price-label">
-          <span className="sym">
-            {symbol} · {timeframe}
-          </span>
-          <span> — giá: — · </span>
-          <span className="countdown">
-            đóng nến sau {mm}:{ss}
-          </span>
-        </div>
-        <div className="chart-empty">
-          <h2>Chưa có dữ liệu — Giai đoạn 0</h2>
-          <p>Biểu đồ trống. Kết nối dữ liệu realtime (Binance / Twelve Data) là Giai đoạn 1.</p>
-          <p>
-            Nến tăng <span style={{ color: "#26a69a" }}>#26A69A</span> · Nến giảm{" "}
-            <span style={{ color: "#ef5350" }}>#EF5350</span>
-          </p>
-        </div>
+    <>
+      <div className={`chart-grid layout-${layout}`}>
+        {visibleCells.map((cell) => (
+          <div
+            key={cell.id}
+            className={`chart-cell-wrap${cell.id === activeCellId ? " active" : ""}`}
+            onClick={() => setActiveCell(cell.id)}
+          >
+            <ChartCell cell={cell} />
+          </div>
+        ))}
       </div>
-      <div className="pane">Pane chỉ báo 1 — trống (tối đa 3 pane, Giai đoạn 3)</div>
-      <div className="pane">Pane chỉ báo 2 — trống</div>
-      <div className="pane">Pane chỉ báo 3 — trống</div>
-    </div>
+      <IndicatorLibrary />
+      <IndicatorSettings />
+    </>
   );
 }
