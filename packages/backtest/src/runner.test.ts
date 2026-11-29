@@ -16,8 +16,6 @@ describe("Backtest — stub Giai doan 0", () => {
     const runner = new BacktestRunnerStub();
     const rule = {
       id: "alr_001",
-      name: "Test",
-      enabled: true,
       symbol: "XAUUSD",
       timeframe: "M9",
       side: "BUY" as const,

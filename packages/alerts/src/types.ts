@@ -24,8 +24,6 @@ export interface AlertCondition {
 
 export interface AlertRule {
   id: string;
-  name: string; // ten hien thi cua rule (GD4, nhom A)
-  enabled: boolean; // mac dinh true; false = tam dung, engine bo qua
   symbol: string;
   timeframe: string; // "M9", "M5", ...
   side: AlertSide;
@@ -34,8 +32,6 @@ export interface AlertRule {
   logic: AlertLogic;
   conditions: AlertCondition[];
   proximity?: { zone: string; atrMult: number }; // gia tien gan nguong <= k x ATR
-  /** Du phong giao cat (muc 8, tuy chon): left/right la ref operand; mac dinh withinSec 60. */
-  projected?: { left: string; right: string; withinSec: number };
   channels: AlertChannel[];
   cooldownBars: number; // mac dinh 1 nen
   riskHint?: { slAtr: number; tpAtr: number }; // goi y SL/TP theo ATR — chi tham khao
