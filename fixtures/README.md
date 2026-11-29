@@ -22,6 +22,26 @@ giá đóng cuối ngày thứ Sáu; file 5000 nến dùng lại seed 20261127 n
 Chỉ dùng cho unit test / replay (TC-01...). Giá trị kỳ vọng cho đối chiếu
 chỉ báo với TA-Lib (mục 12, TC-02) sẽ được bổ sung ở Giai đoạn 2.
 
+## Dữ liệu thật cho huấn luyện AI (2026-11-29)
+
+- `btcusdt_m1_30d.csv` — **43.666 nến M1 BTCUSDT THẬT**, 2026-10-30 00:00
+  → 2026-11-29 07:45 UTC, 0 khoảng trống. Nguồn: Binance public REST qua
+  mirror `https://data-api.binance.vision/api/v3/klines` (không cần key),
+  44 lần gọi, tối đa 1000 nến/lần, phân trang theo thời gian. Tải lại:
+  `python3 scripts/train_ai_trend.py --download`.
+- `reference/ai_backtest_heldout.json` — số liệu backtest ngoài mẫu của
+  2 chỉ báo AI trên tập held-out (8.729 mẫu, 2026-11-23 06:12 →
+  2026-11-29 07:40 UTC), sinh bởi harness
+  `packages/indicators/src/ai/eval.ts`, đối chiếu bằng test
+  `packages/indicators/src/ai/ai-backtest.test.ts`. Báo cáo đọc:
+  `docs/ai-backtest.md`. Sinh lại:
+  `UPDATE_AI_BACKTEST_REPORT=1 ./node_modules/.bin/vitest run packages/indicators/src/ai/ai-backtest.test.ts`.
+- Dùng để huấn luyện ngoại tuyến chỉ báo AI dự báo xu hướng (`ai-trend`,
+  xem `docs/ai-model.md` mục 1.4 và `scripts/train_ai_trend.py`).
+  KHÁC với các file `*_m1*.csv` còn lại trong thư mục này (random walk
+  tổng hợp, chỉ dùng cho unit test / replay) — không dùng file thật này
+  cho test TC-01/TC-02 (kết quả kỳ vọng của chúng gắn với fixture tổng hợp).
+
 ## Giai đoạn 2 — tham chiếu độc lập 15 chỉ báo (TC-02)
 
 - `fixtures/reference/reference.py` — tham chiếu Python độc lập, viết từ

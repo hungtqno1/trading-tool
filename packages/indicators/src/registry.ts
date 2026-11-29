@@ -4,7 +4,7 @@ import type { IndicatorOutputType, IndicatorPlacement } from "@goldpulse/core";
 export const MAX_INDICATORS_PER_CHART = 10;
 
 export type IndicatorGroup =
-  "Xu hướng" | "Biến động" | "Động lượng" | "Sức mạnh xu hướng" | "Cấu trúc";
+  "Xu hướng" | "Biến động" | "Động lượng" | "Sức mạnh xu hướng" | "Cấu trúc" | "AI";
 
 /**
  * Metadata cua 1 chi bao (doc muc 7). Cong thuc toan day du
@@ -217,6 +217,36 @@ export const INDICATOR_REGISTRY: readonly IndicatorMeta[] = [
     warmup: 15,
     signalNote: "Giá quay về OB mua/bán",
   },
+  {
+    id: "ai-trend",
+    name: "AI dự báo xu hướng",
+    group: "AI",
+    placement: "pane",
+    defaults: { modelVersion: "v1" },
+    outputs: [
+      { key: "up", type: "line" },
+      { key: "sideways", type: "line" },
+      { key: "down", type: "line" },
+      { key: "confidence", type: "line" },
+    ],
+    warmup: 55,
+    signalNote:
+      "Xác suất mô hình (BTCUSDT M1, hơn baseline 2,66 điểm) — không phải khuyến nghị đầu tư",
+  },
+  {
+    id: "ai-score",
+    name: "AI chấm điểm tín hiệu",
+    group: "AI",
+    placement: "pane",
+    defaults: { modelVersion: "v1" },
+    outputs: [
+      { key: "score", type: "line" },
+      { key: "confidence", type: "line" },
+    ],
+    warmup: 55,
+    signalNote:
+      "Điểm đồng thuận 12 chỉ báo (0–100); độ tin cậy là mức đồng thuận, không phải xác suất đúng — không phải khuyến nghị đầu tư",
+  },
 ];
 
 export function getIndicator(id: string): IndicatorMeta | undefined {
@@ -227,7 +257,7 @@ export function listIndicatorsByGroup(group: IndicatorGroup): IndicatorMeta[] {
   return INDICATOR_REGISTRY.filter((i) => i.group === group);
 }
 
-/** Preset mau "Xu hướng + Động lượng" (muc 7): thay cum chi bao VIP cua app tham chieu. */
+/** Preset mau "Xu hướng + Động lượng" (muc 7): thay cum chi bao cua app tham chieu. */
 export const PRESET_TREND_MOMENTUM: readonly string[] = [
   "ema-cloud",
   "supertrend",
