@@ -20,16 +20,9 @@ export interface Candle {
   c: number;
   v: number;
   closed: boolean;
-  /** Nen placeholder tao khi mat du lieu (TC-10): chua co du lieu that. */
-  missing?: boolean;
-  /** Nen placeholder da duoc va bang du lieu that tu history (TC-10). */
-  gapFilled?: boolean;
 }
 
 export type ProviderStatus = "connected" | "reconnecting" | "down";
-
-/** Den trang thai nguon du lieu (TC-10): green = tot, yellow = cham/moi noi lai, red = mat ket noi. */
-export type SourceLight = "green" | "yellow" | "red";
 
 /** Observable toi thieu (khong phu thuoc rxjs) cho status$ cua provider. */
 export interface ObservableLike<T> {
