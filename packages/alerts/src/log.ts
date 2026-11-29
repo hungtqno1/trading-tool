@@ -5,15 +5,17 @@ import type { AlertChannel, AlertEvent, AlertSide } from "./types.js";
  * deliveredChannels ke thua tu AlertEvent — Dispatcher cap nhat sau khi
  * gui that qua cac kenh (nhom C goi markDelivered).
  *
- * symbol/side duoc denormalize tu rule luc engine ghi log (tich hop GD4):
- * RightPanel hien ma/huong truc tiep tu entry, khong can tra rule theo
- * ruleId; entry cu (persist truoc GD4) khong co 2 truong nay thi UI
- * fallback ve tra rule. Tuy chon de tuong thich log cu.
+ * symbol/side/timeframe duoc denormalize tu rule luc engine ghi log
+ * (tich hop GD4; timeframe them o GD5 cho thong ke FR-16):
+ * RightPanel hien ma/huong/khung truc tiep tu entry, khong can tra rule
+ * theo ruleId; entry cu (persist truoc GD4/GD5) khong co cac truong nay
+ * thi UI fallback ve tra rule. Tuy chon de tuong thich log cu.
  */
 export interface AlertLogEntry extends AlertEvent {
   note?: string;
   symbol?: string;
   side?: AlertSide;
+  timeframe?: string;
 }
 
 /**
