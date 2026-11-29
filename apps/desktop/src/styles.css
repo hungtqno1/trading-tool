@@ -1,0 +1,215 @@
+:root {
+  --bg: #131722;
+  --bg-panel: #1e222d;
+  --bg-panel-2: #2a2e39;
+  --text: #d1d4dc;
+  --text-muted: #787b86;
+  --border: #2a2e39;
+  --up: #26a69a;
+  --down: #ef5350;
+  --warn: #f5c542;
+  --accent: #2962ff;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  font-size: 13px;
+}
+button {
+  background: var(--bg-panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+button:hover {
+  border-color: var(--accent);
+}
+button.active {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+input,
+select {
+  background: var(--bg-panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 6px;
+}
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.topbar .tabs {
+  display: flex;
+  gap: 4px;
+}
+.topbar .sep {
+  width: 1px;
+  height: 22px;
+  background: var(--border);
+}
+.main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.toolbar {
+  width: 44px;
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0;
+}
+.toolbar button {
+  width: 34px;
+  height: 30px;
+  padding: 0;
+  font-size: 14px;
+}
+.center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.chart-area {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.chart-empty {
+  text-align: center;
+  color: var(--text-muted);
+}
+.chart-empty h2 {
+  color: var(--text);
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+.price-label {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px 10px;
+}
+.price-label .sym {
+  font-weight: 700;
+}
+.price-label .countdown {
+  color: var(--warn);
+  font-variant-numeric: tabular-nums;
+}
+.pane {
+  height: 110px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  background: var(--bg-panel);
+}
+.right-panel {
+  width: 300px;
+  background: var(--bg-panel);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+}
+.right-panel.collapsed {
+  width: 34px;
+}
+.right-panel .rp-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.right-panel .rp-body {
+  padding: 10px;
+  color: var(--text-muted);
+}
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 4px 10px;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #787b86;
+  margin-right: 5px;
+}
+.dot.down {
+  background: var(--down);
+}
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+}
+.modal {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 24px;
+  max-width: 560px;
+}
+.modal h2 {
+  margin-top: 0;
+}
+.modal .risk {
+  background: #3a2a00;
+  border: 1px solid var(--warn);
+  border-radius: 6px;
+  padding: 12px;
+  margin: 12px 0;
+}

@@ -1,0 +1,60 @@
+name: Windows build
+
+# Giai doan 0: CI build tren windows-latest — test + build Tauri, upload .msi.
+# Can repo GitHub de chay (xem README + ADR-0001). Chua co repo thi workflow
+# nay chua chay duoc — khong co URL repo nao duoc bia ra o day.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "10"
+
+      - name: Setup Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Build desktop (Vite)
+        run: pnpm --filter @goldpulse/desktop build
+
+      - name: Build Tauri (.msi)
+        run: pnpm --filter @goldpulse/desktop tauri build
+
+      # PLACEHOLDER — ky so code signing (NFR-09):
+      # Can chung thu code signing + secrets (vd. WINDOWS_CERTIFICATE).
+      # Hien CHUA CO chung thu va secrets, buoc nay de dang tam (if: false)
+      # de CI khong fail; bat len o Giai doan 6 khi co chung thu that.
+      - name: Code signing (placeholder — can chung thu + secrets, chua co)
+        if: false
+        run: echo "Code signing chua cau hinh: can chung thu code signing va secrets."
+
+      - name: Upload .msi artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: goldpulse-desktop-msi
+          path: apps/desktop/src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error

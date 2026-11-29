@@ -1,0 +1,211 @@
+import type { IndicatorOutputType, IndicatorPlacement } from "@goldpulse/core";
+
+/** Gioi han so chi bao dong thoi tren 1 bieu do (FR-10, mac dinh 10). */
+export const MAX_INDICATORS_PER_CHART = 10;
+
+export type IndicatorGroup =
+  "Xu hướng" | "Biến động" | "Động lượng" | "Sức mạnh xu hướng" | "Cấu trúc";
+
+/**
+ * Metadata cua 1 chi bao (doc muc 7). Giai doan 0 CHI co metadata + warmup;
+ * cong thuc toan day du (create/update/commit) la Giai doan 2.
+ */
+export interface IndicatorMeta {
+  id: string;
+  name: string; // tieng Viet
+  group: IndicatorGroup;
+  placement: IndicatorPlacement;
+  defaults: Record<string, number | string>;
+  outputs: { key: string; type: IndicatorOutputType }[];
+  /** So nen can truoc khi gia tri hop le. */
+  warmup: number;
+  /** Dieu kien canh bao mau (muc 7) — chi mo ta, khong phai khuyen nghi giao dich. */
+  signalNote: string;
+}
+
+export const INDICATOR_REGISTRY: readonly IndicatorMeta[] = [
+  {
+    id: "sma",
+    name: "SMA — Trung bình động giản đơn",
+    group: "Xu hướng",
+    placement: "overlay",
+    defaults: { period: 20 },
+    outputs: [{ key: "value", type: "line" }],
+    warmup: 20,
+    signalNote: "Giá cắt lên/xuống SMA",
+  },
+  {
+    id: "ema",
+    name: "EMA — Trung bình động hàm mũ",
+    group: "Xu hướng",
+    placement: "overlay",
+    defaults: { period: 21 },
+    outputs: [{ key: "value", type: "line" }],
+    warmup: 21,
+    signalNote: "EMA nhanh cắt EMA chậm",
+  },
+  {
+    id: "ema-cloud",
+    name: "Dải EMA (EMA Cloud)",
+    group: "Xu hướng",
+    placement: "overlay",
+    defaults: { fast: 21, slow: 55 },
+    outputs: [{ key: "band", type: "band" }],
+    warmup: 55,
+    signalNote: "Dải đổi màu; giá hồi về dải trong xu hướng",
+  },
+  {
+    id: "supertrend",
+    name: "SuperTrend",
+    group: "Xu hướng",
+    placement: "overlay",
+    defaults: { atrPeriod: 10, multiplier: 3 },
+    outputs: [
+      { key: "value", type: "line" },
+      { key: "dir", type: "marker" },
+    ],
+    warmup: 10,
+    signalNote: "SuperTrend lật chiều",
+  },
+  {
+    id: "psar",
+    name: "Parabolic SAR",
+    group: "Xu hướng",
+    placement: "overlay",
+    defaults: { af: 0.02, step: 0.02, max: 0.2 },
+    outputs: [{ key: "value", type: "marker" }],
+    warmup: 2,
+    signalNote: "SAR đổi bên so với giá",
+  },
+  {
+    id: "vwap",
+    name: "VWAP (theo phiên)",
+    group: "Xu hướng",
+    placement: "overlay",
+    defaults: { session: "UTC" },
+    outputs: [{ key: "value", type: "line" }],
+    warmup: 1,
+    signalNote: "Giá cắt VWAP",
+  },
+  {
+    id: "bollinger",
+    name: "Bollinger Bands",
+    group: "Biến động",
+    placement: "overlay",
+    defaults: { period: 20, stdDev: 2 },
+    outputs: [{ key: "band", type: "band" }],
+    warmup: 20,
+    signalNote: "Giá chạm dải ngoài; dải co hẹp (squeeze)",
+  },
+  {
+    id: "atr",
+    name: "ATR",
+    group: "Biến động",
+    placement: "pane",
+    defaults: { period: 14 },
+    outputs: [{ key: "value", type: "line" }],
+    warmup: 14,
+    signalNote: "Dùng tính SL/TP, bộ lọc biến động",
+  },
+  {
+    id: "rsi",
+    name: "RSI",
+    group: "Động lượng",
+    placement: "pane",
+    defaults: { period: 14, overbought: 70, oversold: 30, signalMa: 9 },
+    outputs: [
+      { key: "value", type: "line" },
+      { key: "ma", type: "line" },
+    ],
+    warmup: 14,
+    signalNote: "Vượt 30 từ dưới lên (mua), xuống 70 từ trên (bán); RSI cắt MA",
+  },
+  {
+    id: "stochastic",
+    name: "Stochastic",
+    group: "Động lượng",
+    placement: "pane",
+    defaults: { kPeriod: 14, dPeriod: 3, smooth: 3, overbought: 80, oversold: 20 },
+    outputs: [
+      { key: "k", type: "line" },
+      { key: "d", type: "line" },
+    ],
+    warmup: 14,
+    signalNote: "%K cắt %D trong vùng quá bán/quá mua",
+  },
+  {
+    id: "macd",
+    name: "MACD",
+    group: "Động lượng",
+    placement: "pane",
+    defaults: { fast: 12, slow: 26, signal: 9 },
+    outputs: [
+      { key: "macd", type: "line" },
+      { key: "signal", type: "line" },
+      { key: "histogram", type: "histogram" },
+    ],
+    warmup: 26,
+    signalNote: "MACD cắt đường tín hiệu; histogram đổi dấu",
+  },
+  {
+    id: "adx",
+    name: "ADX / DMI",
+    group: "Sức mạnh xu hướng",
+    placement: "pane",
+    defaults: { period: 14, threshold: 20 },
+    outputs: [
+      { key: "adx", type: "line" },
+      { key: "plusDi", type: "line" },
+      { key: "minusDi", type: "line" },
+    ],
+    warmup: 28,
+    signalNote: "+DI cắt −DI khi ADX > 20",
+  },
+  {
+    id: "pivot",
+    name: "Pivot Points",
+    group: "Cấu trúc",
+    placement: "overlay",
+    defaults: { type: "classic", timeframe: "daily" },
+    outputs: [{ key: "levels", type: "line" }],
+    warmup: 1,
+    signalNote: "Giá chạm/phá R hoặc S",
+  },
+  {
+    id: "liquidity",
+    name: "Swing High/Low Liquidity",
+    group: "Cấu trúc",
+    placement: "overlay",
+    defaults: { fractal: 5 },
+    outputs: [{ key: "levels", type: "line" }],
+    warmup: 5,
+    signalNote: "Giá quét thanh khoản rồi đóng nến quay lại",
+  },
+  {
+    id: "order-block",
+    name: "Order Block / Vùng cung–cầu",
+    group: "Cấu trúc",
+    placement: "overlay",
+    defaults: { displacementAtr: 1.5 },
+    outputs: [{ key: "zones", type: "box" }],
+    warmup: 14,
+    signalNote: "Giá quay về OB mua/bán",
+  },
+];
+
+export function getIndicator(id: string): IndicatorMeta | undefined {
+  return INDICATOR_REGISTRY.find((i) => i.id === id);
+}
+
+export function listIndicatorsByGroup(group: IndicatorGroup): IndicatorMeta[] {
+  return INDICATOR_REGISTRY.filter((i) => i.group === group);
+}
+
+/** Preset mau "Xu hướng + Động lượng" (muc 7): thay cum chi bao VIP cua app tham chieu. */
+export const PRESET_TREND_MOMENTUM: readonly string[] = [
+  "ema-cloud",
+  "supertrend",
+  "order-block",
+  "rsi",
+  "adx",
+];

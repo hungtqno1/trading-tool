@@ -1,0 +1,14 @@
+{
+  "name": "@goldpulse/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Core types, EventBus, CandleAggregator, ServerClock (doc muc 5-6). Chay duoc trong Node, khong import React/Tauri.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "test": "vitest run src",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {}
+}

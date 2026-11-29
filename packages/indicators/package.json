@@ -1,0 +1,16 @@
+{
+  "name": "@goldpulse/indicators",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Thu vien 15 chi bao chuan (doc muc 7). Giai doan 0: chi metadata + warmup; cong thuc toan day du la Giai doan 2.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "test": "vitest run src",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@goldpulse/core": "workspace:*"
+  }
+}

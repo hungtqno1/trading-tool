@@ -1,0 +1,16 @@
+{
+  "name": "@goldpulse/providers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Data adapters IMarketDataProvider (doc muc 6). Giai doan 0: skeleton, chua goi mang that, tru replay.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "test": "vitest run src",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@goldpulse/core": "workspace:*"
+  }
+}

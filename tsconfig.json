@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "jsx": "react-jsx"
+  },
+  "include": [
+    "packages/*/src/**/*",
+    "apps/desktop/src/**/*",
+    "apps/desktop/vite.config.ts",
+    "vitest.config.ts",
+    "eslint.config.js"
+  ]
+}

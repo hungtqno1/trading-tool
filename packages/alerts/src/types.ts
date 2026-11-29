@@ -1,0 +1,58 @@
+/** May trang thai canh bao (doc muc 8). */
+export const AlertState = {
+  IDLE: "IDLE",
+  ARMED: "ARMED",
+  PRE_ALERT: "PRE_ALERT",
+  CONFIRMED: "CONFIRMED",
+  CANCELLED: "CANCELLED",
+  COOLDOWN: "COOLDOWN",
+} as const;
+export type AlertState = (typeof AlertState)[keyof typeof AlertState];
+
+export type AlertSide = "BUY" | "SELL";
+export type AlertLogic = "AND" | "OR";
+export type AlertChannel = "popup" | "sound" | "toast" | "telegram";
+
+export type AlertOperator =
+  ">" | "<" | ">=" | "<=" | "==" | "crossAbove" | "crossBelow" | "enterZone" | "exitZone";
+
+export interface AlertCondition {
+  left: string; // vd. "rsi.value", "emaCloud.fast"
+  op: AlertOperator;
+  right: string | number;
+}
+
+export interface AlertRule {
+  id: string;
+  symbol: string;
+  timeframe: string; // "M9", "M5", ...
+  side: AlertSide;
+  leadTimeSec: number; // mac dinh 60 (muc 8)
+  stabilitySec: number; // mac dinh 3 — dieu kien on dinh >= 3 giay va >= 3 tick
+  logic: AlertLogic;
+  conditions: AlertCondition[];
+  proximity?: { zone: string; atrMult: number }; // gia tien gan nguong <= k x ATR
+  channels: AlertChannel[];
+  cooldownBars: number; // mac dinh 1 nen
+  riskHint?: { slAtr: number; tpAtr: number }; // goi y SL/TP theo ATR — chi tham khao
+}
+
+export type AlertEventStage = "PRE" | "CONFIRM" | "CANCEL";
+
+export interface AlertEvent {
+  id: string;
+  ruleId: string;
+  stage: AlertEventStage;
+  barTs: number;
+  firedAt: number;
+  price: number;
+  deliveredChannels: AlertChannel[];
+  payload?: Record<string, string | number | boolean>;
+}
+
+/** Lead time mac dinh 60 giay (muc 8). */
+export const DEFAULT_LEAD_TIME_SEC = 60;
+/** Thoi gian on dinh toi thieu truoc khi ban canh bao Som. */
+export const DEFAULT_STABILITY_SEC = 3;
+/** Cooldown mac dinh: 1 nen. */
+export const DEFAULT_COOLDOWN_BARS = 1;

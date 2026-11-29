@@ -1,0 +1,33 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "GoldPulse Desktop",
+  "version": "0.1.0",
+  "identifier": "com.goldpulse.desktop",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "pnpm dev",
+    "beforeBuildCommand": "pnpm build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "GoldPulse Desktop",
+        "width": 1280,
+        "height": 720,
+        "minWidth": 1280,
+        "minHeight": 720
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["msi"],
+    "category": "Finance",
+    "shortDescription": "Phan tich va canh bao vang XAUUSD / crypto realtime",
+    "longDescription": "GoldPulse Desktop — ung dung desktop Windows phan tich va canh bao vang XAUUSD va crypto realtime. v1.0 chi phan tich va canh bao, khong dat lenh giao dich."
+  }
+}

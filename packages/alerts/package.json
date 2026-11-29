@@ -1,0 +1,16 @@
+{
+  "name": "@goldpulse/alerts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Rule & Alert Engine types + state machine (doc muc 8). Giai doan 0: skeleton; engine day du la Giai doan 4.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "test": "vitest run src",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@goldpulse/core": "workspace:*"
+  }
+}

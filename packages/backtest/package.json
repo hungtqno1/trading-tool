@@ -1,0 +1,17 @@
+{
+  "name": "@goldpulse/backtest",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "BacktestRunner (doc muc 3 FR-18, muc 10). Giai doan 0: stub interface; implement day du la Giai doan 5.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "test": "vitest run src",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@goldpulse/core": "workspace:*",
+    "@goldpulse/alerts": "workspace:*"
+  }
+}

@@ -1,0 +1,91 @@
+/**
+ * Core types — doc muc 6 (IMarketDataProvider, Tick, Candle)
+ * va muc 7 (IndicatorDef, IndicatorState). TypeScript strict, khong dung any.
+ */
+
+export interface Tick {
+  symbol: string;
+  ts: number; // epoch ms
+  bid?: number;
+  ask?: number;
+  last: number;
+  volume?: number;
+}
+
+export interface Candle {
+  ts: number; // epoch ms — moc mo nen (UTC)
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+  v: number;
+  closed: boolean;
+}
+
+export type ProviderStatus = "connected" | "reconnecting" | "down";
+
+/** Observable toi thieu (khong phu thuoc rxjs) cho status$ cua provider. */
+export interface ObservableLike<T> {
+  subscribe(observer: (value: T) => void): () => void;
+}
+
+export interface IMarketDataProvider {
+  id: string; // 'binance' | 'twelvedata' | 'alltick' | 'oanda' | 'mt5' | 'replay'
+  symbols(): Promise<string[]>;
+  connect(): Promise<void>;
+  subscribe(symbols: string[], onTick: (t: Tick) => void): () => void;
+  history(symbol: string, tf: "1m", from: number, to: number): Promise<Candle[]>;
+  /** Gio server — dung de dong bo dong ho dem nguoc (NFR-07, lech <= 1s). */
+  serverTime(): Promise<number>;
+  status$: ObservableLike<ProviderStatus>;
+}
+
+/** Khung thoi gian ho tro: M1..D1 + khung tuy bien N phut (FR-05). */
+export type Timeframe =
+  "M1" | "M3" | "M5" | "M9" | "M15" | "M20" | "M30" | "M45" | "H1" | "H4" | "D1";
+
+/** Do dai 1 nen theo khung, tinh bang ms. Khung tuy bien: `M${n}`. */
+export function timeframeToMs(tf: string): number {
+  const m = /^M(\d+)$/.exec(tf);
+  if (m) return Number(m[1]) * 60_000;
+  const h = /^H(\d+)$/.exec(tf);
+  if (h) return Number(h[1]) * 3_600_000;
+  if (tf === "D1") return 86_400_000;
+  throw new Error(`Khung thoi gian khong ho tro: ${tf}`);
+}
+
+// ---- Chi bao (muc 7) ----
+export type IndicatorPlacement = "overlay" | "pane";
+export type IndicatorOutputType = "line" | "histogram" | "band" | "marker" | "box";
+
+export interface IndicatorDef<P> {
+  id: string; // 'rsi', 'ema', 'supertrend', ...
+  name: string; // ten hien thi tieng Viet
+  placement: IndicatorPlacement;
+  defaults: P; // tham so mac dinh
+  outputs: { key: string; type: IndicatorOutputType }[];
+  /** So nen can truoc khi gia tri hop le. */
+  warmup(p: P): number;
+  /** Trang thai tinh tang dan (incremental). */
+  create(p: P): IndicatorState;
+}
+
+export interface IndicatorState {
+  /** Nen dang chay: tinh tam, KHONG ghi de trang thai. */
+  update(c: Candle): Record<string, number | null>;
+  /** Nen da dong: chot trang thai. */
+  commit(c: Candle): Record<string, number | null>;
+}
+
+// ---- Canh bao: payload tren EventBus (muc 5, 8) ----
+export type AlertStage = "PRE" | "CONFIRM" | "CANCEL";
+
+export interface AlertBusPayload {
+  ruleId: string;
+  symbol: string;
+  side: "BUY" | "SELL";
+  stage: AlertStage;
+  price: number;
+  barTs: number;
+  note?: string;
+}

@@ -1,0 +1,27 @@
+{
+  "name": "goldpulse",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "description": "GoldPulse Desktop — ung dung desktop Windows phan tich va canh bao vang XAUUSD / crypto realtime (Tauri 2 + React/TypeScript). v1.0 chi phan tich va canh bao, KHONG dat lenh giao dich.",
+  "scripts": {
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "dev": "pnpm --filter @goldpulse/desktop dev",
+    "build:desktop": "pnpm --filter @goldpulse/desktop build"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "^3.2.4",
+    "eslint": "^9.28.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.33.1",
+    "vitest": "^3.2.4",
+    "@types/node": "^24.0.0",
+    "@eslint/js": "^9.28.0"
+  }
+}
