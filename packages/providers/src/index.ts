@@ -8,3 +8,4 @@ export * from "./goldapi.js";
 export * from "./frankfurter.js";
 export * from "./mt5-bridge.js";
 export * from "./replay.js";
+export * from "./memory-replay.js";
