@@ -1,5 +1,6 @@
 import { MINUTE_MS, M1_RETENTION_DAYS, retentionCutoff } from "./candle-store.js";
 import type { CandleStore } from "./candle-store.js";
+import { filterWeekendFillerCandles } from "./weekend-filler.js";
 import type { Candle, IMarketDataProvider } from "./types.js";
 
 /**
@@ -182,7 +183,7 @@ export class IngestionService {
     let saved = 0;
     for (const gap of gaps) {
       const candles = await provider.history(symbol, "1m", gap.from, gap.to);
-      saved += this.deps.store.save(symbol, this.asClosed(candles));
+      saved += this.storeCandles(symbol, candles);
     }
     return saved;
   }
@@ -194,7 +195,7 @@ export class IngestionService {
       throw new Error(`Khong co provider nguon chinh cho ${symbol}`);
     }
     const candles = await provider.history(symbol, "1m", from, to);
-    return this.deps.store.save(symbol, this.asClosed(candles));
+    return this.storeCandles(symbol, candles);
   }
 
   status(): IngestionStatus {
@@ -214,6 +215,16 @@ export class IngestionService {
   /** Nen lay tu history() la nen da dong theo dinh nghia; chot co closed = true. */
   private asClosed(candles: readonly Candle[]): Candle[] {
     return candles.map((c) => ({ ...c, closed: true }));
+  }
+
+  /**
+   * Luu nen history: loc nen filler cuoi tuan cua vang truoc khi luu
+   * (GĐ6, ADR-0025 — weekend-filler.ts) de CandleStore / SQLite chi
+   * giu nen giao dich that. Tra ve so nen da luu.
+   */
+  private storeCandles(symbol: string, candles: readonly Candle[]): number {
+    const { kept } = filterWeekendFillerCandles(symbol, candles);
+    return this.deps.store.save(symbol, this.asClosed(kept));
   }
 
   private async fetchSymbol(runtime: SymbolRuntime, now: number): Promise<void> {
@@ -238,7 +249,7 @@ export class IngestionService {
     if (from > lastClosedTs) return; // Chua co phut moi nao dong.
     try {
       const candles = await provider.history(runtime.symbol, "1m", from, lastClosedTs);
-      this.deps.store.save(runtime.symbol, this.asClosed(candles));
+      this.storeCandles(runtime.symbol, candles);
       // Chi tien watermark khi tai thanh cong: loi thi chu ky sau tai lai
       // cung cua so (tu phuc hoi, khong mat du lieu).
       runtime.watermark = lastClosedTs;
