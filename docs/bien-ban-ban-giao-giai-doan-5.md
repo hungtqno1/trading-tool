@@ -290,14 +290,26 @@ là qua.
 
 ## 5. Trạng thái web artifact `goldpulse-desktop`
 
-- **Không sửa web artifact trong GĐ5** (điều phối viên làm sau).
-  Artifact hiện tại vẫn là bản GĐ4 (v3).
-- `vite build` GĐ5 xanh trên cây local; chế độ web artifact demo:
-  ô nhập Cài đặt bị vô hiệu hóa (không cho nhập/lưu key thật), đúng
-  thiết kế fallback của nhóm D. UI mới (tab Backtest, section thống
-  kê, preset, Settings) **chưa kiểm chứng bằng tay trên app chạy**
-  (chỉ kiểm chứng bằng test + build); điều phối viên kiểm tra lại khi
-  cập nhật artifact.
+- Artifact đã được cập nhật lên giao diện GĐ5 (**v4, live**) bằng
+  `artifact.edit` (port nguyên cấu trúc + mã nguồn `apps/desktop/src`).
+  **Kiểm chứng bởi builder: audit đạt (không lỗi console, không request
+  ngoài — egress 0); lái thử trực tiếp bằng probe:** FirstRunModal liệt
+  kê đủ 4 nhóm key còn thiếu + nút Mở Cài đặt; màn Cài đặt hiện banner
+  "Bản demo trên web — các ô nhập bị vô hiệu hóa, không nhập/lưu key
+  thật ở đây" và toàn bộ ô key/nút Lưu/nút Kiểm tra kết nối đều
+  DISABLED, trạng thái "Chưa nhập"; dialog tạo cảnh báo hiện khối SL/TP
+  tính thật từ demo (SL 3670.40 • TP 3698.91 • ATR(14) 6.34 — chỉ tham
+  khảo) và tạo cảnh báo thành công; tab Cảnh báo hiện mục Preset chiến
+  lược (preset mẫu + Áp dụng/Xuất .json/Nhập preset) và mục Thống kê với
+  trạng thái rỗng trung thực; Backtest chạy qua UI cho kết quả + nút Tải
+  CSV (preset đầy đủ cho 0 lệnh trên ngày demo — khớp kỳ vọng ADR-0018);
+  chạy module backtest đã port trực tiếp với rule 3 điều kiện cho 50
+  lệnh, win rate 32%, PF 0,926, max DD 33,68, PRE/CONFIRM 232/232, CSV
+  chứa dòng disclaimer. Module stats/sltp/preset-io kiểm chứng số học
+  trực tiếp trên code artifact. Key Twelve Data của người dùng không
+  xuất hiện trong source đã ship. Lưu ý audit: một div cuộn ngang ở bề
+  rộng điện thoại (hàng điều khiển terminal có từ các giai đoạn trước,
+  verdict mobile layout vẫn pass, không thuộc phạm vi GĐ5).
 
 ## 6. Việc chưa làm / làm khác + lý do
 
