@@ -1,9 +1,18 @@
+import type {
+  DivergencePayload,
+  FailoverPayload,
+  SourceUnavailablePayload,
+} from "./multi-source.js";
 import type { AlertBusPayload, Candle, SourceLight, Tick } from "./types.js";
 
 /**
  * Event Bus noi bo (doc muc 5): cac lop noi chuyen qua cac event
  * tick, candle:update, candle:close, indicator:update,
- * alert:pre, alert:confirm, alert:cancel.
+ * alert:pre, alert:confirm, alert:cancel, source:*.
+ *
+ * Nhom event source:* do MultiSourceAggregator phat (GĐ6, ADR-0025):
+ * source:divergence / source:divergence-resolved / source:failover /
+ * source:unavailable — payload dinh nghia trong multi-source.ts.
  */
 export interface GoldPulseEvents {
   tick: Tick;
@@ -11,6 +20,10 @@ export interface GoldPulseEvents {
   "candle:close": Candle;
   "candle:patched": { symbol: string; timeframe: string; candles: Candle[] };
   "source:status": { symbol: string; light: SourceLight; latencyMs: number | null };
+  "source:divergence": DivergencePayload;
+  "source:divergence-resolved": DivergencePayload;
+  "source:failover": FailoverPayload;
+  "source:unavailable": SourceUnavailablePayload;
   "indicator:update": { indicatorId: string; values: Record<string, number | null> };
   "alert:pre": AlertBusPayload;
   "alert:confirm": AlertBusPayload;
