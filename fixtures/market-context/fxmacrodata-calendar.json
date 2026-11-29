@@ -1,0 +1,100 @@
+{
+  "_note": "Row that rut gon tu response THAT cua GET https://api.fxmacrodata.com/v1/calendar/usd ngay 29/11/2026 (chi giu cac field parser doc).",
+  "currency": "USD",
+  "data": [
+    {
+      "announcement_datetime": 1793971800,
+      "announcement_datetime_utc": "2026-11-06T13:30:00+00:00",
+      "calendar_event_id": "usd_average_hourly_earnings_1793971800",
+      "country_code": "US",
+      "event_importance": "high",
+      "frequency": "Monthly",
+      "market_tier": 1,
+      "name": "Average Hourly Earnings",
+      "release": "average_hourly_earnings",
+      "source": "Bureau of Labor Statistics news release schedule",
+      "top_tier_for_currency": true,
+      "unit": "%YoY"
+    },
+    {
+      "announcement_datetime": 1796137200,
+      "announcement_datetime_utc": "2026-12-01T15:00:00+00:00",
+      "calendar_event_id": "usd_construction_spending_1796137200",
+      "country_code": "US",
+      "event_importance": "low",
+      "frequency": "Monthly",
+      "market_tier": 3,
+      "name": "Construction Spending",
+      "release": "construction_spending",
+      "source": "U.S. Census Bureau economic indicators calendar",
+      "top_tier_for_currency": false,
+      "unit": "%MoM"
+    },
+    {
+      "announcement_datetime": 1796304600,
+      "announcement_datetime_utc": "2026-12-03T13:30:00+00:00",
+      "calendar_event_id": "usd_initial_jobless_claims_1796304600",
+      "country_code": "US",
+      "event_importance": "medium",
+      "frequency": "Weekly",
+      "market_tier": 2,
+      "name": "Initial Jobless Claims",
+      "release": "initial_jobless_claims",
+      "source": "Federal Reserve Bank of New York economic indicators calendar",
+      "top_tier_for_currency": false,
+      "unit": "Persons"
+    },
+    {
+      "announcement_datetime": 1796391000,
+      "announcement_datetime_utc": "2026-12-04T13:30:00+00:00",
+      "calendar_event_id": "usd_average_hourly_earnings_1796391000",
+      "country_code": "US",
+      "event_importance": "high",
+      "frequency": "Monthly",
+      "market_tier": 1,
+      "name": "Average Hourly Earnings",
+      "release": "average_hourly_earnings",
+      "source": "Bureau of Labor Statistics news release schedule",
+      "top_tier_for_currency": true,
+      "unit": "%YoY"
+    },
+    {
+      "announcement_datetime": 1796391000,
+      "announcement_datetime_utc": "2026-12-04T13:30:00+00:00",
+      "calendar_event_id": "usd_non_farm_payrolls_1796391000",
+      "country_code": "US",
+      "event_importance": "high",
+      "frequency": "Monthly",
+      "market_tier": 1,
+      "name": "Nonfarm Payrolls",
+      "release": "non_farm_payrolls",
+      "source": "Bureau of Labor Statistics news release schedule",
+      "top_tier_for_currency": true,
+      "unit": "Persons"
+    },
+    {
+      "announcement_datetime": 1796391000,
+      "announcement_datetime_utc": "2026-12-04T13:30:00+00:00",
+      "calendar_event_id": "usd_unemployment_1796391000",
+      "country_code": "US",
+      "event_importance": "high",
+      "frequency": "Monthly",
+      "market_tier": 1,
+      "name": "Unemployment Rate",
+      "release": "unemployment",
+      "source": "Bureau of Labor Statistics news release schedule",
+      "top_tier_for_currency": true,
+      "unit": "%"
+    },
+    {
+      "announcement_datetime_utc": "not-a-date",
+      "calendar_event_id": "usd_broken_row",
+      "country_code": "US",
+      "event_importance": "high",
+      "name": "Broken row (thieu announcement_datetime)",
+      "release": "broken_row",
+      "source": "Test"
+    }
+  ],
+  "timezone": "America/New_York"
+}
