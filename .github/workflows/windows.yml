@@ -1,10 +1,8 @@
 name: Windows build
 
 # Giai doan 0: CI build tren windows-latest — test + build Tauri, upload .msi.
-# Repo chinh: https://github.com/hungtqno1/trading-tool.git
-# Workflow chay khi code duoc day len repo nay (can quyen truy cap GitHub cua
-# nguoi dung de push; doc an danh bi GitHub hoi tai khoan — nhieu kha nang
-# repo rieng tu, noi dung hien co chua xac minh).
+# Can repo GitHub de chay (xem README + ADR-0001). Chua co repo thi workflow
+# nay chua chay duoc — khong co URL repo nao duoc bia ra o day.
 on:
   push:
     branches: [main]
@@ -23,12 +21,10 @@ jobs:
         with:
           node-version: "22"
 
-      # Khong truyen `version:` o day: package.json goc da pin
-      # "packageManager": "pnpm@10.34.9". pnpm/action-setup@v4 loi
-      # "Multiple versions of pnpm specified" neu ca hai noi deu co
-      # version (CI #46222215257 fail o buoc nay sau 16 giay).
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
+        with:
+          version: "10"
 
       - name: Setup Rust (stable)
         uses: dtolnay/rust-toolchain@stable
@@ -54,7 +50,7 @@ jobs:
       # de CI khong fail; bat len o Giai doan 6 khi co chung thu that.
       - name: Code signing (placeholder — can chung thu + secrets, chua co)
         if: false
-        run: "echo 'Code signing chua cau hinh: can chung thu code signing va secrets.'"
+        run: echo "Code signing chua cau hinh: can chung thu code signing va secrets."
 
       - name: Upload .msi artifact
         uses: actions/upload-artifact@v4
