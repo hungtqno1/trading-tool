@@ -125,7 +125,8 @@ allowed ở canUse()" nghĩa là được đặt lệnh live tự do.
 5. **Chưa có grace 14 ngày, machine binding, thu hồi** (ADR-0028 §7).
 6. **CI trên nhánh chưa xanh tại thời điểm viết biên bản** — CI chỉ chạy
    trên push main/PR (`.github/workflows/windows.yml`); nhánh
-   `v2-p1-nen-tang-pro` đã push, cần mở PR hoặc merge để có kết quả CI.
+   `v2-p1-nen-tang-pro` chưa push lên remote tại thời điểm viết biên bản,
+   cần push nhánh + mở PR để có kết quả CI.
    Không khẳng định CI xanh khi chưa có kết quả.
 7. **Xung đột merge có thể có với luồng AI 2** (luồng chính đang thêm
    `scripts/ai2_*.py`, `fixtures/ethusdt_m1_2y.csv`, `train_ai_trend_v3_*.py`
