@@ -143,6 +143,26 @@ export function groupOf(id: CredentialId): CredentialGroup {
   return group;
 }
 
+/** Phím Escape có đóng modal không (hotfix CSP/Settings) — handler
+ *  keydown trong SettingsModal gọi hàm này; wiring kiểm bằng code-read. */
+export function isEscapeKey(key: string): boolean {
+  return key === "Escape";
+}
+
+/**
+ * Xóa kết quả "Kiểm tra kết nối" cũ của nhóm chứa field — gọi khi Lưu/Xóa
+ * key của field đó, để kết quả cũ không còn hiển thị sau khi key đã đổi.
+ * Trả về bản sao mới, không sửa record gốc.
+ */
+export function clearCheckResultForField<T>(
+  results: Partial<Record<string, T>>,
+  fieldId: CredentialId,
+): Partial<Record<string, T>> {
+  const next = { ...results };
+  delete next[groupOf(fieldId).provider];
+  return next;
+}
+
 // ---- Validate ----
 
 /** Lỗi validate, hoặc null khi hợp lệ. Không kèm giá trị vào thông báo. */
