@@ -31,7 +31,7 @@ import {
 export type TauriInvokeFn = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
 
 /** Invoke mặc định: import lười @tauri-apps/api/core (web artifact vẫn build được). */
-async function defaultInvoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
+export async function defaultInvoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke(cmd, args);
 }
