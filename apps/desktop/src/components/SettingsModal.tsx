@@ -12,7 +12,9 @@ import {
   CREDENTIAL_FIELD_DEFS,
   CREDENTIAL_GROUPS,
   canCheckConnection,
+  clearCheckResultForField,
   fieldDef,
+  isEscapeKey,
   maskSecret,
   savedWhereNote,
   storageNote,
@@ -81,6 +83,16 @@ export function SettingsModal() {
     })();
   }, [settingsOpen, refresh]);
 
+  // Hotfix CSP/Settings: phím Esc đóng modal (luôn có cách thoát ngoài nút Đóng).
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (isEscapeKey(e.key)) closeSettings();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [settingsOpen, closeSettings]);
+
   if (!settingsOpen) return null;
 
   const demo = status?.demo === true;
@@ -103,6 +115,8 @@ export function SettingsModal() {
       await getCredentialStore().set(id, value);
       setFieldErrors((prev) => ({ ...prev, [id]: undefined }));
       setInput(id, "");
+      // Key đã đổi → kết quả "Kiểm tra kết nối" cũ của nhóm không còn đúng.
+      setResults((prev) => clearCheckResultForField(prev, id));
       await refresh();
       const st = status ?? { kind: "session" as const, demo: false, backendVerified: false };
       setNotice(`${fieldDef(id).label}: ${savedWhereNote(st.kind, st.demo)}`);
@@ -127,6 +141,8 @@ export function SettingsModal() {
       return;
     }
     await getCredentialStore().delete(id);
+    // Key đã xóa → kết quả "Kiểm tra kết nối" cũ của nhóm không còn đúng.
+    setResults((prev) => clearCheckResultForField(prev, id));
     await refresh();
     setNotice(`Đã xóa ${label}`);
     if (id === "twelvedata") {
@@ -159,116 +175,132 @@ export function SettingsModal() {
       role="dialog"
       aria-modal="true"
       aria-label={tx(t, "settings.screenTitle", "Cài đặt")}
+      onClick={(e) => {
+        // Hotfix CSP/Settings: bấm ra ngoài backdrop đóng modal.
+        if (e.target === e.currentTarget) closeSettings();
+      }}
     >
       <div className="modal gp-settings-modal">
-        <h2>{tx(t, "settings.screenTitle", "Cài đặt")}</h2>
-        {status && (
-          <div
-            className={
-              demo
-                ? "gp-settings-banner gp-settings-banner--demo"
-                : status.kind === "credential-manager"
-                  ? "gp-settings-banner gp-settings-banner--ok"
-                  : "gp-settings-banner gp-settings-banner--session"
-            }
+        <div className="gp-settings-head">
+          <h2>{tx(t, "settings.screenTitle", "Cài đặt")}</h2>
+          <button
+            type="button"
+            className="gp-settings-close"
+            aria-label={tx(t, "settings.close", "Đóng")}
+            onClick={closeSettings}
           >
-            {storageNote(status.kind, status.demo)}
-          </div>
-        )}
-        <div className="gp-modal-section">
-          <strong>{tx(t, "settings.apiKeys", "API key — nguồn dữ liệu & Telegram")}</strong>
-          {CREDENTIAL_GROUPS.map((group) => {
-            const result = results[group.provider];
-            return (
-              <div key={group.provider} className="gp-settings-group">
-                <strong>{group.provider}</strong>
-                {group.fieldIds.map((id) => {
-                  const def = fieldDef(id);
-                  const isConfigured = configured[id] === true;
-                  return (
-                    <div key={id} className="gp-settings-field">
-                      <label htmlFor={`gp-settings-${id}`}>{def.label}</label>
-                      <span className="gp-settings-hint">{def.hint}</span>
-                      <span className="gp-settings-masked">
-                        {isConfigured
-                          ? def.secret
-                            ? `${masked[id] ?? "••••"} — ${tx(t, "settings.configured", "Đã lưu")}`
-                            : `${identifiers[id] ?? ""} — ${tx(t, "settings.configured", "Đã lưu")}`
-                          : tx(t, "settings.notConfigured", "Chưa nhập")}
-                      </span>
-                      <div className="gp-settings-row">
-                        <input
-                          id={`gp-settings-${id}`}
-                          type={def.secret ? "password" : "text"}
-                          autoComplete="off"
-                          spellCheck={false}
-                          placeholder={def.placeholder}
-                          disabled={disabled || saving === id}
-                          value={inputs[id] ?? ""}
-                          onChange={(e) => setInput(id, e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") void handleSave(id);
-                          }}
-                        />
-                        <button
-                          disabled={disabled || saving === id}
-                          onClick={() => void handleSave(id)}
-                        >
-                          {tx(t, "settings.save", "Lưu")}
-                        </button>
-                        {isConfigured && (
-                          <button disabled={disabled} onClick={() => void handleDelete(id)}>
-                            {tx(t, "settings.delete", "Xóa")}
+            ×
+          </button>
+        </div>
+        <div className="gp-settings-body">
+          {status && (
+            <div
+              className={
+                demo
+                  ? "gp-settings-banner gp-settings-banner--demo"
+                  : status.kind === "credential-manager"
+                    ? "gp-settings-banner gp-settings-banner--ok"
+                    : "gp-settings-banner gp-settings-banner--session"
+              }
+            >
+              {storageNote(status.kind, status.demo)}
+            </div>
+          )}
+          <div className="gp-modal-section">
+            <strong>{tx(t, "settings.apiKeys", "API key — nguồn dữ liệu & Telegram")}</strong>
+            {CREDENTIAL_GROUPS.map((group) => {
+              const result = results[group.provider];
+              return (
+                <div key={group.provider} className="gp-settings-group">
+                  <strong>{group.provider}</strong>
+                  {group.fieldIds.map((id) => {
+                    const def = fieldDef(id);
+                    const isConfigured = configured[id] === true;
+                    return (
+                      <div key={id} className="gp-settings-field">
+                        <label htmlFor={`gp-settings-${id}`}>{def.label}</label>
+                        <span className="gp-settings-hint">{def.hint}</span>
+                        <span className="gp-settings-masked">
+                          {isConfigured
+                            ? def.secret
+                              ? `${masked[id] ?? "••••"} — ${tx(t, "settings.configured", "Đã lưu")}`
+                              : `${identifiers[id] ?? ""} — ${tx(t, "settings.configured", "Đã lưu")}`
+                            : tx(t, "settings.notConfigured", "Chưa nhập")}
+                        </span>
+                        <div className="gp-settings-row">
+                          <input
+                            id={`gp-settings-${id}`}
+                            type={def.secret ? "password" : "text"}
+                            autoComplete="off"
+                            spellCheck={false}
+                            placeholder={def.placeholder}
+                            disabled={disabled || saving === id}
+                            value={inputs[id] ?? ""}
+                            onChange={(e) => setInput(id, e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") void handleSave(id);
+                            }}
+                          />
+                          <button
+                            disabled={disabled || saving === id}
+                            onClick={() => void handleSave(id)}
+                          >
+                            {tx(t, "settings.save", "Lưu")}
                           </button>
+                          {isConfigured && (
+                            <button disabled={disabled} onClick={() => void handleDelete(id)}>
+                              {tx(t, "settings.delete", "Xóa")}
+                            </button>
+                          )}
+                        </div>
+                        {fieldErrors[id] && (
+                          <span className="gp-settings-result--err">{fieldErrors[id]}</span>
                         )}
                       </div>
-                      {fieldErrors[id] && (
-                        <span className="gp-settings-result--err">{fieldErrors[id]}</span>
-                      )}
-                    </div>
-                  );
-                })}
-                <div className="gp-settings-row">
-                  <button
-                    disabled={disabled || checking !== null}
-                    onClick={() => void handleCheck(group.provider)}
-                  >
-                    {checking === group.provider
-                      ? tx(t, "settings.checking", "Đang kiểm tra…")
-                      : tx(t, "settings.testConnection", "Kiểm tra kết nối")}
-                  </button>
-                  {result && (
-                    <span
-                      className={result.ok ? "gp-settings-result--ok" : "gp-settings-result--err"}
+                    );
+                  })}
+                  <div className="gp-settings-row">
+                    <button
+                      disabled={disabled || checking !== null}
+                      onClick={() => void handleCheck(group.provider)}
                     >
-                      {result.ok ? result.detail : result.reason}
-                    </span>
-                  )}
+                      {checking === group.provider
+                        ? tx(t, "settings.checking", "Đang kiểm tra…")
+                        : tx(t, "settings.testConnection", "Kiểm tra kết nối")}
+                    </button>
+                    {result && (
+                      <span
+                        className={result.ok ? "gp-settings-result--ok" : "gp-settings-result--err"}
+                      >
+                        {result.ok ? result.detail : result.reason}
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
-        {/* Cap nhat phan mem (FR-21, GĐ6 nhom B): kiem tra + cai ban moi tu GitHub Releases. */}
-        <UpdateSettingsSection />
-        <p className="gp-modal-note">
-          {tx(t, "disclaimer", "Không phải khuyến nghị đầu tư.")} v1.0 chỉ phân tích + cảnh báo,
-          không đặt lệnh thật.
-        </p>
-        <div className="gp-modal-section">
-          <strong>{tx(t, "settings.helpTitle", "Trợ giúp — Hướng dẫn sử dụng")}</strong>
+              );
+            })}
+          </div>
+          {/* Cap nhat phan mem (FR-21, GĐ6 nhom B): kiem tra + cai ban moi tu GitHub Releases. */}
+          <UpdateSettingsSection />
           <p className="gp-modal-note">
-            {tx(
-              t,
-              "settings.helpText",
-              "Hướng dẫn đầy đủ (cài đặt, nhập key, cảnh báo, backtest, xử lý sự cố) nằm trong mã nguồn dự án:",
-            )}
+            {tx(t, "disclaimer", "Không phải khuyến nghị đầu tư.")} v1.0 chỉ phân tích + cảnh báo,
+            không đặt lệnh thật.
           </p>
-          <p className="gp-modal-note">
-            <code>docs/huong-dan-su-dung.md</code>
-            {` · `}
-            <code>docs/user-guide.md</code>
-          </p>
+          <div className="gp-modal-section">
+            <strong>{tx(t, "settings.helpTitle", "Trợ giúp — Hướng dẫn sử dụng")}</strong>
+            <p className="gp-modal-note">
+              {tx(
+                t,
+                "settings.helpText",
+                "Hướng dẫn đầy đủ (cài đặt, nhập key, cảnh báo, backtest, xử lý sự cố) nằm trong mã nguồn dự án:",
+              )}
+            </p>
+            <p className="gp-modal-note">
+              <code>docs/huong-dan-su-dung.md</code>
+              {` · `}
+              <code>docs/user-guide.md</code>
+            </p>
+          </div>
         </div>
         <div className="gp-settings-actions">
           <button onClick={closeSettings}>{tx(t, "settings.close", "Đóng")}</button>
