@@ -47,6 +47,9 @@ importers:
       '@goldpulse/indicators':
         specifier: workspace:*
         version: link:../../packages/indicators
+      '@goldpulse/licensing':
+        specifier: workspace:*
+        version: link:../../packages/licensing
       '@goldpulse/providers':
         specifier: workspace:*
         version: link:../../packages/providers
@@ -130,6 +133,8 @@ importers:
       '@goldpulse/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/licensing: {}
 
   packages/market-context:
     dependencies:
