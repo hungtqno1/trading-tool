@@ -7,6 +7,24 @@
 > Giao dịch vàng/coin dùng đòn bẩy có rủi ro mất vốn cao. App không phải
 > khuyến nghị đầu tư.
 
+## v2.0 — GD7 Nền tảng Pro (đang làm, nhánh `v2-p1-nen-tang-pro`)
+
+- **GD7 (License/FeatureGate + Admin):** package mới
+  `packages/licensing` — gói Free/Pro/VIP, 12 feature key theo R3 §10,
+  `canUse()` là cổng gating duy nhất, license key offline, tài khoản
+  Admin local (bypass license, có audit, **không** bypass cổng an
+  toàn/rủi ro — RiskGate là việc GD8). Xem
+  `docs/adr/0028-gd7-license-admin.md` và
+  `docs/bien-ban-ban-giao-gd7-nen-tang-pro.md`.
+- Tài liệu kiến trúc R3 là **bản nháp chờ phê duyệt** (xem ADR-0028 §0/§7
+  về các điểm lệch: key offline thay cho signed license, chưa có grace
+  14 ngày, Admin chưa có password/TOTP, audit chưa lưu bền).
+- Thứ tự sau GD7: **GD8** Execution Paper + RiskGate + Journal →
+  **GD9** MT5 Live qua EA local + IPC (live tiền thật chỉ sau demo pass
+  - phê duyệt bằng văn bản). **Không bắt đầu MT5 trong GD7.**
+- Chỉ báo AI không bán làm Pro cho tới khi ai-trend đạt mục tiêu 80%
+  (hiện 40,7%).
+
 ## Trạng thái — Giai đoạn 0 (v0.1.0-phase0)
 
 Scaffold monorepo hoàn chỉnh, **chưa có nghiệp vụ đầy đủ**:
