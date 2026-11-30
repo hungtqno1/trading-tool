@@ -22,6 +22,22 @@ import {
 } from "../settings/settingsLogic.js";
 import { testProviderConnection, type ConnectionCheckResult } from "../settings/connectionCheck.js";
 import { UpdateSettingsSection } from "../updater/UpdateSettingsSection.js";
+import {
+  ALL_FEATURES,
+  PLAN_LABELS,
+  activateLicenseKey,
+  featureStatusList,
+  type LicenseState,
+  type Session,
+} from "@goldpulse/licensing";
+import {
+  clearLicenseState,
+  loadLicenseState,
+  loadSessionState,
+  saveLicenseState,
+  saveSessionState,
+} from "../licensing/licenseStore.js";
+import { adminNote, formatLicenseSummary } from "../licensing/licenseUi.js";
 
 /**
  * Màn Cài đặt — Giai đoạn 5, nhóm D (FR-20, NFR-08).
@@ -53,6 +69,11 @@ export function SettingsModal() {
   const [saving, setSaving] = useState<CredentialId | null>(null);
   const [checking, setChecking] = useState<string | null>(null);
   const [results, setResults] = useState<Partial<Record<string, ConnectionCheckResult>>>({});
+  // Gói & License — GD7 (ADR-0028): chỉ lưu plan + hạn, KHÔNG lưu key thô.
+  const [license, setLicense] = useState<LicenseState | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const [keyInput, setKeyInput] = useState("");
+  const [licenseMsg, setLicenseMsg] = useState<string | null>(null);
 
   const refresh = useCallback(async (): Promise<void> => {
     const store = getCredentialStore();
@@ -81,6 +102,10 @@ export function SettingsModal() {
       setStatus(await getCredentialStorageStatus());
       await refresh();
     })();
+    setLicense(loadLicenseState());
+    setSession(loadSessionState());
+    setLicenseMsg(null);
+    setKeyInput("");
   }, [settingsOpen, refresh]);
 
   // Hotfix CSP/Settings: phím Esc đóng modal (luôn có cách thoát ngoài nút Đóng).
@@ -168,6 +193,41 @@ export function SettingsModal() {
       setChecking(null);
     }
   }
+
+  // ---- Gói & License (GD7, ADR-0028) ----
+  function handleActivateLicense(): void {
+    const result = activateLicenseKey(keyInput, Date.now());
+    if (!result.ok) {
+      setLicenseMsg(result.reason);
+      return;
+    }
+    saveLicenseState(result.license);
+    setLicense(result.license);
+    setKeyInput("");
+    setLicenseMsg(
+      `Đã kích hoạt gói ${PLAN_LABELS[result.license.plan]} — ` +
+        formatLicenseSummary(result.license, Date.now()),
+    );
+  }
+
+  function handleClearLicense(): void {
+    clearLicenseState();
+    const cleared = loadLicenseState();
+    setLicense(cleared);
+    setLicenseMsg("Đã xóa license — đang dùng gói Free.");
+  }
+
+  function handleToggleAdmin(): void {
+    const next: Session = { role: session?.role === "admin" ? "user" : "admin" };
+    saveSessionState(next);
+    setSession(next);
+    setLicenseMsg(
+      next.role === "admin"
+        ? "Đã bật tài khoản Admin — toàn quyền, không bị giới hạn bởi license."
+        : "Đã tắt tài khoản Admin — về tài khoản thường.",
+    );
+  }
+  // ---- /Gói & License ----
 
   return (
     <div
@@ -279,6 +339,69 @@ export function SettingsModal() {
                 </div>
               );
             })}
+          </div>
+          {/* Goi & License (GD7, ADR-0028): key offline + tai khoan Admin local.
+              Key tho KHONG luu ben; Admin la cong tac local cua chu may, chua
+              phai he thong dang nhap server. */}
+          <div className="gp-modal-section">
+            <strong>Gói &amp; License (Pro/VIP)</strong>
+            {license !== null && session !== null && (
+              <>
+                <p className="gp-modal-note">{formatLicenseSummary(license, Date.now())}</p>
+                <p className="gp-modal-note">{adminNote(session)}</p>
+                <div className="gp-settings-row">
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="GP-PRO-XXXX-XXXX-XXXX"
+                    disabled={demo}
+                    value={keyInput}
+                    onChange={(e) => setKeyInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleActivateLicense();
+                    }}
+                  />
+                  <button disabled={demo || keyInput.trim() === ""} onClick={handleActivateLicense}>
+                    Kích hoạt key
+                  </button>
+                  {license.status !== "none" && (
+                    <button disabled={demo} onClick={handleClearLicense}>
+                      Xóa license
+                    </button>
+                  )}
+                </div>
+                {licenseMsg !== null && (
+                  <span className="gp-settings-result--ok">{licenseMsg}</span>
+                )}
+                <div className="gp-settings-row">
+                  <button disabled={demo} onClick={handleToggleAdmin}>
+                    {session.role === "admin"
+                      ? "Tắt tài khoản Admin (về User)"
+                      : "Bật tài khoản Admin"}
+                  </button>
+                  {session.role === "admin" && (
+                    <span className="gp-settings-result--ok">ADMIN — toàn quyền</span>
+                  )}
+                </div>
+                <p className="gp-modal-note">
+                  Key offline GD7 chỉ kiểm tra định dạng + checksum, chưa xác thực với server và
+                  chưa gắn thanh toán — xem ADR-0028.
+                </p>
+                <div className="gp-settings-group">
+                  <strong>Tính năng theo gói</strong>
+                  {featureStatusList(ALL_FEATURES, license, session, Date.now()).map((s) => (
+                    <div key={s.feature} className="gp-settings-field">
+                      <span>
+                        {s.allowed ? "[Mở] " : "[Khóa] "}
+                        {s.label} — cần gói {PLAN_LABELS[s.requiredPlan]}
+                      </span>
+                      <span className="gp-settings-hint">{s.reason}</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
           {/* Cap nhat phan mem (FR-21, GĐ6 nhom B): kiem tra + cai ban moi tu GitHub Releases. */}
           <UpdateSettingsSection />

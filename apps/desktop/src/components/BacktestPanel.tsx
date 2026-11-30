@@ -6,6 +6,8 @@ import type { BacktestResult } from "@goldpulse/backtest";
 import { useAppStore } from "../store.js";
 import { useT } from "../i18n.js";
 import { loadDemoCandles } from "../engine/demo-data.js";
+import { canUse } from "@goldpulse/licensing";
+import { loadLicenseState, loadSessionState } from "../licensing/licenseStore.js";
 
 /**
  * Man chay backtest — FR-18 / Giai doan 5 (doc muc 9, man hinh 6).
@@ -122,6 +124,14 @@ export function BacktestPanel() {
     }
   }
 
+  // Backtest thật — GD7 (ADR-0028, R3 §10 key backtest.live): tính năng
+  // Pro, CHƯA triển khai trong GD7 (thuộc GD10). Chỉ hiển thị trạng
+  // thái khóa/mở, không chạy.
+  const realBacktestGate = useMemo(
+    () => canUse("backtest.live", loadLicenseState(), loadSessionState(), Date.now()),
+    [],
+  );
+
   const tickPrice = activeCell ? watchlist[activeCell.symbol]?.price : undefined;
 
   return (
@@ -134,6 +144,10 @@ export function BacktestPanel() {
         {tickPrice !== undefined && activeCell
           ? ` — ${activeCell.symbol}: ${tickPrice.toFixed(2)}`
           : ""}
+      </p>
+      <p className="gp-alert-note">
+        Backtest thật (dữ liệu live 180 ngày + phí/trượt giá) — tính năng Pro, chưa triển khai trong
+        GD7 (thuộc GD10). {realBacktestGate.reason}
       </p>
 
       {options.length === 0 ? (
