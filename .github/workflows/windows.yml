@@ -61,7 +61,7 @@ jobs:
       # Chi ky file .msi ngoai (du de SmartScreen nhan dien bo cai);
       # file .exe ben trong .msi van chua ky — xem ADR-0022.
       - name: Code signing (.msi)
-        if: secrets.WINDOWS_CERTIFICATE != ''
+        if: env.WINDOWS_CERTIFICATE != ''
         env:
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
@@ -88,7 +88,9 @@ jobs:
       # Ghi ro trang thai CHUA KY vao log CI khi chua co chung thu,
       # de khong ai doc log ma tuong .msi da ky.
       - name: Ghi chu ky so (khi chua co chung thu)
-        if: secrets.WINDOWS_CERTIFICATE == ''
+        if: env.WINDOWS_CERTIFICATE == ''
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
         run: "echo 'CHUA KY: chua co secret WINDOWS_CERTIFICATE — .msi se khong co chu ky so, Windows co the hien SmartScreen. Xem ADR-0022.'"
 
       # Kiem tra kich thuoc .msi (NFR-09: <= 30 MB, tinh theo byte thap phan).
@@ -160,7 +162,7 @@ jobs:
 
       # Ky so .msi (giong job build-windows — ADR-0022). Chi chay khi co secret.
       - name: Code signing (.msi)
-        if: secrets.WINDOWS_CERTIFICATE != ''
+        if: env.WINDOWS_CERTIFICATE != ''
         env:
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
@@ -185,7 +187,9 @@ jobs:
           }
 
       - name: Ghi chu ky so (khi chua co chung thu)
-        if: secrets.WINDOWS_CERTIFICATE == ''
+        if: env.WINDOWS_CERTIFICATE == ''
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
         run: "echo 'CHUA KY: chua co secret WINDOWS_CERTIFICATE — .msi se khong co chu ky so, Windows co the hien SmartScreen. Xem ADR-0022.'"
 
       # Soan latest.json roi tao GitHub Release (khong phai prerelease,
