@@ -80,6 +80,16 @@ function describeError(err: unknown): string {
     if (err.status === 429) {
       return "Bị giới hạn tần suất (HTTP 429) — thử lại sau ít phút";
     }
+    // HOTFIX #3: 604 KHONG phai HTTP 5xx — day la ma `ret` rieng cua AllTick
+    // (code unauthorized: ma giao dich chua duoc phep tren tai khoan), khong
+    // phai loi may chu. Phai xu ly TRUOC nhanh >= 500 (604 > 500) neu khong
+    // se bao sai thanh "May chu nha cung cap loi" nhu truoc.
+    if (err.status === 604) {
+      return "Mã giao dịch chưa được phép trên AllTick (604 — code unauthorized) — kiểm tra mã symbol hoặc quyền tài khoản";
+    }
+    if (err.status === 400 || err.status === 404) {
+      return `Yêu cầu không hợp lệ (HTTP ${err.status}) — kiểm tra lại tham số (mã series/symbol)`;
+    }
     if (err.status >= 500) {
       return `Máy chủ nhà cung cấp lỗi (HTTP ${err.status}) — thử lại sau`;
     }
