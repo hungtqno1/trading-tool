@@ -1,0 +1,14 @@
+{
+  "dependencies": {},
+  "description": "Nen tang Pro GD7: goi Free/Pro/VIP, ma tran phan quyen tinh nang, license key offline, phien Admin bypass. Logic thuan, chay duoc trong Node, khong import React/Tauri.",
+  "main": "./src/index.ts",
+  "name": "@goldpulse/licensing",
+  "private": true,
+  "scripts": {
+    "test": "vitest run src",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "type": "module",
+  "types": "./src/index.ts",
+  "version": "0.1.0"
+}
