@@ -32,6 +32,12 @@ tauri-plugin-updater = "2"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# HOTFIX #2 (CORS — ADR-0031): lenh http_fetch goi HTTP tu phia Rust
+# (reqwest) de vuot CORS cua AllTick/FRED — webview chan fetch toi
+# 2 host nay vi thieu header Access-Control-Allow-Origin. Dung
+# default features (native-tls/SChannel tren Windows) — khong can
+# OpenSSL. Can CI Windows bien dich (VM nay khong co cargo).
+reqwest = { version = "0.12", features = ["json"] }
 
 [profile.release]
 lto = true
