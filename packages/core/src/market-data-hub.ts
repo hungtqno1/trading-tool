@@ -24,6 +24,13 @@ export interface SourceState {
   lastTickAt: number | null;
   marketClosed: boolean;
   providerStatus: ProviderStatus;
+  /**
+   * HOTFIX #2 (ADR-0032): true khi lan preload lich su gan nhat that
+   * bai (history() throw) — chart chi co nen live tu luc mo app.
+   * Engine doc co nay de hien note "chua tai duoc lich su" thay vi
+   * im lang; false khi preload thanh cong hoac khong preload.
+   */
+  historyFailed: boolean;
 }
 
 /**
@@ -50,6 +57,8 @@ interface SymbolState {
   lastTickAt: number | null;
   unsubscribeTick: (() => void) | null;
   unsubscribeStatus: (() => void) | null;
+  /** HOTFIX #2 (ADR-0032): true khi lan preload lich su gan nhat that bai. */
+  historyFailed: boolean;
 }
 
 const MIN_MS = 60_000;
@@ -75,6 +84,9 @@ export class MarketDataHub {
        * replay: de tick tu dung toan bo nen, tranh viec lich su tai
        * truoc chua cac phut ma tick replay se phat lai (tick cho phut
        * da co trong lich su se bi bo qua vi "tre").
+       * HOTFIX #2 (ADR-0032): gia tri nay la mac dinh cho moi lan
+       * start(); start() nhan them opts.preloadHistory de quyet dinh
+       * theo tung lan start (engine: live = true, demo replay = false).
        */
       preloadHistory?: boolean;
     },
@@ -84,7 +96,22 @@ export class MarketDataHub {
     this.preloadHistory = opts?.preloadHistory ?? true;
   }
 
-  async start(symbol: string, provider: IMarketDataProvider): Promise<void> {
+  /**
+   * Khoi dong symbol: connect provider, dong bo clock, tai lich su M1
+   * (neu preload), roi subscribe tick.
+   *
+   * HOTFIX #2 (ADR-0032): preload duoc quyet dinh theo tung lan start
+   * qua opts.preloadHistory (mac dinh = gia tri constructor) — engine
+   * truyen true o live, false o demo replay. Loi history thi tiep tuc
+   * voi rong, khong throw (TC-10: mat mang luc khoi dong), NHUNG ghi
+   * lai state.historyFailed = true de UI hien note "chua tai duoc
+   * lich su" thay vi im lang nhu truoc.
+   */
+  async start(
+    symbol: string,
+    provider: IMarketDataProvider,
+    opts?: { preloadHistory?: boolean },
+  ): Promise<void> {
     this.stop(symbol);
     const state: SymbolState = {
       provider,
@@ -97,6 +124,7 @@ export class MarketDataHub {
       lastTickAt: null,
       unsubscribeTick: null,
       unsubscribeStatus: null,
+      historyFailed: false,
     };
     this.symbols.set(symbol, state);
     // Dang ky status$ TRUOC connect() de khong lo event "connected" dau tien.
@@ -119,7 +147,8 @@ export class MarketDataHub {
       // Giu offset hien tai.
     }
     const now = this.clock.now();
-    if (this.preloadHistory) {
+    const preload = opts?.preloadHistory ?? this.preloadHistory;
+    if (preload) {
       try {
         const hist = await provider.history(symbol, "1m", now - this.historyCount * MIN_MS, now);
         // Loc nen filler cuoi tuan cua vang truoc khi dua vao chi bao
@@ -127,9 +156,12 @@ export class MarketDataHub {
         // troi nhu nen that, lam lech chi bao de quy.
         const { kept } = filterWeekendFillerCandles(symbol, hist);
         state.m1 = [...kept].sort((a, b) => a.ts - b.ts).map((c) => ({ ...c, closed: true }));
+        state.historyFailed = false;
       } catch {
         // Loi history thi tiep tuc voi rong, khong throw (TC-10: mat mang luc khoi dong).
+        // HOTFIX #2 (ADR-0032): danh dau that bai de UI hien note, dung im lang.
         state.m1 = [];
+        state.historyFailed = true;
       }
     }
     state.unsubscribeTick = provider.subscribe([symbol], (t) => this.onTick(symbol, t));
@@ -189,6 +221,7 @@ export class MarketDataHub {
         lastTickAt: null,
         marketClosed,
         providerStatus: "down",
+        historyFailed: false,
       };
     }
     return {
@@ -198,6 +231,7 @@ export class MarketDataHub {
       lastTickAt: state.lastTickAt,
       marketClosed,
       providerStatus: state.providerStatus,
+      historyFailed: state.historyFailed,
     };
   }
 
