@@ -20,7 +20,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.twelvedata.com wss://ws.twelvedata.com https://quote.alltick.co wss://quote.alltick.co https://api-fxpractice.oanda.com https://stream-fxpractice.oanda.com https://api-fxtrade.oanda.com https://stream-fxtrade.oanda.com https://api.marketaux.com https://api.stlouisfed.org https://goldapi.dev https://api.coingecko.com https://api.telegram.org https://data-api.binance.vision wss://data-stream.binance.vision https://api.frankfurter.dev https://api.fxmacrodata.com"
     }
   },
   "bundle": {
