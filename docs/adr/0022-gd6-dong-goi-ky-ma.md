@@ -215,3 +215,32 @@ Object is possibly 'null'`) — package `updater/` mới xuất hiện
   — thay đúng khối placeholder ký số (7 dòng comment + 3 dòng step)
   bằng 3 bước mới (ký gated, ghi chú chưa ký, kiểm tra kích thước);
   các bước còn lại của workflow giữ nguyên từng dòng.
+
+## Sửa sau kiểm chứng (điều phối viên, 2026-11-30) — `secrets` không dùng được trong `if:` của step
+
+Lần CI đầu tiên sau push GĐ6 (run #46326884893) fail ngay lúc khởi
+động, 0 job — GitHub từ chối file workflow. Nguyên nhân: cả 4 bước
+ký/ghi chú (2 ở job `build-windows`, 2 ở job `release` của ADR-0027)
+đều dùng `if: secrets.WINDOWS_CERTIFICATE ...`. Context `secrets`
+**không được phép trong `if:` của step** (chỉ được phép ở `if:` cấp
+job và trong `env:`/`run:`) — actionlint báo đúng 4 lỗi này, và
+GitHub fail toàn bộ run ngay từ đầu.
+
+Cách sửa (áp dụng cho cả 4 bước, giữ nguyên ngữ nghĩa gated/skip):
+đưa secret vào `env:` của step (cho phép) rồi gate bằng context
+`env:` (cho phép trong `if:` của step):
+
+```yaml
+- name: Code signing (.msi)
+  if: env.WINDOWS_CERTIFICATE != ''
+  env:
+    WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+    WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+```
+
+Bước ghi chú chưa ký cũng thêm `env: WINDOWS_CERTIFICATE` tương tự
+và gate bằng `if: env.WINDOWS_CERTIFICATE == ''`. Sau sửa:
+actionlint 0 lỗi; `secrets.` không còn xuất hiện trong bất kỳ `if:`
+nào của workflow. Bài học: mọi `if:` dùng secret trong workflow sau
+này phải qua `env:` — và workflow mới/sửa phải chạy actionlint trước
+khi push.
