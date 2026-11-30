@@ -26,6 +26,10 @@
 //! db_write; Rust chi doc/ghi bytes, khong hieu SQL. Rust chua bien
 //! dich tren VM nay (khong co cargo) — CI Windows kiem chung, xem
 //! ADR-0016.
+//! HOTFIX #2 (CORS — ADR-0031): lenh http_fetch goi HTTP tu phia Rust
+//! (reqwest) de vuot CORS cua AllTick/FRED — webview chan fetch toi
+//! 2 host nay vi thieu Access-Control-Allow-Origin. Chi 16 host trong
+//! CSP connect-src duoc phep, timeout 10s, khong log URL/key.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use keyring::{Entry, Error as KeyringError};
@@ -187,6 +191,183 @@ fn db_write(app: AppHandle, bytes: Vec<u8>) -> Result<(), String> {
     std::fs::write(&path, bytes).map_err(|_| "db write failed".to_string())
 }
 
+// ---------------------------------------------------------------------------
+// HOTFIX #2 — http_fetch: goi HTTP tu phia Rust de vuot CORS (ADR-0031).
+//
+// AllTick (quote.alltick.co) va FRED (api.stlouisfed.org) KHONG tra
+// header Access-Control-Allow-Origin nen WebView2 chan moi fetch tu
+// frontend toi 2 host nay (da kiem chung bang curl co Origin);
+// MarketAux + Binance vision CO ACAO:* nen fetch trinh duyet van
+// duoc. Frontend (connectionCheck.ts) route "Kiem tra ket noi" qua
+// lenh nay khi chay trong Tauri that, giu fetch trinh duyet lam
+// fallback cho ban web demo.
+// ---------------------------------------------------------------------------
+
+/// Host duoc phep — phai khop 16 host trong CSP connect-src
+/// (tauri.conf.json co 17 origin vi quote.alltick.co co ca https
+/// + wss) va TAURI_HTTP_ALLOWED_HOSTS o
+/// apps/desktop/src/settings/tauriHttp.ts. Them host moi phai sua ca
+/// ba cho; test csp.test.ts + tauriHttp.test.ts bat lech.
+const HTTP_FETCH_ALLOWED_HOSTS: [&str; 16] = [
+    "api.twelvedata.com",
+    "ws.twelvedata.com",
+    "quote.alltick.co",
+    "api-fxpractice.oanda.com",
+    "stream-fxpractice.oanda.com",
+    "api-fxtrade.oanda.com",
+    "stream-fxtrade.oanda.com",
+    "api.marketaux.com",
+    "api.stlouisfed.org",
+    "goldapi.dev",
+    "api.coingecko.com",
+    "api.telegram.org",
+    "data-api.binance.vision",
+    "data-stream.binance.vision",
+    "api.frankfurter.dev",
+    "api.fxmacrodata.com",
+];
+
+/// Timeout 1 lan goi (khop DEFAULT_TIMEOUT_MS o connectionCheck.ts).
+const HTTP_FETCH_TIMEOUT_SECS: u64 = 10;
+
+/// Gioi han body tra ve — cac lan kiem tra ket noi tra JSON nho;
+/// vuot qua thi coi nhu loi (khong dua MB vao bo nho webview).
+const HTTP_FETCH_MAX_BODY_BYTES: usize = 1_048_576;
+
+/// Chi GET/POST — cac provider chi dung 2 method nay.
+fn http_fetch_allowed_method(method: &str) -> bool {
+    method.eq_ignore_ascii_case("get") || method.eq_ignore_ascii_case("post")
+}
+
+/// Kiem tra URL truoc khi goi mang: chi https, khong userinfo, khong
+/// port la, host nam trong allowlist. Loi tra ve KHONG bao gom URL
+/// (URL co the chua key).
+fn http_fetch_allowed_url(raw: &str) -> Result<reqwest::Url, String> {
+    let url = reqwest::Url::parse(raw).map_err(|_| "invalid url".to_string())?;
+    if url.scheme() != "https" {
+        return Err("only https allowed".to_string());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("url with credentials not allowed".to_string());
+    }
+    if let Some(port) = url.port() {
+        if port != 443 {
+            return Err("non-standard port not allowed".to_string());
+        }
+    }
+    let Some(host) = url.host_str() else {
+        return Err("missing host".to_string());
+    };
+    if !HTTP_FETCH_ALLOWED_HOSTS.contains(&host) {
+        return Err("host not allowed".to_string());
+    }
+    Ok(url)
+}
+
+#[derive(serde::Deserialize)]
+struct HttpFetchRequest {
+    method: String,
+    url: String,
+    #[serde(default)]
+    headers: Vec<(String, String)>,
+    #[serde(default)]
+    body: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+struct HttpFetchResponse {
+    status: u16,
+    body: String,
+}
+
+/// Goi HTTP tu phia Rust (khong chiu CORS). Loi tra ve la chuoi chung
+/// chung — KHONG bao gom URL (URL co the chua key). Log chi ghi host
+/// + status, khong query.
+#[tauri::command]
+async fn http_fetch(req: HttpFetchRequest) -> Result<HttpFetchResponse, String> {
+    if !http_fetch_allowed_method(&req.method) {
+        return Err("method not allowed".to_string());
+    }
+    let url = http_fetch_allowed_url(&req.url)?;
+    let host = url.host_str().unwrap_or("").to_string();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(HTTP_FETCH_TIMEOUT_SECS))
+        .build()
+        .map_err(|_| "http client init failed".to_string())?;
+    let mut request = client.request(
+        req.method
+            .to_ascii_uppercase()
+            .parse()
+            .map_err(|_| "method not allowed".to_string())?,
+        url,
+    );
+    for (name, value) in &req.headers {
+        let lower = name.to_ascii_lowercase();
+        if lower == "host" || lower == "origin" || lower == "referer" {
+            continue;
+        }
+        request = request.header(name.as_str(), value.as_str());
+    }
+    if let Some(body) = req.body {
+        request = request.body(body);
+    }
+    let resp = request
+        .send()
+        .await
+        .map_err(|_| "http request failed".to_string())?;
+    let status = resp.status().as_u16();
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|_| "http response read failed".to_string())?;
+    if bytes.len() > HTTP_FETCH_MAX_BODY_BYTES {
+        return Err("http response too large".to_string());
+    }
+    eprintln!("[http_fetch] {host} -> {status}");
+    Ok(HttpFetchResponse {
+        status,
+        body: String::from_utf8_lossy(&bytes).into_owned(),
+    })
+}
+
+#[cfg(test)]
+mod http_fetch_tests {
+    use super::*;
+
+    #[test]
+    fn allowed_hosts_accepted() {
+        for host in HTTP_FETCH_ALLOWED_HOSTS {
+            assert!(
+                http_fetch_allowed_url(&format!("https://{host}/ping")).is_ok(),
+                "{host}"
+            );
+        }
+    }
+
+    #[test]
+    fn disallowed_urls_rejected() {
+        for raw in [
+            "http://api.twelvedata.com/ping",
+            "https://api.twelvedata.com.evil.com/ping",
+            "https://evilapi.twelvedata.com/ping",
+            "https://example.com/ping",
+            "https://api.twelvedata.com:8443/ping",
+            "https://user:pass@api.twelvedata.com/ping",
+            "not a url",
+        ] {
+            assert!(http_fetch_allowed_url(raw).is_err(), "{raw}");
+        }
+    }
+
+    #[test]
+    fn only_get_post_allowed() {
+        assert!(http_fetch_allowed_method("GET"));
+        assert!(http_fetch_allowed_method("post"));
+        assert!(!http_fetch_allowed_method("PUT"));
+        assert!(!http_fetch_allowed_method("DELETE"));
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
@@ -203,7 +384,8 @@ fn main() {
             credential_has,
             set_tray_alert_count,
             db_read,
-            db_write
+            db_write,
+            http_fetch
         ])
         .setup(|app| {
             // Menu tray: Hien thi/An, so canh bao dang chay, Thoat.

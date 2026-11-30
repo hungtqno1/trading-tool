@@ -15,6 +15,11 @@
  *   kèm URL (URL có thể chứa key) hay giá trị key.
  * - Mỗi lần bấm kiểm tra Twelve Data tốn 1 credit (1 lần gọi API);
  *   chỉ chạy khi người dùng bấm nút, có timeout 10 giây.
+ * - HOTFIX #2 (CORS, ADR-0031): khi chạy trong Tauri thật, fetch đi
+ *   qua lệnh Rust `http_fetch` (reqwest, không chịu CORS) vì AllTick
+ *   và FRED không trả Access-Control-Allow-Origin nên WebView2 chặn
+ *   fetch trình duyệt tới 2 host này; bản web demo vẫn dùng fetch
+ *   trình duyệt. fetchImpl tiêm tường minh (test) luôn được ưu tiên.
  */
 
 import { HttpError, fetchJson } from "@goldpulse/providers/src/base.js";
@@ -28,6 +33,12 @@ import { AllTickProvider } from "@goldpulse/providers/src/alltick.js";
 import { OandaProvider } from "@goldpulse/providers/src/oanda.js";
 import { GoldApiProvider } from "@goldpulse/providers/src/goldapi.js";
 import { CoinGeckoProvider } from "@goldpulse/providers/src/coingecko.js";
+import {
+  defaultInvoke,
+  isTauriRuntime,
+  type TauriInvokeFn,
+} from "../credentials/tauriCredentialStore.js";
+import { createTauriFetch } from "./tauriHttp.js";
 import { CREDENTIAL_GROUPS, canCheckConnection } from "./settingsLogic.js";
 
 export type ConnectionCheckResult = { ok: true; detail: string } | { ok: false; reason: string };
@@ -37,6 +48,10 @@ export interface ConnectionCheckOptions {
   nowMs?: number;
   /** Timeout cho 1 lần kiểm tra (mặc định 10.000 ms). */
   timeoutMs?: number;
+  /** Invoke Tauri (tiêm cho test); mặc định defaultInvoke. */
+  invokeFn?: TauriInvokeFn;
+  /** Tiêm cho test; mặc định đọc __TAURI_INTERNALS__ thật. */
+  isTauri?: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -210,7 +225,11 @@ export async function testProviderConnection(
   const gate = canCheckConnection(provider, configured);
   if (!gate.ok) return { ok: false, reason: gate.reason };
 
-  const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
+  const fetchImpl =
+    opts.fetchImpl ??
+    ((opts.isTauri ?? isTauriRuntime())
+      ? createTauriFetch(opts.invokeFn ?? defaultInvoke)
+      : globalThis.fetch);
   const nowMs = opts.nowMs ?? Date.now();
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const apiKeys = createApiKeyStore(store);
