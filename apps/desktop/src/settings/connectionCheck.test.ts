@@ -213,3 +213,81 @@ describe("testProviderConnection — loi khong lo key", () => {
     });
   });
 });
+
+describe("testProviderConnection — duong Rust khi chay trong Tauri (HOTFIX #2, CORS)", () => {
+  /** Invoke mock: tra JSON theo URL trong req, ghi lai moi lan goi. */
+  function mockInvoke(): {
+    invokeFn: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+    calls: Array<{ cmd: string; url: string; method: string }>;
+  } {
+    const calls: Array<{ cmd: string; url: string; method: string }> = [];
+    const invokeFn = async (cmd: string, args?: Record<string, unknown>): Promise<unknown> => {
+      const req = (args?.req ?? {}) as { method?: string; url?: string };
+      calls.push({ cmd, url: String(req.url ?? ""), method: String(req.method ?? "") });
+      return { status: 200, body: JSON.stringify(okPayload(String(req.url ?? "")).body) };
+    };
+    return { invokeFn, calls };
+  }
+
+  it("AllTick + FRED qua http_fetch -> ok:true, khong dung fetch trinh duyet", async () => {
+    const store = await configuredStore();
+    for (const provider of ["AllTick", "FRED"] as const) {
+      const { invokeFn, calls } = mockInvoke();
+      const result = await testProviderConnection(provider, store, {
+        isTauri: true,
+        invokeFn,
+        nowMs: NOW_MS,
+      });
+      expect(result).toMatchObject({ ok: true });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.cmd).toBe("http_fetch");
+      if (provider === "AllTick") expect(calls[0]?.url).toContain("quote.alltick.co");
+      if (provider === "FRED") expect(calls[0]?.url).toContain("api.stlouisfed.org");
+    }
+  });
+
+  it("ca 8 nhom deu di qua http_fetch khi isTauri:true", async () => {
+    const store = await configuredStore();
+    for (const provider of GROUPS) {
+      const { invokeFn, calls } = mockInvoke();
+      const result = await testProviderConnection(provider, store, {
+        isTauri: true,
+        invokeFn,
+        nowMs: NOW_MS,
+      });
+      expect(result).toMatchObject({ ok: true });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.cmd).toBe("http_fetch");
+    }
+  });
+
+  it("fetchImpl tiem tuong minh duoc uu tien hon duong Rust", async () => {
+    const store = await configuredStore();
+    const { invokeFn, calls } = mockInvoke();
+    const { fetchImpl } = mockFetch(okPayload);
+    const result = await testProviderConnection("AllTick", store, {
+      fetchImpl,
+      isTauri: true,
+      invokeFn,
+      nowMs: NOW_MS,
+    });
+    expect(result).toMatchObject({ ok: true });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("invoke loi -> ok:false, ly do chung chung, khong lo key", async () => {
+    const store = await configuredStore();
+    const invokeFn = async (): Promise<unknown> => {
+      throw new Error("host not allowed");
+    };
+    const result = await testProviderConnection("FRED", store, {
+      isTauri: true,
+      invokeFn,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toBe("Không kết nối được — kiểm tra mạng rồi thử lại");
+      expect(result.reason).not.toContain(FAKE_KEY);
+    }
+  });
+});
