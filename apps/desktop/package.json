@@ -16,6 +16,7 @@
     "@goldpulse/backtest": "workspace:*",
     "@goldpulse/core": "workspace:*",
     "@goldpulse/indicators": "workspace:*",
+    "@goldpulse/licensing": "workspace:*",
     "@goldpulse/providers": "workspace:*",
     "@goldpulse/updater": "workspace:*",
     "@tauri-apps/api": "^2.13.0",
