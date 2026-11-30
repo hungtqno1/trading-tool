@@ -3,9 +3,11 @@ import type { CredentialId } from "@goldpulse/providers/src/credentials.js";
 import {
   allDataKeysConfigured,
   canCheckConnection,
+  clearCheckResultForField,
   computeMissingKeys,
   fieldDef,
   groupOf,
+  isEscapeKey,
   savedWhereNote,
   storageNote,
   validateFieldValue,
@@ -146,5 +148,34 @@ describe("storageNote / savedWhereNote (bao ro luu o dau)", () => {
     );
     expect(savedWhereNote("session", false)).toContain("bộ nhớ phiên");
     expect(savedWhereNote("session", true)).toContain("không lưu key");
+  });
+});
+
+describe("hotfix CSP/Settings — xoa ket qua kiem tra cu + phim Esc", () => {
+  it("Luu/Xoa key cua field thi xoa ket qua cua nhom do, giu nhom khac", () => {
+    const results = {
+      "Twelve Data": { ok: true, detail: "OK cu" },
+      AllTick: { ok: false, reason: "Loi cu" },
+    };
+    const next = clearCheckResultForField(results, "twelvedata");
+    expect(next).toEqual({ AllTick: { ok: false, reason: "Loi cu" } });
+    // Khong sua record goc.
+    expect(results).toEqual({
+      "Twelve Data": { ok: true, detail: "OK cu" },
+      AllTick: { ok: false, reason: "Loi cu" },
+    });
+    // Field thu 2 cua cung nhom (OANDA) cung xoa dung nhom.
+    const oanda = clearCheckResultForField(
+      { OANDA: { ok: true, detail: "OK cu" }, Telegram: { ok: true, detail: "OK" } },
+      "oanda-account",
+    );
+    expect(oanda).toEqual({ Telegram: { ok: true, detail: "OK" } });
+  });
+
+  it("chi phim Escape moi dong modal", () => {
+    expect(isEscapeKey("Escape")).toBe(true);
+    expect(isEscapeKey("Esc")).toBe(false);
+    expect(isEscapeKey("Enter")).toBe(false);
+    expect(isEscapeKey("")).toBe(false);
   });
 });
