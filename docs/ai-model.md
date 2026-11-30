@@ -273,6 +273,34 @@ bất kỳ định nghĩa hợp lý nào đã thử; đề xuất mục tiêu th
 (Δ ≥ +3 điểm trên ≥ 4 tuần held-out không trùng lặp, hoặc đổi bài
 toán) xem ADR-0011 và báo cáo thử nghiệm mục 8.
 
+### 1.9. Vòng cải thiện AI 2 (2026-11-30) — KHÔNG TÍCH HỢP, giữ v1
+
+Tiêu chí tích hợp (không hạ chuẩn): accuracy ≥ 80% trên tập đã dự
+báo, coverage ≥ 5%, Δ ≥ +3 điểm so với baseline tính trên CÙNG tập
+đã dự báo, ≥ 4 tuần held-out không trùng lặp, n ≥ 100, cận dưới
+Wilson ≥ 70%. Dữ liệu: BTC/ETH mỗi loại 1.051.200 nến M1, 2 năm,
+22 fold walk-forward (88 tuần held-out/symbol); vàng 2.530.315 nến
+M1, 6,6 năm (2020-04-06 → 2026-11-30, toàn bộ lịch sử Twelve Data),
+82 fold (328 tuần held-out). Chi tiết đầy đủ:
+`docs/ai-improvement-v2-data.md` (Bước A), `-selective.md` (B1),
+`-long.md` / `-long-gold.md` (B2), `-vol.md` / `-vol-gold.md` (B3);
+biên bản + kiểm chứng độc lập Bước C:
+`docs/bien-ban-ban-giao-cai-thien-ai-v2.md`; ADR-0030.
+
+| Hướng                                    | Số tốt nhất (held-out)                                                                                                                            | Kết luận  |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| B1 dự báo có chọn lọc (Platt H=60 τ=0,5) | BTC+ETH: acc 0,5111 / 198.541 mẫu, Δ +0,0307; vàng full: acc 0,4947, Δ −0,0053 (thua cả baseline)                                                 | KHÔNG ĐẠT |
+| B2 khung dài H1/H4                       | M1-H5 tốt nhất: ETH Δ +1,69pp (acc 0,3994); H1-H1 Δ = 0,00; chân trời dài Δ −5 đến −8pp                                                           | KHÔNG ĐẠT |
+| B3 đổi bài toán                          | Biến động BTC: acc 0,6152, Δ +0,0314 (tín hiệu thật đầu tiên, nhưng không tái lập trên ETH/vàng); đảo chiều BTC acc 0,8328 nhưng Δ = 0,0000 (bẫy) | KHÔNG ĐẠT |
+
+**Quyết định giữ v1 (ADR-0030).** Không hướng nào đạt tiêu chí;
+điểm chặn ở mọi nơi là accuracy 80%. `ai-trend` vẫn
+`weights-v1.json`, H = 5. Vòng 2 không tạo file trọng số mới
+(`weights-v2.json` vòng 1 vẫn loại, không tích hợp lại). AI ở gói
+Free với nhãn tham khảo, không vào Pro dưới bất kỳ hình thức nào
+(kể cả beta). Hợp đồng abstention trong kiến trúc R3 vẫn để dành
+cho vòng sau nếu có mô hình đạt chuẩn.
+
 ---
 
 ## 2. Chỉ báo AI chấm điểm tín hiệu — `ai-score`
