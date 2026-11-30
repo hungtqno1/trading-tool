@@ -267,6 +267,36 @@ v3) được tích hợp vào TypeScript thì phải backtest lại từ đầu 
 harness này (mở rộng `eval.ts` cho đúng horizon/symbol) và ghi
 thành mục mới, không sửa các bảng v1.
 
+## 6b. Số liệu Vòng cải thiện AI 2 (2026-11-30) — ĐO BẰNG PYTHON, KHÔNG PHẢI HARNESS NÀY
+
+> **Phân biệt rõ:** mọi số Vòng 2 dưới đây được đo bằng script
+> Python `scripts/train_ai_trend_v3_*.py` trên dữ liệu BTC/ETH 2 năm
+> và vàng 6,6 năm, **KHÔNG phải bằng harness TypeScript `eval.ts`**.
+> Harness `eval.ts` vẫn chỉ bao BTC / H=5 / `weights-v1.json` (mục
+> 1–5 ở trên, không đổi). Không có test TypeScript nào chạy mô hình
+> Vòng 2; Vòng 2 không tạo file trọng số mới. Báo cáo đầy đủ:
+> `docs/ai-improvement-v2-*.md`; biên bản + kiểm chứng độc lập Bước C:
+> `docs/bien-ban-ban-giao-cai-thien-ai-v2.md`; quyết định giữ v1:
+> `docs/adr/0030-ai-v2-khong-tich-hop.md`.
+
+**Kết quả tốt nhất mỗi hướng (held-out walk-forward, đã kiểm chứng
+độc lập từ JSON):**
+
+| Hướng                                    | Số tốt nhất                                                                                                                                                 | Kết luận  |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| B1 dự báo có chọn lọc (Platt H=60 τ=0,5) | BTC+ETH: acc 0,5111 / 198.541 mẫu, coverage 11,2%, baseline 0,4804, Δ +0,0307, Wilson [0,5089, 0,5133]; vàng full 6,6y: acc 0,4947 / 437.192 mẫu, Δ −0,0053 | KHÔNG ĐẠT |
+| B2 khung dài                             | M1-H5: ETH Δ +1,69pp (acc 0,3994), BTC +1,00pp, vàng +0,32pp; H1-H1 Δ = 0,00; H1-H24/H4-H6 Δ −5 đến −8pp                                                    | KHÔNG ĐẠT |
+| B3 đổi bài toán                          | Biến động BTC: acc 0,6152, Δ +0,0314 [CI +0,0305, +0,0322], 20/22 fold +; đảo chiều BTC acc 0,8328 nhưng Δ = 0,0000 (bẫy)                                   | KHÔNG ĐẠT |
+
+**Diễn giải:** không hướng nào đạt tiêu chí tích hợp (accuracy
+≥ 80% + coverage ≥ 5% + Δ ≥ +3 điểm trên cùng tập + ≥ 4 tuần
+held-out + Wilson cận dưới ≥ 70%), nên **không tích hợp**
+(ADR-0030). Các số v1 trong mục 1–5 và file
+`fixtures/reference/ai_backtest_heldout.json` **không thay đổi**.
+Nếu sau này một mô hình Vòng 2 (hoặc v3) được tích hợp vào
+TypeScript thì phải backtest lại từ đầu bằng harness này và ghi
+thành mục mới, không sửa các bảng v1.
+
 ## 7. Tệp liên quan
 
 - Harness: `packages/indicators/src/ai/eval.ts`
