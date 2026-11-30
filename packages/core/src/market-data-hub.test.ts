@@ -42,6 +42,8 @@ class FakeProvider implements IMarketDataProvider {
   private tickHandler: ((t: Tick) => void) | null = null;
   historyData: Candle[] = [];
   historyCalls: { from: number; to: number }[] = [];
+  /** history() throw neu true (test loi preload, HOTFIX #2 ADR-0032). */
+  historyThrows = false;
   /** serverTime() tra gia tri nay neu dat; null thi tra Date.now(). */
   serverTimeValue: number | null = null;
   /** serverTime() throw neu true (test loi dong bo clock). */
@@ -83,6 +85,7 @@ class FakeProvider implements IMarketDataProvider {
 
   async history(_symbol: string, _tf: "1m", from: number, to: number): Promise<Candle[]> {
     this.historyCalls.push({ from, to });
+    if (this.historyThrows) throw new Error("fake history loi");
     return this.historyData.filter((c) => c.ts >= from && c.ts <= to).map((c) => ({ ...c }));
   }
 
@@ -593,6 +596,106 @@ describe("GĐ6 — loc nen filler cuoi tuan khi preload history (ADR-0025)", () 
       ),
     ).toBe(false);
     expect(m1.filter((c) => c.ts < Date.UTC(2026, 10, 28, 0, 0, 0))).toHaveLength(10);
+    await hub.stop("XAUUSD");
+  });
+});
+
+describe("HOTFIX #2 — preload lich su theo tung lan start (ADR-0032)", () => {
+  /** Nen M1 gia lap: open thay doi moi phut de bo loc weekend-filler khong loai nen nao. */
+  function syntheticCandles(firstTs: number, count: number): Candle[] {
+    const out: Candle[] = [];
+    for (let i = 0; i < count; i++) {
+      const o = 2600 + i * 0.01;
+      out.push({
+        ts: firstTs + i * MIN,
+        o,
+        h: o + 0.05,
+        l: o - 0.05,
+        c: o + 0.02,
+        v: 10,
+        closed: true,
+      });
+    }
+    return out;
+  }
+
+  it("live: preload mac dinh 5000 nen M1 + M9 co nen cu (FR-02)", async () => {
+    const { hub } = makeHub();
+    const provider = new FakeProvider();
+    provider.serverTimeValue = MONDAY; // thu Hai 30/11/2026 12:00 UTC
+    // Nen dau lech +30s so voi moc from (hub lay now sau khi sync clock
+    // nen from lech vai ms — tranh truong hop nen dung moc bien bi loc mat).
+    provider.historyData = syntheticCandles(MONDAY - 5000 * MIN + 30_000, 5000);
+    await hub.start("XAUUSD", provider);
+    expect(provider.historyCalls).toHaveLength(1);
+    expect(provider.historyCalls[0]?.from).toBeLessThanOrEqual(MONDAY - 5000 * MIN + 30_000);
+    expect(provider.historyCalls[0]?.to).toBeGreaterThanOrEqual(MONDAY - MIN);
+    const m1 = hub.candles("XAUUSD", 1);
+    expect(m1).toHaveLength(5000);
+    expect(m1[0]?.ts).toBe(MONDAY - 5000 * MIN + 30_000);
+    const m9 = hub.candles("XAUUSD", 9);
+    expect(m9).toHaveLength(556);
+    expect(m9[0]?.ts).toBe(Date.UTC(2026, 10, 27, 0, 36, 0));
+    expect(m9[555]?.ts).toBe(Date.UTC(2026, 10, 30, 11, 51, 0));
+    expect(hub.getSourceState("XAUUSD").historyFailed).toBe(false);
+    await hub.stop("XAUUSD");
+  });
+
+  it("per-start preload=false thang constructor mac dinh true (demo replay)", async () => {
+    const { hub } = makeHub();
+    const provider = new FakeProvider();
+    provider.serverTimeValue = MONDAY;
+    provider.historyData = syntheticCandles(MONDAY - 120 * MIN + 30_000, 120);
+    await hub.start("XAUUSD", provider, { preloadHistory: false });
+    expect(provider.historyCalls).toHaveLength(0);
+    expect(hub.candles("XAUUSD", 1)).toHaveLength(0);
+    expect(hub.getSourceState("XAUUSD").historyFailed).toBe(false);
+    await hub.stop("XAUUSD");
+  });
+
+  it("per-start preload=true thang constructor false (live) — 120 nen + M9 co nen cu", async () => {
+    const { hub } = makeHub({ preloadHistory: false, historyCount: 120 });
+    const provider = new FakeProvider();
+    provider.serverTimeValue = Date.UTC(2026, 10, 30, 10, 0, 0);
+    provider.historyData = syntheticCandles(Date.UTC(2026, 10, 30, 8, 0, 30), 120);
+    await hub.start("XAUUSD", provider, { preloadHistory: true });
+    expect(provider.historyCalls).toHaveLength(1);
+    const m1 = hub.candles("XAUUSD", 1);
+    expect(m1).toHaveLength(120);
+    const m9 = hub.candles("XAUUSD", 9);
+    expect(m9).toHaveLength(14);
+    expect(m9[0]?.ts).toBe(Date.UTC(2026, 10, 30, 7, 57, 0));
+    expect(hub.getSourceState("XAUUSD").historyFailed).toBe(false);
+    await hub.stop("XAUUSD");
+  });
+
+  it("history loi: start van thanh cong, m1 rong, historyFailed=true (khong throw, khong im lang)", async () => {
+    const { hub } = makeHub();
+    const provider = new FakeProvider();
+    provider.serverTimeValue = MONDAY;
+    provider.historyThrows = true;
+    await hub.start("XAUUSD", provider);
+    expect(provider.historyCalls).toHaveLength(1);
+    expect(hub.candles("XAUUSD", 1)).toHaveLength(0);
+    expect(hub.getSourceState("XAUUSD").historyFailed).toBe(true);
+    // Tick live sau do van tich nen binh thuong.
+    provider.emitTick({ symbol: "XAUUSD", ts: MONDAY, last: 3670, bid: 3670 });
+    expect(hub.candles("XAUUSD", 1)).toHaveLength(1);
+    await hub.stop("XAUUSD");
+  });
+
+  it("start lai sau loi: preload thanh cong thi historyFailed tro ve false", async () => {
+    const { hub } = makeHub();
+    const provider = new FakeProvider();
+    provider.serverTimeValue = MONDAY;
+    provider.historyThrows = true;
+    await hub.start("XAUUSD", provider);
+    expect(hub.getSourceState("XAUUSD").historyFailed).toBe(true);
+    provider.historyThrows = false;
+    provider.historyData = syntheticCandles(MONDAY - 10 * MIN + 30_000, 10);
+    await hub.start("XAUUSD", provider);
+    expect(hub.candles("XAUUSD", 1)).toHaveLength(10);
+    expect(hub.getSourceState("XAUUSD").historyFailed).toBe(false);
     await hub.stop("XAUUSD");
   });
 });

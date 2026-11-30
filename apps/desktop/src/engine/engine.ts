@@ -52,11 +52,15 @@ import { openDesktopStorage, type DesktopStorage } from "./sqlite-store.js";
 /**
  * Engine GD3 muc 2 — noi store <-> Hub/provider, singleton.
  * Demo: MemoryReplayProvider + fixture (4 tick/nen M1, ohlcTicks — xem
- * DEMO_SPEED_MS_PER_TICK), Hub preloadHistory false, toc do ~48 ms/nen.
+ * DEMO_SPEED_MS_PER_TICK), Hub KHONG preload lich su (replay tu dung
+ * nen), toc do ~48 ms/nen.
  * Live: Binance cho coin; vang/bac (XAUUSD/XAGUSD) qua Twelve Data KHI
  * CO KEY — key nhap o man Cai dat GD5, luu Windows Credential Manager
- * (NFR-08). Chua co key thi vang live bao thieu key (den do + note),
- * KHONG tu dung du lieu khac ma khong ghi ro.
+ * (NFR-08). Live PRELOAD 5000 nen M1 khi start symbol (FR-02, HOTFIX
+ * #2 bo sung, ADR-0032) — truoc day engine tao Hub voi
+ * preloadHistory: false nen chart live chi co nen dang chay. Chua co
+ * key thi vang live bao thieu key (den do + note), KHONG tu dung du
+ * lieu khac ma khong ghi ro.
  *
  * GD4 (nhom D): noi AlertEngine + NotificationDispatcher cua
  * packages/alerts vao engine — xem ADR-0015.
@@ -68,6 +72,9 @@ import { openDesktopStorage, type DesktopStorage } from "./sqlite-store.js";
 export const MISSING_TWELVE_DATA_KEY_NOTE =
   "Chưa có key Twelve Data — vàng chưa lấy được dữ liệu live";
 export const DEMO_NOTE = "Dữ liệu mẫu (demo) — không phải giá thật";
+/** HOTFIX #2 bo sung (ADR-0032): preload lich su live that bai — chart chi co nen live tu luc mo app. */
+export const HISTORY_LOAD_FAILED_NOTE =
+  "Chưa tải được lịch sử — chart chỉ có nến live từ lúc mở app; kiểm tra mạng/key rồi mở lại mã này";
 
 const GOLD_SYMBOLS = new Set(["XAUUSD", "XAGUSD"]);
 /**
@@ -289,7 +296,12 @@ class Engine implements EngineHandle {
   private readonly alertPumpBarTs = new Map<string, number | null>();
 
   constructor() {
-    this.hub = new MarketDataHub(this.bus, this.clock, { preloadHistory: false });
+    // HOTFIX #2 bo sung (ADR-0032): preload lich su duoc quyet dinh
+    // theo tung lan startSymbol (live = true, demo replay = false) —
+    // khong khoa cung o constructor nua. Truoc day Hub duoc tao voi
+    // preloadHistory: false nen chart live chi co nen dang chay.
+    // (this.mode duoc gan ngay sau day; startSymbol doc mode luc goi.)
+    this.hub = new MarketDataHub(this.bus, this.clock);
     this.mode = isTauri() ? "live" : "demo";
     if (useAppStore.getState().sourceMode !== this.mode) {
       useAppStore.getState().setSourceMode(this.mode);
@@ -454,7 +466,12 @@ class Engine implements EngineHandle {
     }
     const provider = this.createProvider(symbol);
     try {
-      await this.hub.start(symbol, provider);
+      // HOTFIX #2 bo sung (ADR-0032): live preload 5000 nen M1 (FR-02);
+      // demo replay KHONG preload (tick replay tu dung nen, preload se
+      // lam tick cho phut da co trong lich su bi bo qua vi "tre").
+      // Chuyen Demo<->Live di qua syncNow: stop het symbol cu roi
+      // startSymbol lai nen preload luon dung theo mode moi.
+      await this.hub.start(symbol, provider, { preloadHistory: this.mode === "live" });
     } catch (err) {
       const message = err instanceof Error ? err.message : "Lỗi kết nối";
       useAppStore.getState().setSourceState(symbol, {
@@ -862,6 +879,11 @@ class Engine implements EngineHandle {
     if (this.mode === "demo") return DEMO_NOTE;
     if (GOLD_SYMBOLS.has(symbol) && !this.hasTwelveDataKey) {
       return MISSING_TWELVE_DATA_KEY_NOTE;
+    }
+    // HOTFIX #2 bo sung (ADR-0032): preload lich su that bai thi bao
+    // ro cho nguoi dung thay vi im lang (hub van chay voi nen live).
+    if (this.hub.getSourceState(symbol).historyFailed) {
+      return HISTORY_LOAD_FAILED_NOTE;
     }
     return "";
   }
