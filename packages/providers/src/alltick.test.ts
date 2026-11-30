@@ -128,7 +128,7 @@ describe("AllTickProvider", () => {
         ret: 200,
         msg: "ok",
         data: {
-          tick_list: [{ code: "XAUUSD", seq: "1", tick_time: T0, price: "2650.5", volume: "10" }],
+          tick_list: [{ code: "GOLD", seq: "1", tick_time: T0, price: "2650.5", volume: "10" }],
         },
       });
     };
@@ -141,7 +141,19 @@ describe("AllTickProvider", () => {
     const body = JSON.parse(String(seen[0]?.init?.body ?? "{}")) as {
       data?: { symbol_list?: Array<{ code?: string }> };
     };
-    expect(body.data?.symbol_list).toEqual([{ code: "XAUUSD" }]);
+    // HOTFIX #3: ma vang mac dinh la GOLD (da xac minh live 30/11/2026:
+    // GOLD tra ret 200; XAUUSD tra ret 604 "code unauthorized").
+    expect(body.data?.symbol_list).toEqual([{ code: "GOLD" }]);
+  });
+
+  it("serverTime: payload ret 604 -> HttpError 604 'code unauthorized' (HOTFIX #3)", async () => {
+    const fetchImpl = async () => jsonResponse(200, { ret: 604, msg: "code unauthorized" });
+    const p = makeProvider({ fetchImpl });
+    await expect(p.serverTime()).rejects.toMatchObject({
+      name: "HttpError",
+      status: 604,
+      message: "code unauthorized",
+    });
   });
 
   it("serverTime: payload ret != 200 -> HttpError, khong lo key", async () => {
@@ -207,7 +219,7 @@ describe("AllTickProvider", () => {
       };
     };
     expect(q1.data).toEqual({
-      code: "XAUUSD",
+      code: "GOLD", // HOTFIX #3: ma vang mac dinh la GOLD, khong phai XAUUSD
       kline_type: 1,
       kline_timestamp_end: T0 + 120_000,
       query_kline_num: 500,
@@ -224,18 +236,20 @@ describe("AllTickProvider", () => {
     ]);
   });
 
-  it("history dung ban do ma cau hinh duoc (XAUUSD -> GOLD) va nguoc lai", async () => {
+  it("history dung ban do ma cau hinh duoc (ghi de GOLD mac dinh -> XAUUSD)", async () => {
     const urls: string[] = [];
     const fetchImpl = async (url: string) => {
       urls.push(url);
       return jsonResponse(200, { ret: 200, data: { kline_list: [] } });
     };
-    const p = makeProvider({ fetchImpl, symbolCodes: { XAUUSD: "GOLD" } });
+    // HOTFIX #3: mac dinh da la GOLD; tai khoan nao dung XAUUSD thi ghi de
+    // { XAUUSD: "XAUUSD" } — co che override van hoat dong.
+    const p = makeProvider({ fetchImpl, symbolCodes: { XAUUSD: "XAUUSD" } });
     await p.history("XAUUSD", "1m", T0, T0);
     const q = JSON.parse(decodeURIComponent(urls[0]!.split("/v1/kline/")[1] ?? "{}")) as {
       data?: { code?: string };
     };
-    expect(q.data?.code).toBe("GOLD");
+    expect(q.data?.code).toBe("XAUUSD");
   });
 
   it("subscribe: WS gui cmd 22004 voi toan bo danh sach, parse tick cmd 22998, bo qua cmd khac", async () => {
@@ -252,11 +266,11 @@ describe("AllTickProvider", () => {
       symbol_list?: Array<{ code?: string }>;
     };
     expect(sub.cmd_id).toBe(22004);
-    expect(sub.symbol_list).toEqual([{ code: "XAUUSD" }, { code: "BTCUSDT" }]);
+    expect(sub.symbol_list).toEqual([{ code: "GOLD" }, { code: "BTCUSDT" }]);
     const now = Date.now();
     ws.receive({
       cmd_id: 22998,
-      data: { code: "XAUUSD", seq: "7", tick_time: now - 50, price: "2650.5", volume: "1.5" },
+      data: { code: "GOLD", seq: "7", tick_time: now - 50, price: "2650.5", volume: "1.5" },
     });
     ws.receive({ cmd_id: 22001, seq_id: 1 }); // heartbeat tra loi: bo qua
     ws.receive("{khong phai json");

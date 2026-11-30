@@ -21,9 +21,10 @@ export interface AllTickProviderOptions {
   symbols?: string[];
   /**
    * Ban do ma: symbol cua app -> code AllTick.
-   * CHUA XAC MINH dut khoat ma vang tren bang ma chinh thuc (pattern `XAU*`):
-   * mac dinh thu `XAUUSD`; neu tai khoan dung `GOLD` thi truyen
-   * `{ XAUUSD: "GOLD" }`. Xem ADR-0005.
+   * HOTFIX #3 (30/11/2026, da xac minh live): ma vang mac dinh la `GOLD`
+   * (tra ret 200, gia 3666.83); `XAUUSD` tra ret 604 "code unauthorized".
+   * Tai khoan nao dung `XAUUSD` thi truyen `{ XAUUSD: "XAUUSD" }`.
+   * Ma bac `XAGUSD` CHUA xac minh live — giu nguyen, can kiem tra rieng.
    */
   symbolCodes?: Record<string, string>;
   restBase?: string;
@@ -34,7 +35,7 @@ export interface AllTickProviderOptions {
 
 const DEFAULT_SYMBOLS = ["XAUUSD", "XAGUSD", "BTCUSDT", "ETHUSDT"];
 const DEFAULT_CODES: Record<string, string> = {
-  XAUUSD: "XAUUSD",
+  XAUUSD: "GOLD",
   XAGUSD: "XAGUSD",
   BTCUSDT: "BTCUSDT",
   ETHUSDT: "ETHUSDT",
