@@ -1,0 +1,2298 @@
+{
+  "basic": {
+    "file": "xauusd_m1_multiyear.csv",
+    "candles": 2530315,
+    "start_utc": "2020-04-06T06:40:00Z",
+    "end_utc": "2026-11-30T00:00:00Z",
+    "start_ts_ms": 1586155200000,
+    "end_ts_ms": 1795996800000,
+    "strictly_increasing": true,
+    "duplicates": 0,
+    "null_ohlc": 0,
+    "ohlc_valid": true,
+    "volume_all_zero": true,
+    "volume_nonzero_count": 0,
+    "close_first": 1627.89001,
+    "close_last": 3695.2206,
+    "close_min": 1615.069946,
+    "close_max": 5593.15241
+  },
+  "overlap_45d": {
+    "gold_45d_candles": 65623,
+    "gold_45d_start_utc": "2026-10-15T00:00:00Z",
+    "gold_45d_end_utc": "2026-11-29T13:42:00Z",
+    "overlap_candles": 65623,
+    "overlap_start_utc": "2026-10-15T00:00:00Z",
+    "overlap_end_utc": "2026-11-29T13:42:00Z",
+    "mismatch_open_or_close": 0,
+    "max_abs_close_diff": 0.0,
+    "multiyear_candles_inside_45d_range_not_in_45d_file": 0
+  },
+  "anchor_2022_check": {
+    "old_anchor_utc": "2022-04-05T03:11:00Z",
+    "candles_from_2022_04_05_00_00": 1830191,
+    "candles_from_2022_04_05_03_11": 1830000,
+    "candles_in_2022_04_05_00_00_to_03_11": 191,
+    "window_00_00_to_03_11_continuous_1min": true,
+    "window_first_ts": "2022-04-05T00:00:00Z",
+    "window_last_ts": "2022-04-05T03:10:00Z",
+    "old_4y6_file_candles": 1830000,
+    "difference_vs_old_4y6_file": 0,
+    "conclusion": "191 nen chen la 191 phut 00:00-03:10 ngay 2022-04-05 (cua so lien tuc, khong lo) — file moi bat dau ngay tu 00:00 thay vi 03:11; phan tu 03:11 tro di khop dung so nen file 4,6 nam cu"
+  },
+  "gaps": {
+    "gap_count": 8659,
+    "total_missing_candles": 967046,
+    "by_kind": {
+      "weekend": 300,
+      "holiday": 2,
+      "long_outage": 1,
+      "daily_break": 1013,
+      "scattered": 7343
+    },
+    "missing_candles_by_kind": {
+      "weekend": 866038,
+      "holiday": 3198,
+      "long_outage": 3950,
+      "daily_break": 61640,
+      "scattered": 32220
+    },
+    "largest_gaps": [
+      {
+        "after_ts": 1608834600000,
+        "after_iso": "2020-12-24T18:30:00Z",
+        "next_ts": 1609110000000,
+        "next_iso": "2020-12-27T23:00:00Z",
+        "gap_minutes": 4590,
+        "missing_candles": 4589,
+        "kind": "weekend",
+        "first_missing_hour_utc": 18
+      },
+      {
+        "after_ts": 1609441200000,
+        "after_iso": "2020-12-31T19:00:00Z",
+        "next_ts": 1609714800000,
+        "next_iso": "2021-01-03T23:00:00Z",
+        "gap_minutes": 4560,
+        "missing_candles": 4559,
+        "kind": "weekend",
+        "first_missing_hour_utc": 19
+      },
+      {
+        "after_ts": 1703275140000,
+        "after_iso": "2023-12-22T19:59:00Z",
+        "next_ts": 1703545260000,
+        "next_iso": "2023-12-25T23:01:00Z",
+        "gap_minutes": 4502,
+        "missing_candles": 4501,
+        "kind": "weekend",
+        "first_missing_hour_utc": 20
+      },
+      {
+        "after_ts": 1703879940000,
+        "after_iso": "2023-12-29T19:59:00Z",
+        "next_ts": 1704150060000,
+        "next_iso": "2024-01-01T23:01:00Z",
+        "gap_minutes": 4502,
+        "missing_candles": 4501,
+        "kind": "weekend",
+        "first_missing_hour_utc": 20
+      },
+      {
+        "after_ts": 1671825540000,
+        "after_iso": "2022-12-23T19:59:00Z",
+        "next_ts": 1672095600000,
+        "next_iso": "2022-12-26T23:00:00Z",
+        "gap_minutes": 4501,
+        "missing_candles": 4500,
+        "kind": "weekend",
+        "first_missing_hour_utc": 20
+      },
+      {
+        "after_ts": 1672430340000,
+        "after_iso": "2022-12-30T19:59:00Z",
+        "next_ts": 1672700400000,
+        "next_iso": "2023-01-02T23:00:00Z",
+        "gap_minutes": 4501,
+        "missing_candles": 4500,
+        "kind": "weekend",
+        "first_missing_hour_utc": 20
+      },
+      {
+        "after_ts": 1711659540000,
+        "after_iso": "2024-03-28T20:59:00Z",
+        "next_ts": 1711922700000,
+        "next_iso": "2024-03-31T22:05:00Z",
+        "gap_minutes": 4386,
+        "missing_candles": 4385,
+        "kind": "weekend",
+        "first_missing_hour_utc": 21
+      },
+      {
+        "after_ts": 1586465940000,
+        "after_iso": "2020-04-09T20:59:00Z",
+        "next_ts": 1586728800000,
+        "next_iso": "2020-04-12T22:00:00Z",
+        "gap_minutes": 4381,
+        "missing_candles": 4380,
+        "kind": "weekend",
+        "first_missing_hour_utc": 21
+      },
+      {
+        "after_ts": 1617310740000,
+        "after_iso": "2021-04-01T20:59:00Z",
+        "next_ts": 1617573600000,
+        "next_iso": "2021-04-04T22:00:00Z",
+        "gap_minutes": 4381,
+        "missing_candles": 4380,
+        "kind": "weekend",
+        "first_missing_hour_utc": 21
+      },
+      {
+        "after_ts": 1640296740000,
+        "after_iso": "2021-12-23T21:59:00Z",
+        "next_ts": 1640559600000,
+        "next_iso": "2021-12-26T23:00:00Z",
+        "gap_minutes": 4381,
+        "missing_candles": 4380,
+        "kind": "weekend",
+        "first_missing_hour_utc": 22
+      }
+    ],
+    "by_month": {
+      "2020-04": {
+        "daily_break": 15,
+        "weekend": 3,
+        "scattered": 6
+      },
+      "2020-05": {
+        "scattered": 9,
+        "weekend": 5,
+        "daily_break": 15
+      },
+      "2020-06": {
+        "daily_break": 18,
+        "scattered": 3,
+        "weekend": 4
+      },
+      "2020-07": {
+        "daily_break": 18,
+        "weekend": 5,
+        "scattered": 6
+      },
+      "2020-08": {
+        "daily_break": 17,
+        "scattered": 2,
+        "weekend": 4
+      },
+      "2020-09": {
+        "daily_break": 17,
+        "weekend": 4,
+        "scattered": 8
+      },
+      "2020-10": {
+        "daily_break": 17,
+        "weekend": 5,
+        "scattered": 5
+      },
+      "2020-11": {
+        "daily_break": 16,
+        "scattered": 10,
+        "weekend": 4
+      },
+      "2020-12": {
+        "scattered": 7,
+        "daily_break": 17,
+        "weekend": 5
+      },
+      "2021-01": {
+        "daily_break": 15,
+        "scattered": 4,
+        "weekend": 4
+      },
+      "2021-02": {
+        "daily_break": 15,
+        "scattered": 2,
+        "weekend": 4
+      },
+      "2021-03": {
+        "daily_break": 19,
+        "weekend": 4,
+        "scattered": 2
+      },
+      "2021-04": {
+        "weekend": 5,
+        "daily_break": 16,
+        "scattered": 11
+      },
+      "2021-05": {
+        "daily_break": 16,
+        "scattered": 43,
+        "weekend": 4
+      },
+      "2021-06": {
+        "scattered": 23,
+        "daily_break": 18,
+        "weekend": 4
+      },
+      "2021-07": {
+        "scattered": 27,
+        "daily_break": 16,
+        "weekend": 5
+      },
+      "2021-08": {
+        "scattered": 37,
+        "daily_break": 18,
+        "weekend": 4
+      },
+      "2021-09": {
+        "scattered": 24,
+        "daily_break": 17,
+        "weekend": 4
+      },
+      "2021-10": {
+        "weekend": 5,
+        "scattered": 30,
+        "daily_break": 16
+      },
+      "2021-11": {
+        "scattered": 10,
+        "daily_break": 17,
+        "weekend": 4
+      },
+      "2021-12": {
+        "daily_break": 17,
+        "weekend": 5,
+        "scattered": 35
+      },
+      "2022-01": {
+        "daily_break": 16,
+        "weekend": 4,
+        "scattered": 4
+      },
+      "2022-02": {
+        "daily_break": 15,
+        "scattered": 20,
+        "weekend": 4
+      },
+      "2022-03": {
+        "daily_break": 19,
+        "scattered": 2,
+        "weekend": 4
+      },
+      "2022-04": {
+        "weekend": 5,
+        "daily_break": 15,
+        "scattered": 7
+      },
+      "2022-05": {
+        "scattered": 17,
+        "daily_break": 17,
+        "weekend": 4
+      },
+      "2022-06": {
+        "daily_break": 17,
+        "weekend": 4,
+        "scattered": 2
+      },
+      "2022-07": {
+        "weekend": 5,
+        "scattered": 1,
+        "daily_break": 15
+      },
+      "2022-08": {
+        "daily_break": 19,
+        "weekend": 4,
+        "scattered": 3
+      },
+      "2022-09": {
+        "scattered": 3,
+        "daily_break": 16,
+        "weekend": 5
+      },
+      "2022-10": {
+        "daily_break": 17,
+        "weekend": 4,
+        "scattered": 2
+      },
+      "2022-11": {
+        "daily_break": 16,
+        "weekend": 4,
+        "scattered": 9
+      },
+      "2022-12": {
+        "daily_break": 16,
+        "weekend": 5,
+        "scattered": 1
+      },
+      "2023-01": {
+        "daily_break": 16,
+        "weekend": 4,
+        "scattered": 1
+      },
+      "2023-02": {
+        "daily_break": 15,
+        "weekend": 4,
+        "scattered": 10
+      },
+      "2023-03": {
+        "daily_break": 18,
+        "scattered": 5,
+        "weekend": 5
+      },
+      "2023-04": {
+        "daily_break": 16,
+        "weekend": 4,
+        "scattered": 10
+      },
+      "2023-05": {
+        "daily_break": 18,
+        "scattered": 6,
+        "weekend": 4
+      },
+      "2023-06": {
+        "daily_break": 16,
+        "weekend": 5,
+        "scattered": 8
+      },
+      "2023-07": {
+        "scattered": 15,
+        "daily_break": 16,
+        "weekend": 4
+      },
+      "2023-08": {
+        "daily_break": 19,
+        "scattered": 17,
+        "weekend": 4
+      },
+      "2023-09": {
+        "weekend": 5,
+        "scattered": 13,
+        "daily_break": 15
+      },
+      "2023-10": {
+        "daily_break": 18,
+        "scattered": 12,
+        "weekend": 4
+      },
+      "2023-11": {
+        "daily_break": 17,
+        "scattered": 4,
+        "weekend": 4
+      },
+      "2023-12": {
+        "weekend": 5,
+        "daily_break": 15,
+        "scattered": 2
+      },
+      "2024-01": {
+        "daily_break": 17,
+        "scattered": 15,
+        "weekend": 4
+      },
+      "2024-02": {
+        "daily_break": 16,
+        "weekend": 4,
+        "scattered": 15
+      },
+      "2024-03": {
+        "weekend": 5,
+        "daily_break": 15,
+        "scattered": 17
+      },
+      "2024-04": {
+        "daily_break": 18,
+        "weekend": 4,
+        "scattered": 3
+      },
+      "2024-05": {
+        "daily_break": 17,
+        "weekend": 5,
+        "scattered": 3
+      },
+      "2024-06": {
+        "scattered": 12,
+        "daily_break": 15,
+        "weekend": 4
+      },
+      "2024-07": {
+        "daily_break": 18,
+        "scattered": 10,
+        "weekend": 4
+      },
+      "2024-08": {
+        "scattered": 1,
+        "daily_break": 17,
+        "weekend": 5
+      },
+      "2024-09": {
+        "scattered": 7,
+        "daily_break": 16,
+        "weekend": 4
+      },
+      "2024-10": {
+        "daily_break": 19,
+        "scattered": 1,
+        "weekend": 4
+      },
+      "2024-11": {
+        "weekend": 5,
+        "daily_break": 15,
+        "scattered": 2
+      },
+      "2024-12": {
+        "daily_break": 15,
+        "weekend": 4,
+        "scattered": 1,
+        "holiday": 2
+      },
+      "2025-01": {
+        "daily_break": 16,
+        "weekend": 5,
+        "scattered": 4
+      },
+      "2025-02": {
+        "daily_break": 15,
+        "weekend": 4,
+        "scattered": 1
+      },
+      "2025-03": {
+        "daily_break": 17,
+        "weekend": 4
+      },
+      "2025-04": {
+        "daily_break": 14,
+        "weekend": 4,
+        "long_outage": 1,
+        "scattered": 805
+      },
+      "2025-05": {
+        "scattered": 1424,
+        "weekend": 5,
+        "daily_break": 1
+      },
+      "2025-06": {
+        "scattered": 1105,
+        "daily_break": 4,
+        "weekend": 4
+      },
+      "2025-07": {
+        "scattered": 1316,
+        "daily_break": 1,
+        "weekend": 4
+      },
+      "2025-08": {
+        "scattered": 1490,
+        "weekend": 5
+      },
+      "2025-09": {
+        "scattered": 418,
+        "weekend": 4
+      },
+      "2025-10": {
+        "scattered": 98,
+        "weekend": 4
+      },
+      "2025-11": {
+        "scattered": 86,
+        "weekend": 5
+      },
+      "2025-12": {
+        "weekend": 4,
+        "scattered": 1
+      },
+      "2026-01": {
+        "weekend": 1,
+        "scattered": 4
+      },
+      "2026-02": {
+        "scattered": 3
+      },
+      "2026-03": {
+        "scattered": 6
+      },
+      "2026-04": {
+        "scattered": 4
+      },
+      "2026-09": {
+        "scattered": 12
+      },
+      "2026-10": {
+        "scattered": 1
+      }
+    },
+    "missing_by_month": {
+      "2020-04": {
+        "daily_break": 900,
+        "weekend": 10260,
+        "scattered": 7
+      },
+      "2020-05": {
+        "scattered": 314,
+        "weekend": 14700,
+        "daily_break": 900
+      },
+      "2020-06": {
+        "daily_break": 1080,
+        "scattered": 3,
+        "weekend": 11760
+      },
+      "2020-07": {
+        "daily_break": 1080,
+        "weekend": 14939,
+        "scattered": 8
+      },
+      "2020-08": {
+        "daily_break": 1020,
+        "scattered": 2,
+        "weekend": 11760
+      },
+      "2020-09": {
+        "daily_break": 1020,
+        "weekend": 11760,
+        "scattered": 342
+      },
+      "2020-10": {
+        "daily_break": 1020,
+        "weekend": 14760,
+        "scattered": 7
+      },
+      "2020-11": {
+        "daily_break": 960,
+        "scattered": 324,
+        "weekend": 11969
+      },
+      "2020-12": {
+        "scattered": 8,
+        "daily_break": 1020,
+        "weekend": 17968
+      },
+      "2021-01": {
+        "daily_break": 900,
+        "scattered": 352,
+        "weekend": 11760
+      },
+      "2021-02": {
+        "daily_break": 900,
+        "scattered": 315,
+        "weekend": 11760
+      },
+      "2021-03": {
+        "daily_break": 1140,
+        "weekend": 11700,
+        "scattered": 9
+      },
+      "2021-04": {
+        "weekend": 16140,
+        "daily_break": 960,
+        "scattered": 294
+      },
+      "2021-05": {
+        "daily_break": 1052,
+        "scattered": 570,
+        "weekend": 11760
+      },
+      "2021-06": {
+        "scattered": 25,
+        "daily_break": 1080,
+        "weekend": 11760
+      },
+      "2021-07": {
+        "scattered": 325,
+        "daily_break": 960,
+        "weekend": 17074
+      },
+      "2021-08": {
+        "scattered": 66,
+        "daily_break": 1080,
+        "weekend": 13440
+      },
+      "2021-09": {
+        "scattered": 644,
+        "daily_break": 1020,
+        "weekend": 13440
+      },
+      "2021-10": {
+        "weekend": 15120,
+        "scattered": 51,
+        "daily_break": 960
+      },
+      "2021-11": {
+        "scattered": 336,
+        "daily_break": 1020,
+        "weekend": 12029
+      },
+      "2021-12": {
+        "daily_break": 1020,
+        "weekend": 16200,
+        "scattered": 258
+      },
+      "2022-01": {
+        "daily_break": 975,
+        "weekend": 11776,
+        "scattered": 220
+      },
+      "2022-02": {
+        "daily_break": 906,
+        "scattered": 294,
+        "weekend": 11761
+      },
+      "2022-03": {
+        "daily_break": 1147,
+        "scattered": 42,
+        "weekend": 11702
+      },
+      "2022-04": {
+        "weekend": 16143,
+        "daily_break": 910,
+        "scattered": 8
+      },
+      "2022-05": {
+        "scattered": 255,
+        "daily_break": 1029,
+        "weekend": 11772
+      },
+      "2022-06": {
+        "daily_break": 1028,
+        "weekend": 11764,
+        "scattered": 213
+      },
+      "2022-07": {
+        "weekend": 14702,
+        "scattered": 209,
+        "daily_break": 906
+      },
+      "2022-08": {
+        "daily_break": 1148,
+        "weekend": 11762,
+        "scattered": 4
+      },
+      "2022-09": {
+        "scattered": 216,
+        "daily_break": 965,
+        "weekend": 14700
+      },
+      "2022-10": {
+        "daily_break": 1028,
+        "weekend": 12000,
+        "scattered": 3
+      },
+      "2022-11": {
+        "daily_break": 1078,
+        "weekend": 12321,
+        "scattered": 567
+      },
+      "2022-12": {
+        "daily_break": 966,
+        "weekend": 18180,
+        "scattered": 1
+      },
+      "2023-01": {
+        "daily_break": 969,
+        "weekend": 12240,
+        "scattered": 209
+      },
+      "2023-02": {
+        "daily_break": 922,
+        "weekend": 12244,
+        "scattered": 325
+      },
+      "2023-03": {
+        "daily_break": 1107,
+        "scattered": 8,
+        "weekend": 15065
+      },
+      "2023-04": {
+        "daily_break": 1001,
+        "weekend": 13142,
+        "scattered": 12
+      },
+      "2023-05": {
+        "daily_break": 1108,
+        "scattered": 222,
+        "weekend": 12252
+      },
+      "2023-06": {
+        "daily_break": 986,
+        "weekend": 14730,
+        "scattered": 220
+      },
+      "2023-07": {
+        "scattered": 334,
+        "daily_break": 988,
+        "weekend": 11781
+      },
+      "2023-08": {
+        "daily_break": 1151,
+        "scattered": 18,
+        "weekend": 11762
+      },
+      "2023-09": {
+        "weekend": 14705,
+        "scattered": 223,
+        "daily_break": 905
+      },
+      "2023-10": {
+        "daily_break": 1091,
+        "scattered": 20,
+        "weekend": 12000
+      },
+      "2023-11": {
+        "daily_break": 1033,
+        "scattered": 214,
+        "weekend": 12315
+      },
+      "2023-12": {
+        "weekend": 18192,
+        "daily_break": 922,
+        "scattered": 2
+      },
+      "2024-01": {
+        "daily_break": 1045,
+        "scattered": 480,
+        "weekend": 12260
+      },
+      "2024-02": {
+        "daily_break": 980,
+        "weekend": 12069,
+        "scattered": 236
+      },
+      "2024-03": {
+        "weekend": 16102,
+        "daily_break": 923,
+        "scattered": 20
+      },
+      "2024-04": {
+        "daily_break": 1110,
+        "weekend": 12001,
+        "scattered": 3
+      },
+      "2024-05": {
+        "daily_break": 1045,
+        "weekend": 15001,
+        "scattered": 214
+      },
+      "2024-06": {
+        "scattered": 223,
+        "daily_break": 922,
+        "weekend": 12001
+      },
+      "2024-07": {
+        "daily_break": 1106,
+        "scattered": 222,
+        "weekend": 11781
+      },
+      "2024-08": {
+        "scattered": 13,
+        "daily_break": 1043,
+        "weekend": 14727
+      },
+      "2024-09": {
+        "scattered": 218,
+        "daily_break": 982,
+        "weekend": 11781
+      },
+      "2024-10": {
+        "daily_break": 1168,
+        "scattered": 1,
+        "weekend": 11781
+      },
+      "2024-11": {
+        "weekend": 14924,
+        "daily_break": 922,
+        "scattered": 212
+      },
+      "2024-12": {
+        "daily_break": 926,
+        "weekend": 11781,
+        "scattered": 1,
+        "holiday": 3198
+      },
+      "2025-01": {
+        "daily_break": 987,
+        "weekend": 14729,
+        "scattered": 270
+      },
+      "2025-02": {
+        "daily_break": 928,
+        "weekend": 11781,
+        "scattered": 212
+      },
+      "2025-03": {
+        "daily_break": 1047,
+        "weekend": 11722
+      },
+      "2025-04": {
+        "daily_break": 901,
+        "weekend": 10101,
+        "long_outage": 3950,
+        "scattered": 3192
+      },
+      "2025-05": {
+        "scattered": 6093,
+        "weekend": 7726,
+        "daily_break": 35
+      },
+      "2025-06": {
+        "scattered": 6077,
+        "daily_break": 154,
+        "weekend": 5795
+      },
+      "2025-07": {
+        "scattered": 3874,
+        "daily_break": 55,
+        "weekend": 6237
+      },
+      "2025-08": {
+        "scattered": 1802,
+        "weekend": 9578
+      },
+      "2025-09": {
+        "scattered": 456,
+        "weekend": 7660
+      },
+      "2025-10": {
+        "scattered": 105,
+        "weekend": 7840
+      },
+      "2025-11": {
+        "scattered": 87,
+        "weekend": 8390
+      },
+      "2025-12": {
+        "weekend": 5760,
+        "scattered": 6
+      },
+      "2026-01": {
+        "weekend": 1440,
+        "scattered": 22
+      },
+      "2026-02": {
+        "scattered": 20
+      },
+      "2026-03": {
+        "scattered": 34
+      },
+      "2026-04": {
+        "scattered": 11
+      },
+      "2026-09": {
+        "scattered": 16
+      },
+      "2026-10": {
+        "scattered": 1
+      }
+    },
+    "days_with_gap_by_month": {
+      "2020-04": 18,
+      "2020-05": 21,
+      "2020-06": 22,
+      "2020-07": 23,
+      "2020-08": 21,
+      "2020-09": 22,
+      "2020-10": 22,
+      "2020-11": 21,
+      "2020-12": 24,
+      "2021-01": 20,
+      "2021-02": 20,
+      "2021-03": 23,
+      "2021-04": 21,
+      "2021-05": 21,
+      "2021-06": 22,
+      "2021-07": 22,
+      "2021-08": 25,
+      "2021-09": 22,
+      "2021-10": 21,
+      "2021-11": 22,
+      "2021-12": 22,
+      "2022-01": 22,
+      "2022-02": 20,
+      "2022-03": 23,
+      "2022-04": 20,
+      "2022-05": 22,
+      "2022-06": 23,
+      "2022-07": 21,
+      "2022-08": 23,
+      "2022-09": 22,
+      "2022-10": 21,
+      "2022-11": 22,
+      "2022-12": 21,
+      "2023-01": 21,
+      "2023-02": 20,
+      "2023-03": 23,
+      "2023-04": 20,
+      "2023-05": 23,
+      "2023-06": 22,
+      "2023-07": 21,
+      "2023-08": 24,
+      "2023-09": 21,
+      "2023-10": 22,
+      "2023-11": 22,
+      "2023-12": 20,
+      "2024-01": 22,
+      "2024-02": 21,
+      "2024-03": 20,
+      "2024-04": 22,
+      "2024-05": 23,
+      "2024-06": 20,
+      "2024-07": 24,
+      "2024-08": 22,
+      "2024-09": 22,
+      "2024-10": 23,
+      "2024-11": 21,
+      "2024-12": 21,
+      "2025-01": 22,
+      "2025-02": 20,
+      "2025-03": 21,
+      "2025-04": 22,
+      "2025-05": 30,
+      "2025-06": 30,
+      "2025-07": 31,
+      "2025-08": 31,
+      "2025-09": 25,
+      "2025-10": 15,
+      "2025-11": 11,
+      "2025-12": 5,
+      "2026-01": 5,
+      "2026-02": 3,
+      "2026-03": 5,
+      "2026-04": 2,
+      "2026-09": 1,
+      "2026-10": 1
+    },
+    "first_gap_iso": "2020-04-06T20:59:00Z",
+    "last_gap_iso": "2026-10-09T22:43:00Z",
+    "extension_2020_04_06_to_2022_04_05": {
+      "gap_count": 836,
+      "total_missing_candles": 349236,
+      "by_kind": {
+        "weekend": 104,
+        "holiday": 0,
+        "long_outage": 0,
+        "daily_break": 401,
+        "scattered": 331
+      },
+      "missing_candles_by_kind": {
+        "weekend": 320239,
+        "holiday": 0,
+        "long_outage": 0,
+        "daily_break": 24180,
+        "scattered": 4817
+      },
+      "largest_gaps": [
+        {
+          "after_ts": 1608834600000,
+          "after_iso": "2020-12-24T18:30:00Z",
+          "next_ts": 1609110000000,
+          "next_iso": "2020-12-27T23:00:00Z",
+          "gap_minutes": 4590,
+          "missing_candles": 4589,
+          "kind": "weekend",
+          "first_missing_hour_utc": 18
+        },
+        {
+          "after_ts": 1609441200000,
+          "after_iso": "2020-12-31T19:00:00Z",
+          "next_ts": 1609714800000,
+          "next_iso": "2021-01-03T23:00:00Z",
+          "gap_minutes": 4560,
+          "missing_candles": 4559,
+          "kind": "weekend",
+          "first_missing_hour_utc": 19
+        },
+        {
+          "after_ts": 1586465940000,
+          "after_iso": "2020-04-09T20:59:00Z",
+          "next_ts": 1586728800000,
+          "next_iso": "2020-04-12T22:00:00Z",
+          "gap_minutes": 4381,
+          "missing_candles": 4380,
+          "kind": "weekend",
+          "first_missing_hour_utc": 21
+        },
+        {
+          "after_ts": 1617310740000,
+          "after_iso": "2021-04-01T20:59:00Z",
+          "next_ts": 1617573600000,
+          "next_iso": "2021-04-04T22:00:00Z",
+          "gap_minutes": 4381,
+          "missing_candles": 4380,
+          "kind": "weekend",
+          "first_missing_hour_utc": 21
+        },
+        {
+          "after_ts": 1640296740000,
+          "after_iso": "2021-12-23T21:59:00Z",
+          "next_ts": 1640559600000,
+          "next_iso": "2021-12-26T23:00:00Z",
+          "gap_minutes": 4381,
+          "missing_candles": 4380,
+          "kind": "weekend",
+          "first_missing_hour_utc": 22
+        },
+        {
+          "after_ts": 1626443940000,
+          "after_iso": "2021-07-16T13:59:00Z",
+          "next_ts": 1626677940000,
+          "next_iso": "2021-07-19T06:59:00Z",
+          "gap_minutes": 3900,
+          "missing_candles": 3899,
+          "kind": "weekend",
+          "first_missing_hour_utc": 14
+        },
+        {
+          "after_ts": 1627048740000,
+          "after_iso": "2021-07-23T13:59:00Z",
+          "next_ts": 1627259700000,
+          "next_iso": "2021-07-26T00:35:00Z",
+          "gap_minutes": 3516,
+          "missing_candles": 3515,
+          "kind": "weekend",
+          "first_missing_hour_utc": 14
+        },
+        {
+          "after_ts": 1625839140000,
+          "after_iso": "2021-07-09T13:59:00Z",
+          "next_ts": 1626040800000,
+          "next_iso": "2021-07-11T22:00:00Z",
+          "gap_minutes": 3361,
+          "missing_candles": 3360,
+          "kind": "weekend",
+          "first_missing_hour_utc": 14
+        },
+        {
+          "after_ts": 1627653540000,
+          "after_iso": "2021-07-30T13:59:00Z",
+          "next_ts": 1627855200000,
+          "next_iso": "2021-08-01T22:00:00Z",
+          "gap_minutes": 3361,
+          "missing_candles": 3360,
+          "kind": "weekend",
+          "first_missing_hour_utc": 14
+        },
+        {
+          "after_ts": 1628258340000,
+          "after_iso": "2021-08-06T13:59:00Z",
+          "next_ts": 1628460000000,
+          "next_iso": "2021-08-08T22:00:00Z",
+          "gap_minutes": 3361,
+          "missing_candles": 3360,
+          "kind": "weekend",
+          "first_missing_hour_utc": 14
+        }
+      ],
+      "by_month": {
+        "2020-04": {
+          "daily_break": 15,
+          "weekend": 3,
+          "scattered": 6
+        },
+        "2020-05": {
+          "scattered": 9,
+          "weekend": 5,
+          "daily_break": 15
+        },
+        "2020-06": {
+          "daily_break": 18,
+          "scattered": 3,
+          "weekend": 4
+        },
+        "2020-07": {
+          "daily_break": 18,
+          "weekend": 5,
+          "scattered": 6
+        },
+        "2020-08": {
+          "daily_break": 17,
+          "scattered": 2,
+          "weekend": 4
+        },
+        "2020-09": {
+          "daily_break": 17,
+          "weekend": 4,
+          "scattered": 8
+        },
+        "2020-10": {
+          "daily_break": 17,
+          "weekend": 5,
+          "scattered": 5
+        },
+        "2020-11": {
+          "daily_break": 16,
+          "scattered": 10,
+          "weekend": 4
+        },
+        "2020-12": {
+          "scattered": 7,
+          "daily_break": 17,
+          "weekend": 5
+        },
+        "2021-01": {
+          "daily_break": 15,
+          "scattered": 4,
+          "weekend": 4
+        },
+        "2021-02": {
+          "daily_break": 15,
+          "scattered": 2,
+          "weekend": 4
+        },
+        "2021-03": {
+          "daily_break": 19,
+          "weekend": 4,
+          "scattered": 2
+        },
+        "2021-04": {
+          "weekend": 5,
+          "daily_break": 16,
+          "scattered": 11
+        },
+        "2021-05": {
+          "daily_break": 16,
+          "scattered": 43,
+          "weekend": 4
+        },
+        "2021-06": {
+          "scattered": 23,
+          "daily_break": 18,
+          "weekend": 4
+        },
+        "2021-07": {
+          "scattered": 27,
+          "daily_break": 16,
+          "weekend": 5
+        },
+        "2021-08": {
+          "scattered": 37,
+          "daily_break": 18,
+          "weekend": 4
+        },
+        "2021-09": {
+          "scattered": 24,
+          "daily_break": 17,
+          "weekend": 4
+        },
+        "2021-10": {
+          "weekend": 5,
+          "scattered": 30,
+          "daily_break": 16
+        },
+        "2021-11": {
+          "scattered": 10,
+          "daily_break": 17,
+          "weekend": 4
+        },
+        "2021-12": {
+          "daily_break": 17,
+          "weekend": 5,
+          "scattered": 35
+        },
+        "2022-01": {
+          "daily_break": 16,
+          "weekend": 4,
+          "scattered": 4
+        },
+        "2022-02": {
+          "daily_break": 15,
+          "scattered": 20,
+          "weekend": 4
+        },
+        "2022-03": {
+          "daily_break": 19,
+          "scattered": 2,
+          "weekend": 4
+        },
+        "2022-04": {
+          "weekend": 1,
+          "daily_break": 1,
+          "scattered": 1
+        }
+      },
+      "missing_by_month": {
+        "2020-04": {
+          "daily_break": 900,
+          "weekend": 10260,
+          "scattered": 7
+        },
+        "2020-05": {
+          "scattered": 314,
+          "weekend": 14700,
+          "daily_break": 900
+        },
+        "2020-06": {
+          "daily_break": 1080,
+          "scattered": 3,
+          "weekend": 11760
+        },
+        "2020-07": {
+          "daily_break": 1080,
+          "weekend": 14939,
+          "scattered": 8
+        },
+        "2020-08": {
+          "daily_break": 1020,
+          "scattered": 2,
+          "weekend": 11760
+        },
+        "2020-09": {
+          "daily_break": 1020,
+          "weekend": 11760,
+          "scattered": 342
+        },
+        "2020-10": {
+          "daily_break": 1020,
+          "weekend": 14760,
+          "scattered": 7
+        },
+        "2020-11": {
+          "daily_break": 960,
+          "scattered": 324,
+          "weekend": 11969
+        },
+        "2020-12": {
+          "scattered": 8,
+          "daily_break": 1020,
+          "weekend": 17968
+        },
+        "2021-01": {
+          "daily_break": 900,
+          "scattered": 352,
+          "weekend": 11760
+        },
+        "2021-02": {
+          "daily_break": 900,
+          "scattered": 315,
+          "weekend": 11760
+        },
+        "2021-03": {
+          "daily_break": 1140,
+          "weekend": 11700,
+          "scattered": 9
+        },
+        "2021-04": {
+          "weekend": 16140,
+          "daily_break": 960,
+          "scattered": 294
+        },
+        "2021-05": {
+          "daily_break": 1052,
+          "scattered": 570,
+          "weekend": 11760
+        },
+        "2021-06": {
+          "scattered": 25,
+          "daily_break": 1080,
+          "weekend": 11760
+        },
+        "2021-07": {
+          "scattered": 325,
+          "daily_break": 960,
+          "weekend": 17074
+        },
+        "2021-08": {
+          "scattered": 66,
+          "daily_break": 1080,
+          "weekend": 13440
+        },
+        "2021-09": {
+          "scattered": 644,
+          "daily_break": 1020,
+          "weekend": 13440
+        },
+        "2021-10": {
+          "weekend": 15120,
+          "scattered": 51,
+          "daily_break": 960
+        },
+        "2021-11": {
+          "scattered": 336,
+          "daily_break": 1020,
+          "weekend": 12029
+        },
+        "2021-12": {
+          "daily_break": 1020,
+          "weekend": 16200,
+          "scattered": 258
+        },
+        "2022-01": {
+          "daily_break": 975,
+          "weekend": 11776,
+          "scattered": 220
+        },
+        "2022-02": {
+          "daily_break": 906,
+          "scattered": 294,
+          "weekend": 11761
+        },
+        "2022-03": {
+          "daily_break": 1147,
+          "scattered": 42,
+          "weekend": 11702
+        },
+        "2022-04": {
+          "weekend": 2941,
+          "daily_break": 60,
+          "scattered": 1
+        }
+      },
+      "days_with_gap_by_month": {
+        "2020-04": 18,
+        "2020-05": 21,
+        "2020-06": 22,
+        "2020-07": 23,
+        "2020-08": 21,
+        "2020-09": 22,
+        "2020-10": 22,
+        "2020-11": 21,
+        "2020-12": 24,
+        "2021-01": 20,
+        "2021-02": 20,
+        "2021-03": 23,
+        "2021-04": 21,
+        "2021-05": 21,
+        "2021-06": 22,
+        "2021-07": 22,
+        "2021-08": 25,
+        "2021-09": 22,
+        "2021-10": 21,
+        "2021-11": 22,
+        "2021-12": 22,
+        "2022-01": 22,
+        "2022-02": 20,
+        "2022-03": 23,
+        "2022-04": 2
+      },
+      "first_gap_iso": "2020-04-06T20:59:00Z",
+      "last_gap_iso": "2022-04-04T23:51:00Z"
+    },
+    "four_year_2022_04_05_onwards": {
+      "gap_count": 7823,
+      "total_missing_candles": 617810,
+      "by_kind": {
+        "weekend": 196,
+        "holiday": 2,
+        "long_outage": 1,
+        "daily_break": 612,
+        "scattered": 7012
+      },
+      "missing_candles_by_kind": {
+        "weekend": 545799,
+        "holiday": 3198,
+        "long_outage": 3950,
+        "daily_break": 37460,
+        "scattered": 27403
+      },
+      "largest_gaps": [
+        {
+          "after_ts": 1703275140000,
+          "after_iso": "2023-12-22T19:59:00Z",
+          "next_ts": 1703545260000,
+          "next_iso": "2023-12-25T23:01:00Z",
+          "gap_minutes": 4502,
+          "missing_candles": 4501,
+          "kind": "weekend",
+          "first_missing_hour_utc": 20
+        },
+        {
+          "after_ts": 1703879940000,
+          "after_iso": "2023-12-29T19:59:00Z",
+          "next_ts": 1704150060000,
+          "next_iso": "2024-01-01T23:01:00Z",
+          "gap_minutes": 4502,
+          "missing_candles": 4501,
+          "kind": "weekend",
+          "first_missing_hour_utc": 20
+        },
+        {
+          "after_ts": 1671825540000,
+          "after_iso": "2022-12-23T19:59:00Z",
+          "next_ts": 1672095600000,
+          "next_iso": "2022-12-26T23:00:00Z",
+          "gap_minutes": 4501,
+          "missing_candles": 4500,
+          "kind": "weekend",
+          "first_missing_hour_utc": 20
+        },
+        {
+          "after_ts": 1672430340000,
+          "after_iso": "2022-12-30T19:59:00Z",
+          "next_ts": 1672700400000,
+          "next_iso": "2023-01-02T23:00:00Z",
+          "gap_minutes": 4501,
+          "missing_candles": 4500,
+          "kind": "weekend",
+          "first_missing_hour_utc": 20
+        },
+        {
+          "after_ts": 1711659540000,
+          "after_iso": "2024-03-28T20:59:00Z",
+          "next_ts": 1711922700000,
+          "next_iso": "2024-03-31T22:05:00Z",
+          "gap_minutes": 4386,
+          "missing_candles": 4385,
+          "kind": "weekend",
+          "first_missing_hour_utc": 21
+        },
+        {
+          "after_ts": 1649969940000,
+          "after_iso": "2022-04-14T20:59:00Z",
+          "next_ts": 1650232800000,
+          "next_iso": "2022-04-17T22:00:00Z",
+          "gap_minutes": 4381,
+          "missing_candles": 4380,
+          "kind": "weekend",
+          "first_missing_hour_utc": 21
+        },
+        {
+          "after_ts": 1680819360000,
+          "after_iso": "2023-04-06T22:16:00Z",
+          "next_ts": 1681077660000,
+          "next_iso": "2023-04-09T22:01:00Z",
+          "gap_minutes": 4305,
+          "missing_candles": 4304,
+          "kind": "weekend",
+          "first_missing_hour_utc": 22
+        },
+        {
+          "after_ts": 1744625340000,
+          "after_iso": "2025-04-14T10:09:00Z",
+          "next_ts": 1744862400000,
+          "next_iso": "2025-04-17T04:00:00Z",
+          "gap_minutes": 3951,
+          "missing_candles": 3950,
+          "kind": "long_outage",
+          "first_missing_hour_utc": 10
+        },
+        {
+          "after_ts": 1684529940000,
+          "after_iso": "2023-05-19T20:59:00Z",
+          "next_ts": 1684734960000,
+          "next_iso": "2023-05-22T05:56:00Z",
+          "gap_minutes": 3417,
+          "missing_candles": 3416,
+          "kind": "weekend",
+          "first_missing_hour_utc": 21
+        },
+        {
+          "after_ts": 1669401780000,
+          "after_iso": "2022-11-25T18:43:00Z",
+          "next_ts": 1669590000000,
+          "next_iso": "2022-11-27T23:00:00Z",
+          "gap_minutes": 3137,
+          "missing_candles": 3136,
+          "kind": "weekend",
+          "first_missing_hour_utc": 18
+        }
+      ],
+      "by_month": {
+        "2022-04": {
+          "daily_break": 14,
+          "scattered": 6,
+          "weekend": 4
+        },
+        "2022-05": {
+          "scattered": 17,
+          "daily_break": 17,
+          "weekend": 4
+        },
+        "2022-06": {
+          "daily_break": 17,
+          "weekend": 4,
+          "scattered": 2
+        },
+        "2022-07": {
+          "weekend": 5,
+          "scattered": 1,
+          "daily_break": 15
+        },
+        "2022-08": {
+          "daily_break": 19,
+          "weekend": 4,
+          "scattered": 3
+        },
+        "2022-09": {
+          "scattered": 3,
+          "daily_break": 16,
+          "weekend": 5
+        },
+        "2022-10": {
+          "daily_break": 17,
+          "weekend": 4,
+          "scattered": 2
+        },
+        "2022-11": {
+          "daily_break": 16,
+          "weekend": 4,
+          "scattered": 9
+        },
+        "2022-12": {
+          "daily_break": 16,
+          "weekend": 5,
+          "scattered": 1
+        },
+        "2023-01": {
+          "daily_break": 16,
+          "weekend": 4,
+          "scattered": 1
+        },
+        "2023-02": {
+          "daily_break": 15,
+          "weekend": 4,
+          "scattered": 10
+        },
+        "2023-03": {
+          "daily_break": 18,
+          "scattered": 5,
+          "weekend": 5
+        },
+        "2023-04": {
+          "daily_break": 16,
+          "weekend": 4,
+          "scattered": 10
+        },
+        "2023-05": {
+          "daily_break": 18,
+          "scattered": 6,
+          "weekend": 4
+        },
+        "2023-06": {
+          "daily_break": 16,
+          "weekend": 5,
+          "scattered": 8
+        },
+        "2023-07": {
+          "scattered": 15,
+          "daily_break": 16,
+          "weekend": 4
+        },
+        "2023-08": {
+          "daily_break": 19,
+          "scattered": 17,
+          "weekend": 4
+        },
+        "2023-09": {
+          "weekend": 5,
+          "scattered": 13,
+          "daily_break": 15
+        },
+        "2023-10": {
+          "daily_break": 18,
+          "scattered": 12,
+          "weekend": 4
+        },
+        "2023-11": {
+          "daily_break": 17,
+          "scattered": 4,
+          "weekend": 4
+        },
+        "2023-12": {
+          "weekend": 5,
+          "daily_break": 15,
+          "scattered": 2
+        },
+        "2024-01": {
+          "daily_break": 17,
+          "scattered": 15,
+          "weekend": 4
+        },
+        "2024-02": {
+          "daily_break": 16,
+          "weekend": 4,
+          "scattered": 15
+        },
+        "2024-03": {
+          "weekend": 5,
+          "daily_break": 15,
+          "scattered": 17
+        },
+        "2024-04": {
+          "daily_break": 18,
+          "weekend": 4,
+          "scattered": 3
+        },
+        "2024-05": {
+          "daily_break": 17,
+          "weekend": 5,
+          "scattered": 3
+        },
+        "2024-06": {
+          "scattered": 12,
+          "daily_break": 15,
+          "weekend": 4
+        },
+        "2024-07": {
+          "daily_break": 18,
+          "scattered": 10,
+          "weekend": 4
+        },
+        "2024-08": {
+          "scattered": 1,
+          "daily_break": 17,
+          "weekend": 5
+        },
+        "2024-09": {
+          "scattered": 7,
+          "daily_break": 16,
+          "weekend": 4
+        },
+        "2024-10": {
+          "daily_break": 19,
+          "scattered": 1,
+          "weekend": 4
+        },
+        "2024-11": {
+          "weekend": 5,
+          "daily_break": 15,
+          "scattered": 2
+        },
+        "2024-12": {
+          "daily_break": 15,
+          "weekend": 4,
+          "scattered": 1,
+          "holiday": 2
+        },
+        "2025-01": {
+          "daily_break": 16,
+          "weekend": 5,
+          "scattered": 4
+        },
+        "2025-02": {
+          "daily_break": 15,
+          "weekend": 4,
+          "scattered": 1
+        },
+        "2025-03": {
+          "daily_break": 17,
+          "weekend": 4
+        },
+        "2025-04": {
+          "daily_break": 14,
+          "weekend": 4,
+          "long_outage": 1,
+          "scattered": 805
+        },
+        "2025-05": {
+          "scattered": 1424,
+          "weekend": 5,
+          "daily_break": 1
+        },
+        "2025-06": {
+          "scattered": 1105,
+          "daily_break": 4,
+          "weekend": 4
+        },
+        "2025-07": {
+          "scattered": 1316,
+          "daily_break": 1,
+          "weekend": 4
+        },
+        "2025-08": {
+          "scattered": 1490,
+          "weekend": 5
+        },
+        "2025-09": {
+          "scattered": 418,
+          "weekend": 4
+        },
+        "2025-10": {
+          "scattered": 98,
+          "weekend": 4
+        },
+        "2025-11": {
+          "scattered": 86,
+          "weekend": 5
+        },
+        "2025-12": {
+          "weekend": 4,
+          "scattered": 1
+        },
+        "2026-01": {
+          "weekend": 1,
+          "scattered": 4
+        },
+        "2026-02": {
+          "scattered": 3
+        },
+        "2026-03": {
+          "scattered": 6
+        },
+        "2026-04": {
+          "scattered": 4
+        },
+        "2026-09": {
+          "scattered": 12
+        },
+        "2026-10": {
+          "scattered": 1
+        }
+      },
+      "missing_by_month": {
+        "2022-04": {
+          "daily_break": 850,
+          "scattered": 7,
+          "weekend": 13202
+        },
+        "2022-05": {
+          "scattered": 255,
+          "daily_break": 1029,
+          "weekend": 11772
+        },
+        "2022-06": {
+          "daily_break": 1028,
+          "weekend": 11764,
+          "scattered": 213
+        },
+        "2022-07": {
+          "weekend": 14702,
+          "scattered": 209,
+          "daily_break": 906
+        },
+        "2022-08": {
+          "daily_break": 1148,
+          "weekend": 11762,
+          "scattered": 4
+        },
+        "2022-09": {
+          "scattered": 216,
+          "daily_break": 965,
+          "weekend": 14700
+        },
+        "2022-10": {
+          "daily_break": 1028,
+          "weekend": 12000,
+          "scattered": 3
+        },
+        "2022-11": {
+          "daily_break": 1078,
+          "weekend": 12321,
+          "scattered": 567
+        },
+        "2022-12": {
+          "daily_break": 966,
+          "weekend": 18180,
+          "scattered": 1
+        },
+        "2023-01": {
+          "daily_break": 969,
+          "weekend": 12240,
+          "scattered": 209
+        },
+        "2023-02": {
+          "daily_break": 922,
+          "weekend": 12244,
+          "scattered": 325
+        },
+        "2023-03": {
+          "daily_break": 1107,
+          "scattered": 8,
+          "weekend": 15065
+        },
+        "2023-04": {
+          "daily_break": 1001,
+          "weekend": 13142,
+          "scattered": 12
+        },
+        "2023-05": {
+          "daily_break": 1108,
+          "scattered": 222,
+          "weekend": 12252
+        },
+        "2023-06": {
+          "daily_break": 986,
+          "weekend": 14730,
+          "scattered": 220
+        },
+        "2023-07": {
+          "scattered": 334,
+          "daily_break": 988,
+          "weekend": 11781
+        },
+        "2023-08": {
+          "daily_break": 1151,
+          "scattered": 18,
+          "weekend": 11762
+        },
+        "2023-09": {
+          "weekend": 14705,
+          "scattered": 223,
+          "daily_break": 905
+        },
+        "2023-10": {
+          "daily_break": 1091,
+          "scattered": 20,
+          "weekend": 12000
+        },
+        "2023-11": {
+          "daily_break": 1033,
+          "scattered": 214,
+          "weekend": 12315
+        },
+        "2023-12": {
+          "weekend": 18192,
+          "daily_break": 922,
+          "scattered": 2
+        },
+        "2024-01": {
+          "daily_break": 1045,
+          "scattered": 480,
+          "weekend": 12260
+        },
+        "2024-02": {
+          "daily_break": 980,
+          "weekend": 12069,
+          "scattered": 236
+        },
+        "2024-03": {
+          "weekend": 16102,
+          "daily_break": 923,
+          "scattered": 20
+        },
+        "2024-04": {
+          "daily_break": 1110,
+          "weekend": 12001,
+          "scattered": 3
+        },
+        "2024-05": {
+          "daily_break": 1045,
+          "weekend": 15001,
+          "scattered": 214
+        },
+        "2024-06": {
+          "scattered": 223,
+          "daily_break": 922,
+          "weekend": 12001
+        },
+        "2024-07": {
+          "daily_break": 1106,
+          "scattered": 222,
+          "weekend": 11781
+        },
+        "2024-08": {
+          "scattered": 13,
+          "daily_break": 1043,
+          "weekend": 14727
+        },
+        "2024-09": {
+          "scattered": 218,
+          "daily_break": 982,
+          "weekend": 11781
+        },
+        "2024-10": {
+          "daily_break": 1168,
+          "scattered": 1,
+          "weekend": 11781
+        },
+        "2024-11": {
+          "weekend": 14924,
+          "daily_break": 922,
+          "scattered": 212
+        },
+        "2024-12": {
+          "daily_break": 926,
+          "weekend": 11781,
+          "scattered": 1,
+          "holiday": 3198
+        },
+        "2025-01": {
+          "daily_break": 987,
+          "weekend": 14729,
+          "scattered": 270
+        },
+        "2025-02": {
+          "daily_break": 928,
+          "weekend": 11781,
+          "scattered": 212
+        },
+        "2025-03": {
+          "daily_break": 1047,
+          "weekend": 11722
+        },
+        "2025-04": {
+          "daily_break": 901,
+          "weekend": 10101,
+          "long_outage": 3950,
+          "scattered": 3192
+        },
+        "2025-05": {
+          "scattered": 6093,
+          "weekend": 7726,
+          "daily_break": 35
+        },
+        "2025-06": {
+          "scattered": 6077,
+          "daily_break": 154,
+          "weekend": 5795
+        },
+        "2025-07": {
+          "scattered": 3874,
+          "daily_break": 55,
+          "weekend": 6237
+        },
+        "2025-08": {
+          "scattered": 1802,
+          "weekend": 9578
+        },
+        "2025-09": {
+          "scattered": 456,
+          "weekend": 7660
+        },
+        "2025-10": {
+          "scattered": 105,
+          "weekend": 7840
+        },
+        "2025-11": {
+          "scattered": 87,
+          "weekend": 8390
+        },
+        "2025-12": {
+          "weekend": 5760,
+          "scattered": 6
+        },
+        "2026-01": {
+          "weekend": 1440,
+          "scattered": 22
+        },
+        "2026-02": {
+          "scattered": 20
+        },
+        "2026-03": {
+          "scattered": 34
+        },
+        "2026-04": {
+          "scattered": 11
+        },
+        "2026-09": {
+          "scattered": 16
+        },
+        "2026-10": {
+          "scattered": 1
+        }
+      },
+      "days_with_gap_by_month": {
+        "2022-04": 18,
+        "2022-05": 22,
+        "2022-06": 23,
+        "2022-07": 21,
+        "2022-08": 23,
+        "2022-09": 22,
+        "2022-10": 21,
+        "2022-11": 22,
+        "2022-12": 21,
+        "2023-01": 21,
+        "2023-02": 20,
+        "2023-03": 23,
+        "2023-04": 20,
+        "2023-05": 23,
+        "2023-06": 22,
+        "2023-07": 21,
+        "2023-08": 24,
+        "2023-09": 21,
+        "2023-10": 22,
+        "2023-11": 22,
+        "2023-12": 20,
+        "2024-01": 22,
+        "2024-02": 21,
+        "2024-03": 20,
+        "2024-04": 22,
+        "2024-05": 23,
+        "2024-06": 20,
+        "2024-07": 24,
+        "2024-08": 22,
+        "2024-09": 22,
+        "2024-10": 23,
+        "2024-11": 21,
+        "2024-12": 21,
+        "2025-01": 22,
+        "2025-02": 20,
+        "2025-03": 21,
+        "2025-04": 22,
+        "2025-05": 30,
+        "2025-06": 30,
+        "2025-07": 31,
+        "2025-08": 31,
+        "2025-09": 25,
+        "2025-10": 15,
+        "2025-11": 11,
+        "2025-12": 5,
+        "2026-01": 5,
+        "2026-02": 3,
+        "2026-03": 5,
+        "2026-04": 2,
+        "2026-09": 1,
+        "2026-10": 1
+      },
+      "first_gap_iso": "2022-04-05T20:58:00Z",
+      "last_gap_iso": "2026-10-09T22:43:00Z"
+    },
+    "four_year_vs_old_4y6_verification": {
+      "old_gap_count": 7823,
+      "old_total_missing": 617810,
+      "new_gap_count_in_4y6_range": 7823,
+      "new_total_missing_in_4y6_range": 617810
+    }
+  },
+  "covid_2020": {
+    "gap_count": 245,
+    "total_missing_candles": 129891,
+    "by_kind": {
+      "weekend": 39,
+      "holiday": 0,
+      "long_outage": 0,
+      "daily_break": 150,
+      "scattered": 56
+    },
+    "missing_candles_by_kind": {
+      "weekend": 119876,
+      "holiday": 0,
+      "long_outage": 0,
+      "daily_break": 9000,
+      "scattered": 1015
+    },
+    "largest_gaps": [
+      {
+        "after_ts": 1608834600000,
+        "after_iso": "2020-12-24T18:30:00Z",
+        "next_ts": 1609110000000,
+        "next_iso": "2020-12-27T23:00:00Z",
+        "gap_minutes": 4590,
+        "missing_candles": 4589,
+        "kind": "weekend",
+        "first_missing_hour_utc": 18
+      },
+      {
+        "after_ts": 1609441200000,
+        "after_iso": "2020-12-31T19:00:00Z",
+        "next_ts": 1609714800000,
+        "next_iso": "2021-01-03T23:00:00Z",
+        "gap_minutes": 4560,
+        "missing_candles": 4559,
+        "kind": "weekend",
+        "first_missing_hour_utc": 19
+      },
+      {
+        "after_ts": 1586465940000,
+        "after_iso": "2020-04-09T20:59:00Z",
+        "next_ts": 1586728800000,
+        "next_iso": "2020-04-12T22:00:00Z",
+        "gap_minutes": 4381,
+        "missing_candles": 4380,
+        "kind": "weekend",
+        "first_missing_hour_utc": 21
+      },
+      {
+        "after_ts": 1593795600000,
+        "after_iso": "2020-07-03T17:00:00Z",
+        "next_ts": 1593986400000,
+        "next_iso": "2020-07-05T22:00:00Z",
+        "gap_minutes": 3180,
+        "missing_candles": 3179,
+        "kind": "weekend",
+        "first_missing_hour_utc": 17
+      },
+      {
+        "after_ts": 1606501800000,
+        "after_iso": "2020-11-27T18:30:00Z",
+        "next_ts": 1606690800000,
+        "next_iso": "2020-11-29T23:00:00Z",
+        "gap_minutes": 3150,
+        "missing_candles": 3149,
+        "kind": "weekend",
+        "first_missing_hour_utc": 18
+      },
+      {
+        "after_ts": 1604091540000,
+        "after_iso": "2020-10-30T20:59:00Z",
+        "next_ts": 1604271600000,
+        "next_iso": "2020-11-01T23:00:00Z",
+        "gap_minutes": 3001,
+        "missing_candles": 3000,
+        "kind": "weekend",
+        "first_missing_hour_utc": 21
+      },
+      {
+        "after_ts": 1587157140000,
+        "after_iso": "2020-04-17T20:59:00Z",
+        "next_ts": 1587333600000,
+        "next_iso": "2020-04-19T22:00:00Z",
+        "gap_minutes": 2941,
+        "missing_candles": 2940,
+        "kind": "weekend",
+        "first_missing_hour_utc": 21
+      },
+      {
+        "after_ts": 1587761940000,
+        "after_iso": "2020-04-24T20:59:00Z",
+        "next_ts": 1587938400000,
+        "next_iso": "2020-04-26T22:00:00Z",
+        "gap_minutes": 2941,
+        "missing_candles": 2940,
+        "kind": "weekend",
+        "first_missing_hour_utc": 21
+      },
+      {
+        "after_ts": 1588366740000,
+        "after_iso": "2020-05-01T20:59:00Z",
+        "next_ts": 1588543200000,
+        "next_iso": "2020-05-03T22:00:00Z",
+        "gap_minutes": 2941,
+        "missing_candles": 2940,
+        "kind": "weekend",
+        "first_missing_hour_utc": 21
+      },
+      {
+        "after_ts": 1588971540000,
+        "after_iso": "2020-05-08T20:59:00Z",
+        "next_ts": 1589148000000,
+        "next_iso": "2020-05-10T22:00:00Z",
+        "gap_minutes": 2941,
+        "missing_candles": 2940,
+        "kind": "weekend",
+        "first_missing_hour_utc": 21
+      }
+    ],
+    "by_month": {
+      "2020-04": {
+        "daily_break": 15,
+        "weekend": 3,
+        "scattered": 6
+      },
+      "2020-05": {
+        "scattered": 9,
+        "weekend": 5,
+        "daily_break": 15
+      },
+      "2020-06": {
+        "daily_break": 18,
+        "scattered": 3,
+        "weekend": 4
+      },
+      "2020-07": {
+        "daily_break": 18,
+        "weekend": 5,
+        "scattered": 6
+      },
+      "2020-08": {
+        "daily_break": 17,
+        "scattered": 2,
+        "weekend": 4
+      },
+      "2020-09": {
+        "daily_break": 17,
+        "weekend": 4,
+        "scattered": 8
+      },
+      "2020-10": {
+        "daily_break": 17,
+        "weekend": 5,
+        "scattered": 5
+      },
+      "2020-11": {
+        "daily_break": 16,
+        "scattered": 10,
+        "weekend": 4
+      },
+      "2020-12": {
+        "scattered": 7,
+        "daily_break": 17,
+        "weekend": 5
+      }
+    },
+    "missing_by_month": {
+      "2020-04": {
+        "daily_break": 900,
+        "weekend": 10260,
+        "scattered": 7
+      },
+      "2020-05": {
+        "scattered": 314,
+        "weekend": 14700,
+        "daily_break": 900
+      },
+      "2020-06": {
+        "daily_break": 1080,
+        "scattered": 3,
+        "weekend": 11760
+      },
+      "2020-07": {
+        "daily_break": 1080,
+        "weekend": 14939,
+        "scattered": 8
+      },
+      "2020-08": {
+        "daily_break": 1020,
+        "scattered": 2,
+        "weekend": 11760
+      },
+      "2020-09": {
+        "daily_break": 1020,
+        "weekend": 11760,
+        "scattered": 342
+      },
+      "2020-10": {
+        "daily_break": 1020,
+        "weekend": 14760,
+        "scattered": 7
+      },
+      "2020-11": {
+        "daily_break": 960,
+        "scattered": 324,
+        "weekend": 11969
+      },
+      "2020-12": {
+        "scattered": 8,
+        "daily_break": 1020,
+        "weekend": 17968
+      }
+    },
+    "days_with_gap_by_month": {
+      "2020-04": 18,
+      "2020-05": 21,
+      "2020-06": 22,
+      "2020-07": 23,
+      "2020-08": 21,
+      "2020-09": 22,
+      "2020-10": 22,
+      "2020-11": 21,
+      "2020-12": 24
+    },
+    "first_gap_iso": "2020-04-06T20:59:00Z",
+    "last_gap_iso": "2020-12-31T19:00:00Z",
+    "candles_in_2020": 262769,
+    "close_first_2020": 1627.89001,
+    "close_last_2020": 1893.81006,
+    "close_min_2020": 1623.050049,
+    "close_max_2020": 2075.13989,
+    "note": "File bat dau 2020-04-06 06:40 UTC — dot giam manh thang 03/2020 (COVID: vang roi tu ~1.700 xuong ~1.450 USD giua thang 3) KHONG co trong du lieu. Phan 2020 chi gom 06/04-31/12/2020 (dot phuc hoi len dinh lich su ~2.075 USD thang 08/2020)."
+  },
+  "weekend": {
+    "weekend_filler_candles_total": 168173,
+    "weekend_filler_candles_before_2026_10_15": 148013,
+    "weekend_filler_candles_from_2026_10_15": 20160,
+    "weekend_filler_candles_extension_2020_04_06_to_2022_04_05": 0,
+    "weekend_filler_candles_4y6_2022_04_05_onwards": 168173,
+    "weekend_filler_candles_2020": 0,
+    "weekend_filler_by_month": {
+      "2025-04": 768,
+      "2025-05": 2831,
+      "2025-06": 1781,
+      "2025-07": 2623,
+      "2025-08": 4369,
+      "2025-09": 3666,
+      "2025-10": 3730,
+      "2025-11": 5925,
+      "2025-12": 5760,
+      "2026-01": 11621,
+      "2026-02": 11500,
+      "2026-03": 12808,
+      "2026-04": 11512,
+      "2026-05": 14400,
+      "2026-06": 11520,
+      "2026-07": 11640,
+      "2026-08": 14280,
+      "2026-09": 11520,
+      "2026-10": 13079,
+      "2026-11": 12840
+    },
+    "frozen_runs_ge_60min": []
+  }
+}
