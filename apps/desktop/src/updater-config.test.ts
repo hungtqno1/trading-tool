@@ -10,11 +10,12 @@ import { describe, expect, it } from "vitest";
  * vo luong cap nhat truoc khi CI Windows chay. Test chi doc file cau
  * hinh, khong import React/Tauri, chay duoc tren VM.
  *
- * LUU Y: pubkey that CHUA CO — test khoa dung placeholder de khong ai
- * vo tinh coi updater la "da san sang". Khi nguoi dung tao khoa that,
- * thay placeholder bang noi dung khoa cong khai minisign (bat dau bang
- * "untrusted comment: minisign public key:") VA cap nhat test nay
- * (xem docs/release-flow.md muc 1).
+ * Pubkey that DA CO (01/12/2026, ban dau tien v0.1.0): khoa cong khai
+ * minisign key ID 7D8CE626DA906747. Test khoa dung dinh dang that
+ * (bat dau bang "untrusted comment: minisign public key:"). Mat khoa
+ * rieng tu = cac ban da cai khong bao gio nhan duoc cap nhat ky boi
+ * khoa moi nua — giu nhu chung thu code signing (xem
+ * docs/release-flow.md muc 1).
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -61,11 +62,12 @@ describe("cau hinh updater (FR-21)", () => {
     expect(updater["dialog"]).toBe(false);
   });
 
-  it("pubkey DANG O DANG placeholder — updater chua chay end-to-end (ADR-0023)", () => {
+  it("pubkey la khoa minisign that — updater san sang end-to-end (ADR-0023)", () => {
     const updater = updaterConfig();
-    expect(updater["pubkey"]).toBe(PUBKEY_PLACEHOLDER);
-    // Placeholder khong phai khoa minisign that: khong ai duoc nham la khoa.
-    expect(String(updater["pubkey"] ?? "")).not.toContain("untrusted comment:");
+    const pubkey = String(updater["pubkey"] ?? "");
+    expect(pubkey).toContain("untrusted comment: minisign public key:");
+    // Khong con placeholder: ai doi lai placeholder thi test nay do.
+    expect(pubkey).not.toBe(PUBKEY_PLACEHOLDER);
   });
 
   it("endpoint trong updater.ts khop tauri.conf.json (mot nguon su that)", () => {
