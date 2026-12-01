@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { isValidContractSpec, parseContractSpec, type ContractSpec } from "./index.js";
+import {
+  DEFAULT_CONTRACT_SPEC_MAX_AGE_MS,
+  isContractSpecFresh,
+  isValidContractSpec,
+  parseContractSpec,
+  usableContractSpec,
+  type ContractSpec,
+} from "./index.js";
 
 function validSpec(overrides: Partial<ContractSpec> = {}): ContractSpec {
   return {
@@ -70,5 +77,69 @@ describe("isValidContractSpec / parseContractSpec", () => {
     expect(() => parseContractSpec(JSON.stringify(validSpec({ tickSize: 0 })))).toThrow();
     expect(() => parseContractSpec("{khong phai json")).toThrow();
     expect(() => parseContractSpec("[]")).toThrow();
+  });
+});
+
+describe("isContractSpecFresh / usableContractSpec — V11-1", () => {
+  const NOW = 1_700_000_000_000;
+  const WEEK = 7 * 24 * 60 * 60 * 1000;
+
+  it("mac dinh han 7 ngay; spec moi -> tuoi, qua 7 ngay -> het han", () => {
+    expect(DEFAULT_CONTRACT_SPEC_MAX_AGE_MS).toBe(WEEK);
+    const fresh = validSpec({ fetchedAt: NOW - 60_000 });
+    expect(isContractSpecFresh(fresh, DEFAULT_CONTRACT_SPEC_MAX_AGE_MS, NOW)).toBe(true);
+    expect(
+      isContractSpecFresh(
+        validSpec({ fetchedAt: NOW - WEEK }),
+        DEFAULT_CONTRACT_SPEC_MAX_AGE_MS,
+        NOW,
+      ),
+    ).toBe(true);
+    expect(
+      isContractSpecFresh(
+        validSpec({ fetchedAt: NOW - WEEK - 1 }),
+        DEFAULT_CONTRACT_SPEC_MAX_AGE_MS,
+        NOW,
+      ),
+    ).toBe(false);
+    expect(
+      isContractSpecFresh(
+        validSpec({ fetchedAt: NOW - 8 * 24 * 60 * 60 * 1000 }),
+        DEFAULT_CONTRACT_SPEC_MAX_AGE_MS,
+        NOW,
+      ),
+    ).toBe(false);
+  });
+
+  it("fetchedAt o tuong lai (sai dong ho) -> KHONG tuoi (khong tin spec tuong lai)", () => {
+    expect(
+      isContractSpecFresh(
+        validSpec({ fetchedAt: NOW + 60_000 }),
+        DEFAULT_CONTRACT_SPEC_MAX_AGE_MS,
+        NOW,
+      ),
+    ).toBe(false);
+  });
+
+  it("han tuy chinh duoc; han sai -> false (khong nem loi)", () => {
+    const spec = validSpec({ fetchedAt: NOW - 2 * 24 * 60 * 60 * 1000 });
+    expect(isContractSpecFresh(spec, 3 * 24 * 60 * 60 * 1000, NOW)).toBe(true);
+    expect(isContractSpecFresh(spec, 24 * 60 * 60 * 1000, NOW)).toBe(false);
+    expect(isContractSpecFresh(spec, 0, NOW)).toBe(false);
+    expect(isContractSpecFresh(spec, Number.NaN, NOW)).toBe(false);
+  });
+
+  it("usableContractSpec: null khi khong co spec / spec het han (tinh hop le kiem tra luc nhap, khong phai luc dung)", () => {
+    const fresh = validSpec({ fetchedAt: NOW - 60_000 });
+    expect(usableContractSpec(fresh, DEFAULT_CONTRACT_SPEC_MAX_AGE_MS, NOW)).toBe(fresh);
+    expect(usableContractSpec(null, DEFAULT_CONTRACT_SPEC_MAX_AGE_MS, NOW)).toBeNull();
+    expect(usableContractSpec(undefined, DEFAULT_CONTRACT_SPEC_MAX_AGE_MS, NOW)).toBeNull();
+    expect(
+      usableContractSpec(
+        validSpec({ fetchedAt: NOW - 8 * 24 * 60 * 60 * 1000 }),
+        DEFAULT_CONTRACT_SPEC_MAX_AGE_MS,
+        NOW,
+      ),
+    ).toBeNull();
   });
 });

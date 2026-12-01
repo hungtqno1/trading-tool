@@ -230,9 +230,9 @@ describe("AllTickProvider", () => {
     };
     expect(q2.data?.kline_timestamp_end).toBe(T0 + 60_000 - 1); // nen dau trang 1 - 1
     expect(candles).toEqual([
-      { ts: T0, o: 100, h: 110, l: 90, c: 105, v: 1, closed: true },
-      { ts: T0 + 60_000, o: 105, h: 115, l: 95, c: 110, v: 2, closed: true },
-      { ts: T0 + 120_000, o: 110, h: 120, l: 100, c: 115, v: 3, closed: true },
+      { ts: T0, o: 100, h: 110, l: 90, c: 105, v: 1, closed: true, volumeKind: "tick" },
+      { ts: T0 + 60_000, o: 105, h: 115, l: 95, c: 110, v: 2, closed: true, volumeKind: "tick" },
+      { ts: T0 + 120_000, o: 110, h: 120, l: 100, c: 115, v: 3, closed: true, volumeKind: "tick" },
     ]);
   });
 

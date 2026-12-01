@@ -1,7 +1,28 @@
 import { CandleAggregator } from "./candle-aggregator.js";
 import type { ServerClock } from "./clock.js";
+import {
+  CREDIT_WARN_REMAINING_DEFAULT,
+  CreditLedger,
+  TWELVE_DATA_DAILY_CAP,
+  creditCost,
+  utcDayKey,
+  type CreditUsage,
+} from "./credit-ledger.js";
+import {
+  DEFAULT_CONTRACT_SPEC_MAX_AGE_MS,
+  isContractSpecFresh,
+  type ContractSpec,
+} from "./contract-specs.js";
+import {
+  computeDataQuality,
+  computeStaleThresholdMs,
+  median,
+  type DataQuality,
+  type VolumeKind,
+} from "./data-quality.js";
 import type { EventBus } from "./event-bus.js";
 import { goldMarketStatus } from "./gold-market-hours.js";
+import { buildMarketSnapshotRow, type MarketSnapshotRow } from "./snapshot-fingerprint.js";
 import { filterWeekendFillerCandles } from "./weekend-filler.js";
 import type { Candle, IMarketDataProvider, ProviderStatus, SourceLight, Tick } from "./types.js";
 
@@ -13,7 +34,24 @@ export { goldMarketStatus } from "./gold-market-hours.js";
  * Giu nen M1 goc, dung nen theo price mode, tu va gap khi mat mang,
  * theo doi do tre / den trang thai nguon, tam dung canh bao khi thi
  * truong dong cua hoac provider down. Chay trong Node, khong goi mang.
+ *
+ * V11-1 (D-9, L3): them Data Quality Gate + phat hien stale + hach
+ * toan credit + contract specs + snapshot fingerprint (xem ADR-0037).
  */
+
+/** Chu ky poll bac XAG/USD qua REST: 180s/lan = 480 lan/ngay (thiet ke §1.4). */
+export const SILVER_POLL_INTERVAL_MS = 180_000;
+/**
+ * Poll 60s/lan = 1.440 lan/ngay se VO han 800 credits/ngay — CAM.
+ * Hang so nay de test / app poller kiem tra, khong phai gia tri dung duoc.
+ */
+export const SILVER_POLL_INTERVAL_FORBIDDEN_MS = 60_000;
+/** Nguong stale mac dinh khi chua co du tick de do trung vi (10s). */
+export const DEFAULT_STALE_THRESHOLD_MS = 10_000;
+/** So khoang tick toi da giu de tinh trung vi (cua so truot). */
+export const MAX_TICK_INTERVAL_SAMPLES = 20;
+/** So khoang tick toi thieu moi tinh trung vi (it hon thi dung mac dinh 10s). */
+export const MIN_TICK_INTERVAL_SAMPLES = 3;
 
 export type PriceMode = "bid" | "mid" | "last";
 
@@ -31,6 +69,17 @@ export interface SourceState {
    * im lang; false khi preload thanh cong hoac khong preload.
    */
   historyFailed: boolean;
+  /** V11-1: tuoi du lieu (ms) = now - lastTickAt; null khi chua co tick nao. */
+  dataAgeMs: number | null;
+  /** V11-1: true khi tuoi du lieu vuot nguong stale (D-9). */
+  stale: boolean;
+  /** V11-1: bid/ask gan nhat tu tick; null khi provider khong cung cap. */
+  bid: number | null;
+  ask: number | null;
+  /** V11-1: mid = (bid+ask)/2 khi co ca 2, null neu thieu 1 ben. */
+  mid: number | null;
+  /** V11-1: spread = ask-bid khi co ca 2; null khi khong co bid/ask that. */
+  spread: number | null;
 }
 
 /**
@@ -59,6 +108,19 @@ interface SymbolState {
   unsubscribeStatus: (() => void) | null;
   /** HOTFIX #2 (ADR-0032): true khi lan preload lich su gan nhat that bai. */
   historyFailed: boolean;
+  /** V11-1: khoang giua cac tick lien tiep (tick.ts, toi da 20 mau) — tinh trung vi. */
+  tickIntervals: number[];
+  /** V11-1: ts cua tick truoc (de tinh khoang). */
+  prevTickTs: number | null;
+  /** V11-1: bid/ask gan nhat tu tick (null khi tick khong mang bid/ask). */
+  lastBid: number | null;
+  lastAsk: number | null;
+  /** V11-1: stale=true khi tuoi du lieu vuot nguong (danh gia lazy). */
+  stale: boolean;
+  /** V11-1: true khi tuoi du lieu vuot 2x nguong — coi nhu provider down. */
+  staleDown: boolean;
+  /** V11-1: spec hop dong da dang ky cho symbol (neu co). */
+  contractSpec?: ContractSpec;
 }
 
 const MIN_MS = 60_000;
@@ -67,11 +129,31 @@ function defaultPriceMode(symbol: string): PriceMode {
   return symbol === "XAUUSD" || symbol === "XAGUSD" ? "bid" : "last";
 }
 
+/** Loai volume cua provider (V11-1, A3): chua khai thi "unknown", KHONG suy doan. */
+function providerVolumeKind(provider: IMarketDataProvider): VolumeKind {
+  return provider.volumeKind ?? "unknown";
+}
+
 export class MarketDataHub {
   private readonly symbols = new Map<string, SymbolState>();
   private readonly historyCount: number;
   private readonly preloadHistory: boolean;
   private readonly priceModeFor?: (symbol: string) => PriceMode;
+  /** V11-1: nguong stale ghi de toan cuc (ms); uu tien hon tinh tu trung vi. */
+  private readonly staleThresholdMsOpt?: number;
+  /** V11-1: ham tinh nguong stale theo symbol/khung (uu tien sau staleThresholdMs). */
+  private readonly staleThresholdFor?: (symbol: string, timeframeMinutes: number) => number;
+  /** V11-1: han credit/ngay (mac dinh 800 — Twelve Data Basic Free). */
+  private readonly creditDailyCap: number;
+  /** V11-1: canh bao khi so du uoc tinh con <= so nay (mac dinh 100). */
+  private readonly creditWarnRemaining: number;
+  /** V11-1: thoi han spec hop dong (mac dinh 7 ngay). */
+  private readonly contractSpecMaxAgeMs: number;
+  /** V11-1: nhat ky credit theo ngay (L3). */
+  private readonly creditLedger = new CreditLedger();
+  /** V11-1: ngay (UTC) da phat canh bao / vuot han — moi muc chi phat 1 lan/ngay. */
+  private readonly creditWarnedDays = new Set<string>();
+  private readonly creditExceededDays = new Set<string>();
 
   constructor(
     private readonly bus: EventBus,
@@ -89,11 +171,30 @@ export class MarketDataHub {
        * theo tung lan start (engine: live = true, demo replay = false).
        */
       preloadHistory?: boolean;
+      /**
+       * V11-1 (D-9): nguong stale ghi de (ms) cho moi symbol. Khong
+       * truyen thi Hub tinh tu khoang tick trung vi:
+       * max(3 x trung vi, 10s) cho M1 (xem computeStaleThresholdMs).
+       */
+      staleThresholdMs?: number;
+      /** V11-1: ham tinh nguong stale theo symbol/khung (sau staleThresholdMs). */
+      staleThresholdFor?: (symbol: string, timeframeMinutes: number) => number;
+      /** V11-1: han credit/ngay (mac dinh TWELVE_DATA_DAILY_CAP = 800). */
+      creditDailyCap?: number;
+      /** V11-1: canh bao khi so du uoc tinh con <= so nay (mac dinh 100). */
+      creditWarnRemaining?: number;
+      /** V11-1: thoi han spec hop dong (mac dinh 7 ngay). */
+      contractSpecMaxAgeMs?: number;
     },
   ) {
     this.priceModeFor = opts?.priceModeFor;
     this.historyCount = opts?.historyCount ?? 5000;
     this.preloadHistory = opts?.preloadHistory ?? true;
+    this.staleThresholdMsOpt = opts?.staleThresholdMs;
+    this.staleThresholdFor = opts?.staleThresholdFor;
+    this.creditDailyCap = opts?.creditDailyCap ?? TWELVE_DATA_DAILY_CAP;
+    this.creditWarnRemaining = opts?.creditWarnRemaining ?? CREDIT_WARN_REMAINING_DEFAULT;
+    this.contractSpecMaxAgeMs = opts?.contractSpecMaxAgeMs ?? DEFAULT_CONTRACT_SPEC_MAX_AGE_MS;
   }
 
   /**
@@ -125,6 +226,12 @@ export class MarketDataHub {
       unsubscribeTick: null,
       unsubscribeStatus: null,
       historyFailed: false,
+      tickIntervals: [],
+      prevTickTs: null,
+      lastBid: null,
+      lastAsk: null,
+      stale: false,
+      staleDown: false,
     };
     this.symbols.set(symbol, state);
     // Dang ky status$ TRUOC connect() de khong lo event "connected" dau tien.
@@ -141,8 +248,10 @@ export class MarketDataHub {
     // khong lam fail start — clock giu offset hien tai (mac dinh 0
     // = gio may). Luu y: Twelve Data serverTime() ton 1 credit/call
     // nen chi dong bo 1 lan luc start, khong dong bo dinh ky.
+    // V11-1 (L3): ghi nhan 1 credit /quote khi sync thanh cong.
     try {
       await this.clock.sync(() => provider.serverTime());
+      this.recordCredit(provider.id, "quote", symbol);
     } catch {
       // Giu offset hien tai.
     }
@@ -151,11 +260,18 @@ export class MarketDataHub {
     if (preload) {
       try {
         const hist = await provider.history(symbol, "1m", now - this.historyCount * MIN_MS, now);
+        // V11-1 (L3): ghi nhan 5 credits/lan goi history (Twelve Data).
+        this.recordCredit(provider.id, "history", symbol);
         // Loc nen filler cuoi tuan cua vang truoc khi dua vao chi bao
         // (GĐ6, ADR-0025 — weekend-filler.ts): nen filler trong lich su
         // troi nhu nen that, lam lech chi bao de quy.
         const { kept } = filterWeekendFillerCandles(symbol, hist);
-        state.m1 = [...kept].sort((a, b) => a.ts - b.ts).map((c) => ({ ...c, closed: true }));
+        // V11-1: gan nhan volumeKind cho nen lich su (provider khai
+        // thi giu, chua khai thi mac dinh "unknown" — KHONG suy doan).
+        const vk = providerVolumeKind(provider);
+        state.m1 = [...kept]
+          .sort((a, b) => a.ts - b.ts)
+          .map((c) => ({ ...c, closed: true, volumeKind: c.volumeKind ?? vk }));
         state.historyFailed = false;
       } catch {
         // Loi history thi tiep tuc voi rong, khong throw (TC-10: mat mang luc khoi dong).
@@ -165,6 +281,8 @@ export class MarketDataHub {
       }
     }
     state.unsubscribeTick = provider.subscribe([symbol], (t) => this.onTick(symbol, t));
+    // V11-1 (L3): WS ton 1 credit/symbol (Twelve Data) moi lan subscribe.
+    this.recordCredit(provider.id, "ws-subscribe", symbol);
   }
 
   stop(symbol: string): void {
@@ -210,9 +328,10 @@ export class MarketDataHub {
     return last ? { ...last } : null;
   }
 
-  getSourceState(symbol: string): SourceState {
+  getSourceState(symbol: string, nowMs?: number): SourceState {
+    const now = nowMs ?? this.clock.now();
     const state = this.symbols.get(symbol);
-    const marketClosed = goldMarketStatus(symbol, this.clock.now()) === "closed";
+    const marketClosed = goldMarketStatus(symbol, now) === "closed";
     if (!state) {
       return {
         symbol,
@@ -222,25 +341,89 @@ export class MarketDataHub {
         marketClosed,
         providerStatus: "down",
         historyFailed: false,
+        dataAgeMs: null,
+        stale: false,
+        bid: null,
+        ask: null,
+        mid: null,
+        spread: null,
       };
     }
+    this.refreshStale(symbol, state, now);
     return {
       symbol,
       light: state.light,
       latencyMs: state.latencyMs,
       lastTickAt: state.lastTickAt,
       marketClosed,
-      providerStatus: state.providerStatus,
+      providerStatus: this.effectiveProviderStatus(state),
       historyFailed: state.historyFailed,
+      dataAgeMs: state.lastTickAt === null ? null : Math.max(0, now - state.lastTickAt),
+      stale: state.stale,
+      bid: state.lastBid,
+      ask: state.lastAsk,
+      mid:
+        state.lastBid !== null && state.lastAsk !== null
+          ? (state.lastBid + state.lastAsk) / 2
+          : null,
+      spread:
+        state.lastBid !== null && state.lastAsk !== null ? state.lastAsk - state.lastBid : null,
     };
   }
 
-  isDataReliable(symbol: string, candleTs: number): boolean {
+  /**
+   * Co chat luong du lieu hien tai cua symbol (V11-1, §1.1).
+   * Tra null khi symbol chua start(). nowMs mac dinh = clock.now();
+   * goi voi gio mo phong (tick time) khi chay replay/demo.
+   */
+  dataQuality(symbol: string, candleTs?: number, nowMs?: number): DataQuality | null {
+    const now = nowMs ?? this.clock.now();
+    const state = this.symbols.get(symbol);
+    if (!state) return null;
+    this.refreshStale(symbol, state, now);
+    const candle =
+      candleTs !== undefined
+        ? state.m1.find((x) => x.ts === candleTs)
+        : state.m1[state.m1.length - 1];
+    const spread =
+      state.lastBid !== null && state.lastAsk !== null ? state.lastAsk - state.lastBid : null;
+    return computeDataQuality({
+      dataAgeMs: state.lastTickAt === null ? null : Math.max(0, now - state.lastTickAt),
+      staleThresholdMs: this.staleThresholdMs(symbol),
+      hasUnpatchedGap: state.gaps.length > 0,
+      providerDown: this.effectiveProviderStatus(state) === "down",
+      spread,
+      volumeKind: providerVolumeKind(state.provider),
+      volume: candle?.v ?? 0,
+    });
+  }
+
+  /**
+   * Nguong stale hien tai cua symbol (ms) — uu tien: cau hinh ghi de
+   * -> ham staleThresholdFor -> tinh tu khoang tick trung vi
+   * (max(3 x trung vi, 10s), M1) -> mac dinh 10s.
+   */
+  staleThresholdMs(symbol: string): number {
+    if (this.staleThresholdMsOpt !== undefined) return this.staleThresholdMsOpt;
+    if (this.staleThresholdFor !== undefined) return this.staleThresholdFor(symbol, 1);
+    const state = this.symbols.get(symbol);
+    if (state !== undefined && state.tickIntervals.length >= MIN_TICK_INTERVAL_SAMPLES) {
+      return computeStaleThresholdMs(median(state.tickIntervals), 1);
+    }
+    return DEFAULT_STALE_THRESHOLD_MS;
+  }
+
+  isDataReliable(symbol: string, candleTs: number, nowMs?: number): boolean {
+    const now = nowMs ?? this.clock.now();
     const state = this.symbols.get(symbol);
     // GD4 (ghi chu GD1): symbol chua tung start() thi khong co du lieu that
     // nao de tin — tra false thay vi true (truoc day mac dinh true).
     if (!state) return false;
-    if (state.providerStatus === "down") return false;
+    // V11-1 (D-9, A2 dieu kien 5): stale hoac provider down (ke ca
+    // down do stale) thi khong tin duoc — chan PRE + Decision Gate.
+    this.refreshStale(symbol, state, now);
+    if (state.stale) return false;
+    if (this.effectiveProviderStatus(state) === "down") return false;
     const c = state.m1.find((x) => x.ts === candleTs);
     if (c && c.missing === true && c.gapFilled !== true) return false;
     return true;
@@ -251,9 +434,130 @@ export class MarketDataHub {
   }
 
   alertsPaused(symbol: string, nowMs?: number): boolean {
+    const now = nowMs ?? this.clock.now();
     const state = this.symbols.get(symbol);
-    if (state?.providerStatus === "down") return true;
-    return this.marketStatus(symbol, nowMs) === "closed";
+    // V11-1: stale qua 2x nguong coi nhu provider down -> tam dung canh bao.
+    if (state !== undefined) {
+      this.refreshStale(symbol, state, now);
+      if (this.effectiveProviderStatus(state) === "down") return true;
+    }
+    return this.marketStatus(symbol, now) === "closed";
+  }
+
+  // ---- Credit (V11-1, L3) ----
+
+  /**
+   * Ghi nhan credit da dung (goi cong khai de app/provider bao cao
+   * them; Hub tu ghi o start()/patchGaps). Tra ve tong da dung cua
+   * provider trong ngay (UTC) sau khi ghi.
+   */
+  recordCreditUse(
+    providerId: string,
+    kind: "ws-subscribe" | "history" | "quote",
+    symbol: string,
+    atMs?: number,
+  ): number {
+    const now = atMs ?? this.clock.now();
+    const credits = creditCost(providerId, kind);
+    if (credits <= 0) return this.creditLedger.usedToday(providerId, now);
+    const used = this.creditLedger.record(providerId, symbol, credits, now);
+    this.checkCreditCap(providerId, now);
+    return used;
+  }
+
+  /** Tong hop credit Twelve Data trong ngay — dung cho UI trang thai (V11-3). */
+  creditUsage(nowMs?: number): CreditUsage & { silverPollingStopped: boolean } {
+    const now = nowMs ?? this.clock.now();
+    const usage = this.creditLedger.usageToday(
+      "twelvedata",
+      this.creditDailyCap,
+      this.creditWarnRemaining,
+      now,
+    );
+    return { ...usage, silverPollingStopped: usage.exceeded };
+  }
+
+  /**
+   * true khi duoc phep poll bac XAG/USD qua REST (chua vuot han).
+   * Vuot han -> dung poll bac va bao ro (khong am tham bo qua) —
+   * app doc co nay truoc moi lan poll (xem SILVER_POLL_INTERVAL_MS).
+   */
+  silverPollingAllowed(nowMs?: number): boolean {
+    return !this.creditUsage(nowMs).exceeded;
+  }
+
+  /** true khi den ky poll bac: chua poll bao gio, hoac da qua 180s ke tu lan truoc. */
+  silverPollDue(lastPollAtMs: number | null, nowMs?: number): boolean {
+    const now = nowMs ?? this.clock.now();
+    if (lastPollAtMs === null) return true;
+    return now - lastPollAtMs >= SILVER_POLL_INTERVAL_MS;
+  }
+
+  // ---- Contract specs (V11-1, §1.5) ----
+
+  /** Dang ky spec hop dong cho symbol (tu provider/manual config — ghi ro source/fetchedAt). */
+  setContractSpec(spec: ContractSpec): void {
+    const state = this.symbols.get(spec.symbol);
+    if (state !== undefined) state.contractSpec = spec;
+  }
+
+  /** Spec da dang ky (ke ca het han); null khi chua co. */
+  contractSpec(symbol: string): ContractSpec | null {
+    return this.symbols.get(symbol)?.contractSpec ?? null;
+  }
+
+  /**
+   * Spec chi dung de tinh size khi con han (qua isContractSpecFresh).
+   * Het han -> null: KHONG tinh size tu spec cu.
+   */
+  usableContractSpec(symbol: string, nowMs?: number): ContractSpec | null {
+    const spec = this.contractSpec(symbol);
+    if (spec === null) return null;
+    const now = nowMs ?? this.clock.now();
+    return isContractSpecFresh(spec, this.contractSpecMaxAgeMs, now) ? spec : null;
+  }
+
+  // ---- Snapshot fingerprint (V11-1, TC-23) ----
+
+  /**
+   * Dung 1 dong market_snapshots tu trang thai Hub hien tai (dataSource
+   * + khoang thoi gian + so nen de backtest tai lap). Tra null khi
+   * symbol chua start hoac chua co nen nao. Ghi xuong SQLite do app
+   * dam nhiem (SqlJsCandleStore.saveMarketSnapshot) — Hub khong cam DB.
+   */
+  snapshotFingerprint(
+    symbol: string,
+    timeframeMinutes: number,
+    nowMs?: number,
+  ): MarketSnapshotRow | null {
+    const now = nowMs ?? this.clock.now();
+    const state = this.symbols.get(symbol);
+    if (!state) return null;
+    const candles = this.candles(symbol, timeframeMinutes);
+    if (candles.length === 0) return null;
+    const first = candles[0] as Candle;
+    const lastCandle = candles[candles.length - 1] as Candle;
+    const quality = this.dataQuality(symbol, lastCandle.ts, now);
+    if (quality === null) return null;
+    const src = this.getSourceState(symbol, now);
+    return buildMarketSnapshotRow({
+      symbol,
+      provider: state.provider.id,
+      timeframe: `M${timeframeMinutes}`,
+      ts: now,
+      bid: src.bid,
+      ask: src.ask,
+      last: lastCandle.c,
+      spread: src.spread,
+      dataAgeMs: quality.dataAgeMs,
+      quality,
+      fingerprint: {
+        dataSource: state.provider.id,
+        fromTs: first.ts,
+        toTs: lastCandle.ts,
+        candleCount: candles.length,
+      },
+    });
   }
 
   // ---- Tick / nen ----
@@ -269,10 +573,95 @@ export class MarketDataHub {
   }
 
   private computeLight(state: SymbolState): SourceLight {
-    if (state.providerStatus === "down") return "red";
+    if (this.effectiveProviderStatus(state) === "down") return "red";
     if (state.providerStatus === "reconnecting") return "yellow";
     if (state.latencyMs !== null && state.latencyMs > 1000) return "yellow";
     return "green";
+  }
+
+  /**
+   * V11-1 (D-9): trang thai provider hieu dung — provider bao "down"
+   * hoac tuoi du lieu vuot 2x nguong stale (staleDown) deu coi nhu down.
+   * Trang thai goc tu status$ van giu nguyen trong state.providerStatus.
+   */
+  private effectiveProviderStatus(state: SymbolState): ProviderStatus {
+    if (state.providerStatus === "down" || state.staleDown) return "down";
+    return state.providerStatus;
+  }
+
+  /**
+   * V11-1 (D-9): danh gia lai stale theo moc nowMs (lazy — khong
+   * dung timer). Thi truong dong cua thi khong danh stale (vang nghi
+   * cuoi tuan khong co tick la binh thuong). Chua co tick nao thi
+   * chua danh gia duoc (cold start grace).
+   */
+  private refreshStale(symbol: string, state: SymbolState, nowMs: number): void {
+    if (goldMarketStatus(symbol, nowMs) === "closed") {
+      state.stale = false;
+      state.staleDown = false;
+      state.light = this.computeLight(state);
+      return;
+    }
+    if (state.lastTickAt === null) {
+      state.stale = false;
+      state.staleDown = false;
+      return;
+    }
+    const age = Math.max(0, nowMs - state.lastTickAt);
+    const threshold = this.staleThresholdMs(symbol);
+    const wasDown = state.staleDown;
+    const wasStale = state.stale;
+    state.stale = age > threshold;
+    state.staleDown = age > 2 * threshold;
+    if (state.staleDown !== wasDown || state.stale !== wasStale) {
+      const prevLight = state.light;
+      state.light = this.computeLight(state);
+      if (state.light !== prevLight) this.emitSourceStatus(symbol, state);
+    }
+  }
+
+  /** V11-1 (L3): ghi credit theo bang chi phi + kiem tra han (phat event 1 lan/ngay). */
+  private recordCredit(
+    providerId: string,
+    kind: "ws-subscribe" | "history" | "quote",
+    symbol: string,
+  ): void {
+    const credits = creditCost(providerId, kind);
+    if (credits <= 0) return;
+    const now = this.clock.now();
+    this.creditLedger.record(providerId, symbol, credits, now);
+    this.checkCreditCap(providerId, now);
+  }
+
+  private checkCreditCap(providerId: string, nowMs: number): void {
+    if (providerId !== "twelvedata") return;
+    const day = utcDayKey(nowMs);
+    const usage = this.creditLedger.usageToday(
+      providerId,
+      this.creditDailyCap,
+      this.creditWarnRemaining,
+      nowMs,
+    );
+    if (usage.exceeded) {
+      if (!this.creditExceededDays.has(day)) {
+        this.creditExceededDays.add(day);
+        this.bus.emit("credit:exceeded", {
+          provider: providerId,
+          used: usage.used,
+          cap: usage.cap,
+        });
+      }
+      return;
+    }
+    if (usage.nearCap && !this.creditWarnedDays.has(day)) {
+      this.creditWarnedDays.add(day);
+      this.bus.emit("credit:warning", {
+        provider: providerId,
+        used: usage.used,
+        remaining: usage.remaining,
+        cap: usage.cap,
+      });
+    }
   }
 
   private emitSourceStatus(symbol: string, state: SymbolState): void {
@@ -288,7 +677,25 @@ export class MarketDataHub {
     if (!state) return;
     this.bus.emit("tick", tick);
     state.latencyMs = Math.max(0, Date.now() - tick.ts);
+    // V11-1: tick moi ve -> het stale (ca staleDown); khoang tick
+    // dung de tinh nguong stale dong (trung vi).
+    if (state.prevTickTs !== null) {
+      const gap = tick.ts - state.prevTickTs;
+      if (gap > 0) {
+        state.tickIntervals.push(gap);
+        if (state.tickIntervals.length > MAX_TICK_INTERVAL_SAMPLES) {
+          state.tickIntervals.shift();
+        }
+      }
+    }
+    state.prevTickTs = tick.ts;
     state.lastTickAt = tick.ts;
+    state.stale = false;
+    state.staleDown = false;
+    // V11-1: giu bid/ask gan nhat tu tick (de tinh mid/spread).
+    // Tick khong mang bid/ask (vd. Twelve Data WS) thi giu gia tri cu.
+    if (tick.bid !== undefined) state.lastBid = tick.bid;
+    if (tick.ask !== undefined) state.lastAsk = tick.ask;
     const prevLight = state.light;
     state.light = this.computeLight(state);
     if (state.light !== prevLight) this.emitSourceStatus(symbol, state);
@@ -296,6 +703,8 @@ export class MarketDataHub {
     const price = this.priceForTick(tick, state.priceMode);
     const bucket = Math.floor(tick.ts / MIN_MS) * MIN_MS;
     const vol = tick.volume ?? 0;
+    // V11-1: nen live mang nhan volumeKind cua provider.
+    const vk = providerVolumeKind(state.provider);
     const last = state.m1[state.m1.length - 1];
     if (!last) {
       const cur: Candle = {
@@ -306,6 +715,7 @@ export class MarketDataHub {
         c: price,
         v: vol,
         closed: false,
+        volumeKind: vk,
       };
       state.m1.push(cur);
       this.bus.emit("candle:update", { ...cur });
@@ -328,6 +738,7 @@ export class MarketDataHub {
         last.v += vol;
       }
       last.closed = false;
+      if (last.volumeKind === undefined) last.volumeKind = vk;
       this.bus.emit("candle:update", { ...last });
       return;
     }
@@ -348,6 +759,7 @@ export class MarketDataHub {
           v: 0,
           closed: true,
           missing: true,
+          volumeKind: vk,
         };
         state.m1.push(ph);
         this.bus.emit("candle:close", { ...ph });
@@ -362,6 +774,7 @@ export class MarketDataHub {
       c: price,
       v: vol,
       closed: false,
+      volumeKind: vk,
     };
     state.m1.push(cur);
     this.bus.emit("candle:update", { ...cur });
@@ -397,10 +810,14 @@ export class MarketDataHub {
     const gaps = state.gaps;
     state.gaps = [];
     const patched: Candle[] = [];
+    // V11-1: nen va gap mang nhan volumeKind cua provider.
+    const vk = providerVolumeKind(state.provider);
     for (const gap of gaps) {
       let real: Candle[];
       try {
         const fetched = await state.provider.history(symbol, "1m", gap.from, gap.to);
+        // V11-1 (L3): ghi nhan 5 credits/lan goi history (Twelve Data).
+        this.recordCredit(state.provider.id, "history", symbol);
         // Cung loc filler nhu luc preload (GĐ6, ADR-0025): nen filler
         // trong khoang va khong duoc tro thanh nen "that" da va.
         real = filterWeekendFillerCandles(symbol, fetched).kept;
@@ -423,6 +840,7 @@ export class MarketDataHub {
           v: r.v,
           closed: true,
           gapFilled: true,
+          volumeKind: r.volumeKind ?? vk,
         };
         state.m1[i] = fixed;
         patched.push(fixed);

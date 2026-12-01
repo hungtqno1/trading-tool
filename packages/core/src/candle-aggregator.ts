@@ -42,6 +42,9 @@ export class CandleAggregator {
         if (cur !== null) out.push(cur);
         bucket = b;
         cur = { ts: b, o: c.o, h: c.h, l: c.l, c: c.c, v: c.v, closed: true };
+        // V11-1: giu nhan volumeKind cua nen dau tien trong bucket
+        // (moi nen trong bucket cung provider nen cung loai volume).
+        if (c.volumeKind !== undefined) cur.volumeKind = c.volumeKind;
       } else {
         cur.h = Math.max(cur.h, c.h);
         cur.l = Math.min(cur.l, c.l);
@@ -65,6 +68,8 @@ export class CandleAggregator {
       if (done !== null) done.closed = true;
       this.currentBucket = bucket;
       this.current = { ts: bucket, o: c.o, h: c.h, l: c.l, c: c.c, v: c.v, closed: false };
+      // V11-1: giu nhan volumeKind cua nen M1 vao bucket.
+      if (c.volumeKind !== undefined) this.current.volumeKind = c.volumeKind;
       return done;
     }
     this.current.h = Math.max(this.current.h, c.h);

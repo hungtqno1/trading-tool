@@ -4,6 +4,7 @@ import type {
   ObservableLike,
   ProviderStatus,
   Tick,
+  VolumeKind,
 } from "@goldpulse/core";
 import {
   createStatusSubject,
@@ -62,6 +63,11 @@ const MISSING_KEY_MESSAGE =
  */
 export class AllTickProvider implements IMarketDataProvider {
   readonly id = "alltick";
+  /**
+   * V11-1 (A3): volume AllTick la so luot tick (tick volume), khong
+   * phai khoi luong giao dich that — Hub gan nhan "tick" cho nen.
+   */
+  readonly volumeKind: VolumeKind = "tick";
   private readonly subject = createStatusSubject();
   private readonly apiKeyStore: ApiKeyStore | null;
   private readonly configuredSymbols: string[];
@@ -285,6 +291,8 @@ export class AllTickProvider implements IMarketDataProvider {
           c: Number(r.close),
           v: r.volume === undefined || r.volume === null ? 0 : Number(r.volume),
           closed: true,
+          // V11-1 (A3): K-line AllTick cho volume = so luot tick.
+          volumeKind: "tick",
         } satisfies Candle;
       });
       out.push(...candles);

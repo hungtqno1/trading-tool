@@ -123,9 +123,27 @@ describe("BinanceProvider", () => {
     expect(urls[0]).toContain("limit=1000");
     expect(urls[1]).toContain(`startTime=${T0 + 60_000 + 1}`); // nen cuoi trang 1 + 1
     expect(candles).toEqual([
-      { ts: T0, o: 100, h: 110, l: 90, c: 105, v: 1.5, closed: true },
-      { ts: T0 + 60_000, o: 105, h: 115, l: 95, c: 110, v: 2.5, closed: true },
-      { ts: T0 + 120_000, o: 110, h: 120, l: 100, c: 115, v: 3.5, closed: true },
+      { ts: T0, o: 100, h: 110, l: 90, c: 105, v: 1.5, closed: true, volumeKind: "exchange" },
+      {
+        ts: T0 + 60_000,
+        o: 105,
+        h: 115,
+        l: 95,
+        c: 110,
+        v: 2.5,
+        closed: true,
+        volumeKind: "exchange",
+      },
+      {
+        ts: T0 + 120_000,
+        o: 110,
+        h: 120,
+        l: 100,
+        c: 115,
+        v: 3.5,
+        closed: true,
+        volumeKind: "exchange",
+      },
     ]);
   });
 
@@ -153,7 +171,7 @@ describe("BinanceProvider", () => {
     expect(FakeWebSocket.instances).toHaveLength(1);
     const ws = FakeWebSocket.instances[0]!;
     expect(ws.url).toBe(
-      "wss://data-stream.binance.vision/stream?streams=btcusdt@trade/ethusdt@trade",
+      "wss://data-stream.binance.vision/stream?streams=btcusdt@trade/btcusdt@bookTicker/ethusdt@trade/ethusdt@bookTicker",
     );
     ws.open();
     const now = Date.now();
@@ -174,6 +192,54 @@ describe("BinanceProvider", () => {
     expect(p.lastLatencyMs).toBeLessThan(10_000);
     off();
     expect(ws.closed).toBe(true);
+  });
+
+  it("bookTicker (V11-1): chi cap nhat bid/ask luu tru, khong phat tick; trade ke tiep kem bid/ask", () => {
+    const p = new BinanceProvider({
+      fetchImpl: async () => jsonResponse(200, {}),
+      webSocketFactory: ((url: string) => new FakeWebSocket(url)) as unknown as (
+        url: string,
+      ) => WebSocket,
+    });
+    const ticks: Array<{ symbol: string; ts: number; last: number; bid?: number; ask?: number }> =
+      [];
+    // V11-1 (A3): volume Binance la khoi luong khop lenh that.
+    expect(p.volumeKind).toBe("exchange");
+    const off = p.subscribe(["BTCUSDT"], (t) => ticks.push(t));
+    const ws = FakeWebSocket.instances[0]!;
+    ws.open();
+    const now = Date.now();
+    // bookTicker truoc trade: khong phat tick, chi luu bid/ask.
+    ws.receive({
+      stream: "btcusdt@bookTicker",
+      data: { e: "bookTicker", E: now - 40, s: "BTCUSDT", b: "66999.5", a: "67000.5" },
+    });
+    expect(ticks).toHaveLength(0);
+    ws.receive({
+      stream: "btcusdt@trade",
+      data: { e: "trade", E: now - 30, s: "BTCUSDT", p: "67000.0", q: "0.01" },
+    });
+    expect(ticks).toEqual([
+      { symbol: "BTCUSDT", ts: now - 30, last: 67000, volume: 0.01, bid: 66999.5, ask: 67000.5 },
+    ]);
+    // bookTicker sai so -> bo qua, giu bid/ask cu.
+    ws.receive({
+      stream: "btcusdt@bookTicker",
+      data: { e: "bookTicker", E: now - 20, s: "BTCUSDT", b: "khong-phai-so", a: "67000.5" },
+    });
+    ws.receive({
+      stream: "btcusdt@trade",
+      data: { e: "trade", E: now - 10, s: "BTCUSDT", p: "67001.0", q: "0.02" },
+    });
+    expect(ticks[1]).toEqual({
+      symbol: "BTCUSDT",
+      ts: now - 10,
+      last: 67001,
+      volume: 0.02,
+      bid: 66999.5,
+      ask: 67000.5,
+    });
+    off();
   });
 
   it("reconnect: close -> reconnecting -> sau backoff mo socket moi + subscribe lai", () => {

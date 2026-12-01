@@ -4,6 +4,7 @@ import type {
   ObservableLike,
   ProviderStatus,
   Tick,
+  VolumeKind,
 } from "@goldpulse/core";
 import {
   createStatusSubject,
@@ -77,6 +78,13 @@ function throwIfErrorPayload(data: unknown): void {
  */
 export class TwelveDataProvider implements IMarketDataProvider {
   readonly id = "twelvedata";
+  /**
+   * V11-1 (A3): Twelve Data khong tai lieu ro volume cua XAU/USD la
+   * loai gi (forex/kim loai khong co khoi luong khop lenh that nhu
+   * chung khoan) — gan "unknown", KHONG suy doan thanh tick.
+   * Price event WS cung khong co bid/ask (L2) nen spread vang = null.
+   */
+  readonly volumeKind: VolumeKind = "unknown";
   private readonly subject = createStatusSubject();
   private readonly apiKeyStore: ApiKeyStore | null;
   private readonly configuredSymbols: string[];
@@ -184,6 +192,8 @@ export class TwelveDataProvider implements IMarketDataProvider {
           c: parseFloat(String(v.close)),
           v: v.volume === undefined || v.volume === null ? 0 : parseFloat(String(v.volume)),
           closed: true,
+          // V11-1 (A3): volume Twelve Data chua ro loai -> "unknown".
+          volumeKind: "unknown",
         } satisfies Candle;
       })
       .filter((c) => Number.isFinite(c.ts));

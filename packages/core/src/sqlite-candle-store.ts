@@ -1,6 +1,7 @@
 import { CandleAggregator } from "./candle-aggregator.js";
 import type { CandleStore, GapRange } from "./candle-store.js";
 import { MINUTE_MS } from "./candle-store.js";
+import type { MarketSnapshotRow } from "./snapshot-fingerprint.js";
 import type { SqlJsDb, SqlRow, SqlValue } from "./sqlite-db.js";
 import type { Candle } from "./types.js";
 
@@ -44,6 +45,49 @@ CREATE INDEX IF NOT EXISTS idx_candles_m1_symbol_ts ON candles_m1 (symbol, ts);
 
 export function ensureCandlesSchema(db: SqlJsDb): void {
   db.exec(CANDLES_M1_SCHEMA);
+}
+
+/**
+ * DDL bang market_snapshots (V11-1, TC-23) — BAN SAO cua dinh nghia
+ * trong G1_MIGRATION (sqlite-migrations.ts), chi de SqlJsCandleStore
+ * tu tao bang khi app chua chay migration G1. Nguon that duy nhat la
+ * G1_MIGRATION.up; test doi chieu 2 DDL (xem sqlite-candle-store.test.ts).
+ */
+export const MARKET_SNAPSHOTS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS market_snapshots (
+  id TEXT PRIMARY KEY,
+  symbol TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  timeframe TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  bid REAL,
+  ask REAL,
+  last REAL,
+  spread REAL,
+  data_age_ms INTEGER NOT NULL,
+  quality_flags TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_market_snapshots_symbol_ts ON market_snapshots (symbol, ts);
+`;
+
+export function ensureMarketSnapshotsSchema(db: SqlJsDb): void {
+  db.exec(MARKET_SNAPSHOTS_SCHEMA);
+}
+
+function toMarketSnapshotRow(row: SqlRow): MarketSnapshotRow {
+  return {
+    id: String(row["id"] ?? ""),
+    symbol: String(row["symbol"] ?? ""),
+    provider: String(row["provider"] ?? ""),
+    timeframe: String(row["timeframe"] ?? ""),
+    ts: num(row["ts"]),
+    bid: row["bid"] === null || row["bid"] === undefined ? null : num(row["bid"]),
+    ask: row["ask"] === null || row["ask"] === undefined ? null : num(row["ask"]),
+    last: row["last"] === null || row["last"] === undefined ? null : num(row["last"]),
+    spread: row["spread"] === null || row["spread"] === undefined ? null : num(row["spread"]),
+    dataAgeMs: num(row["data_age_ms"]),
+    qualityFlags: String(row["quality_flags"] ?? ""),
+  };
 }
 
 function toCandle(row: SqlRow): Candle {
@@ -165,6 +209,52 @@ export class SqlJsCandleStore implements CandleStore {
 
   clear(symbol: string): void {
     this.db.run(`DELETE FROM candles_m1 WHERE symbol = ?`, [symbol]);
+  }
+
+  /**
+   * V11-1 (TC-23): ghi 1 dong market_snapshots (dau van du lieu).
+   * Ghi de theo id (INSERT OR REPLACE) nen goi lai cung snapshot la
+   * an toan. Tu tao bang neu chua co (xem MARKET_SNAPSHOTS_SCHEMA).
+   */
+  saveMarketSnapshot(row: MarketSnapshotRow): void {
+    ensureMarketSnapshotsSchema(this.db);
+    this.db.run(
+      `INSERT OR REPLACE INTO market_snapshots
+       (id, symbol, provider, timeframe, ts, bid, ask, last, spread, data_age_ms, quality_flags)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        row.id,
+        row.symbol,
+        row.provider,
+        row.timeframe,
+        row.ts,
+        row.bid,
+        row.ask,
+        row.last,
+        row.spread,
+        row.dataAgeMs,
+        row.qualityFlags,
+      ],
+    );
+  }
+
+  /** Doc 1 snapshot theo id; null khi chua co. */
+  getMarketSnapshot(id: string): MarketSnapshotRow | null {
+    ensureMarketSnapshotsSchema(this.db);
+    const row = this.db.get(`SELECT * FROM market_snapshots WHERE id = ?`, [id]);
+    return row === null ? null : toMarketSnapshotRow(row);
+  }
+
+  /** Liet ke snapshot cua symbol trong [from, to] (de backtest tai lap, TC-23). */
+  listMarketSnapshots(symbol: string, from: number, to: number): MarketSnapshotRow[] {
+    ensureMarketSnapshotsSchema(this.db);
+    return this.db
+      .all(
+        `SELECT * FROM market_snapshots
+         WHERE symbol = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC`,
+        [symbol, from, to],
+      )
+      .map(toMarketSnapshotRow);
   }
 }
 
