@@ -25,15 +25,13 @@ GD8 TẠM DỪNG trong lúc làm hotfix này (nhánh `v2-gd8-paper-execution` �
 - **Đã loại trừ bằng tái hiện Node:** `engine.advance` không throw (RSI 14/SMA 20, 5000 nến); `toLineData` không rỗng (SMA >4900/5000 điểm có giá trị); pane có chiều cao inline 140, effect tạo pane chạy trước effect vẽ.
 - **Sửa:** tách quyết định thành hàm pure `tickNeedsReload(firstPointTime, lastProcessedTime, lastSeriesTime)` và đổi thành so sánh nghiêm ngặt `<` — chỉ reload khi điểm mới bắt đầu TRƯỚC điểm đã xử lý (engine reset thật, lúc đó `advance()` trả toàn bộ chuỗi). Điểm chạy / nến mới đóng → `update()` từng điểm. Nhánh order-block dùng chung hàm.
 
-### Addendum 01/12/2026 — FRED check xin toàn bộ lịch sử DGS10, vượt 1 MB (gộp vào PR #3)
+### Addendum 01/12/2026 — Checkbox Telegram không tick được (Founder báo 09:29, gộp vào PR #3)
 
-- **Founder báo 09:07 trên .msi hotfix #3:** FRED "Kiểm tra kết nối" vẫn lỗi, thông báo chung "Không kết nối được — kiểm tra mạng rồi thử lại", không có mã HTTP.
-- **Nguyên nhân (đã xác minh bằng đọc code, khớp chẩn đoán parent):** `checkFred` (`connectionCheck.ts:171-191`) xin toàn bộ lịch sử DGS10 (ngày từ 1962, ~15.700 quan sát, ~1,8 MB) vì không có `limit`/`sort_order`/cửa sổ thời gian; lệnh Rust `http_fetch` từ chối body > 1 MB (`main.rs:233-234`, `323-325` → `"http response too large"`); lỗi Rust truyền thẳng lên dạng plain `Error` (`tauriHttp.ts:109-111`) → `describeError` rơi vào nhánh chung chung (dòng 107). Key không sai (CPIAUCSL 200 live 30/11), host `api.stlouisfed.org` có trong allowlist cả 3 chỗ (CSP, `tauriHttp.ts:44`, `main.rs`).
-- **Sửa:** `checkFred` thêm `limit=1` + `sort_order=desc` — chỉ xin 1 quan sát mới nhất (~300 byte), đủ chứng minh key chạy.
-- **Client FRED thật (`packages/market-context/src/fred.ts`) KHÔNG sửa:** `fetchSeries` cũng không có `limit`, nhưng hiện chưa nối vào app desktop (không có production caller — `FredMacroContextSource` không được khởi tạo ngoài test, `getMacroSeries` không có caller; news pause dùng FxMacroData). Ghi nhận là lỗi tiềm ẩn đã biết trong ADR-0034 §6: khi nối vào app phải truyền cửa sổ thời gian hẹp hoặc thêm `limit` — quyết sau.
-- **Test đỏ → xanh:** 1 test mới (`check FRED chỉ xin 1 quan sát mới nhất: limit=1 + sort_order=desc`) — đỏ trước sửa, xanh sau sửa.
+- **Nguyên nhân (đã xác minh bằng đọc code):** `AlertDialog.tsx` hardcode checkbox Telegram `checked={false} disabled` (dòng ~519–523), không có state `chTelegram` (chỉ có `chPopup`/`chSound`/`chToast`), `collectChannels()` không bao giờ push `"telegram"`. Nhãn lặp "Telegram — Chưa cấu hình Telegram…". Settings đã có 2 trường token/chatId, engine + Dispatcher đã hỗ trợ Telegram — chỉ thiếu phần nối trong dialog. Founder chưa nhập token/chatId vào app KHÔNG phải nguyên nhân (nhập rồi checkbox vẫn khóa).
+- **Sửa:** hàm pure mới `checkTelegramConfigured(store)` dùng đúng adapter `createTelegramCredentialStore` của engine — chỉ bật checkbox khi CẢ bot token VÀ chatId đều có (khác rỗng); kiểm tra lại mỗi lần mở dialog; lỗi đọc store → coi như chưa cấu hình. Thêm state `chTelegram` (mặc định `false`, opt-in) + hàm pure `buildAlertChannels({popup, sound, toast, telegram})`, `collectChannels()` ủy quyền cho nó. Nhãn gọn: đã cấu hình → "Telegram"; chưa → câu trong từ điển `alert.telegramOff`, không thêm key i18n mới.
+- **Test đỏ → xanh:** 12 test mới (`alert-dialog-telegram.test.ts`) — đỏ trước sửa (12/12 fail), xanh sau sửa: cấu hình đủ/thiếu từng trường/xóa sau khi đủ/store lỗi; gom kênh; rule preset BUY mang kênh telegram khi tick, không mang khi không tick.
 
-## 3. File đổi (6 file + ADR)
+## 3. File đổi (8 file + ADR)
 
 | File                                                           | Đổi                                                                                                                                                                     |
 | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -43,7 +41,9 @@ GD8 TẠM DỪNG trong lúc làm hotfix này (nhánh `v2-gd8-paper-execution` �
 | `apps/desktop/src/settings/connectionCheck.test.ts`            | Thêm 3 test: check gửi GOLD, 604 báo "chưa được phép" (không báo lỗi máy chủ), HTTP 500 vẫn báo lỗi máy chủ; addendum 01/12: +1 test FRED `limit=1` + `sort_order=desc` |
 | `apps/desktop/src/components/ChartCell.tsx`                    | Hàm mới `tickNeedsReload` (`<` nghiêm ngặt), đường tick + order-block dùng chung                                                                                        |
 | `apps/desktop/src/components/chartcell-indicator-draw.test.ts` | MỚI — 9 test: engine RSI/SMA 5000 nến, tick path, warmup, `tickNeedsReload`, chuỗi structural → tick giữ đủ 5000 điểm                                                   |
-| `docs/adr/0034-hotfix-alltick-gold-tick-indicators.md`         | ADR mới + addendum 01/12 (§6: FRED `limit=1`, client FRED thật chưa nối vào app)                                                                                        |
+| `apps/desktop/src/components/AlertDialog.tsx`                  | Addendum 01/12 (Telegram): `checkTelegramConfigured` + `buildAlertChannels` + state `chTelegram`/`telegramConfigured`, checkbox bật khi đủ token+chatId, nhãn gọn       |
+| `apps/desktop/src/components/alert-dialog-telegram.test.ts`    | MỚI (addendum 01/12) — 12 test: cấu hình đủ/thiếu từng trường, gom kênh, rule mang kênh telegram khi tick                                                               |
+| `docs/adr/0034-hotfix-alltick-gold-tick-indicators.md`         | ADR mới + addendum 01/12 (§6: FRED `limit=1`, client FRED thật chưa nối vào app; §7: checkbox Telegram)                                                                 |
 
 ## 4. Kiểm chứng (chạy trên nhánh hotfix)
 
@@ -55,6 +55,8 @@ GD8 TẠM DỪNG trong lúc làm hotfix này (nhánh `v2-gd8-paper-execution` �
 
 **Addendum 01/12/2026 (FRED `limit=1`, gộp vào PR #3):** test toàn bộ **782/782 pass, 104/104 file** (+1 test mới); coverage Lines **97.41%** | Statements 97.41% | Branches **88.26%** | Functions 97.23% (đo lại bởi parent); typecheck (root + desktop) pass, ESLint (file đổi) pass, Prettier (file đổi) pass, Vite build desktop pass. 1 lần chạy full suite có 1 test flaky ở `series.test.ts` (`advance 1 nến mới nhanh`) — cùng test flaky đã gặp khi kiểm chứng hotfix #3; chạy lại 782/782 pass; addendum không động vào `packages/indicators`.
 
+**Addendum 01/12/2026 (Telegram checkbox, gộp vào PR #3 sau khi CI của addendum FRED xanh):** test toàn bộ **794/794 pass, 105/105 file** (+12 test mới, +1 file); coverage Lines **97.41%** | Statements 97.41% | Branches **88.26%** | Functions 97.23%; typecheck (root + desktop) pass, ESLint (file đổi) pass, Prettier (file đổi) pass, Vite build desktop pass (7.26s). 1 lỗi typecheck ở test mới (`kind` không có trong interface `CredentialStore`) đã sửa + chạy lại xanh. Không có test flaky ở lần chạy này.
+
 ## 5. Kiểm tay Founder cần làm trên .msi mới (xem ADR-0034 §5)
 
 1. AllTick "Kiểm tra kết nối" → OK (hết 604).
@@ -62,6 +64,7 @@ GD8 TẠM DỪNG trong lúc làm hotfix này (nhánh `v2-gd8-paper-execution` �
 3. "Thêm" RSI 14 → vẽ NGAY lên pane; "Thêm" SMA 20 → vẽ NGAY lên chart chính.
 4. Bấm X / bấm ra ngoài → chỉ đóng panel, không thêm gì.
 5. Để chart chạy qua ít nhất 1 nến M1 mới → RSI + SMA vẫn còn, không tự biến mất.
+6. Telegram (addendum 01/12): nhập bot token + chatId ở Cài đặt (nếu chưa nhập) → mở dialog tạo cảnh báo → checkbox Telegram phải BẬT ĐƯỢC → tick Telegram → "Tạo cảnh báo" → rule mới có kênh telegram. Chưa nhập key thì checkbox vẫn khóa + gợi ý nhập ở Cài đặt — đó là hành vi đúng.
 
 ## 6. Giới hạn / chưa kiểm chứng
 
@@ -69,3 +72,4 @@ GD8 TẠM DỪNG trong lúc làm hotfix này (nhánh `v2-gd8-paper-execution` �
 - `XAGUSD` trên AllTick chưa xác minh live.
 - Tái hiện Bug 2 bằng test Node (engine + quyết định tick), không render React thật trên máy này — kiểm tay mục 3–5 ở §5 là bước xác nhận cuối.
 - Addendum FRED: check FRED chưa xác minh bằng chạy thật (cần .msi mới từ CI của PR #3 + key FRED thật của Founder); client FRED thật (`fred.ts`) chưa nối vào app — lỗi xin không giới hạn là tiềm ẩn đã biết, quyết sau khi có màn hình dùng nó (xem ADR-0034 §6).
+- Addendum Telegram: test ở tầng logic (vitest chạy node, không render React) — phần render checkbox do Founder kiểm tay (§5 mục 6). Gửi Telegram thật chưa test end-to-end (cần token + chatId thật trong Settings + rule kích hoạt thật); Dispatcher + TelegramChannel đã có test riêng ở `alert-wiring.test.ts`. Founder chưa nhập bot token + chatId vào Settings của app — sau sửa này checkbox chỉ bật khi nhập cả 2.
