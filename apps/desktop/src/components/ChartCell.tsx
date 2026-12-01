@@ -164,24 +164,6 @@ function toHistogramData(
 }
 
 /**
- * HOTFIX #3 — Quyet dinh nap lai toan bo series o duong tick.
- * Chi reload khi engine reset THAT do lich su bi patch/thay: luc do
- * advance() tra toan bo chuoi nen setData an toan. Diem chay (cung moc
- * thoi gian voi diem cuoi da xu ly) hoac nen moi dong thi chi update()
- * tung diem. PHAI dung `<` nghiem ngat: diem chay co cung moc voi diem
- * cuoi da xu ly nen `<=` nhan nham no thanh reset, setData chi 1 diem
- * lam ca duong chi bao bien mat khoi chart ngay sau tick ke tiep (Bug 2:
- * them xong thay ve roi tu bien mat).
- */
-export function tickNeedsReload(
-  firstPointTime: number,
-  lastProcessedTime: number,
-  lastSeriesTime: number,
-): boolean {
-  return firstPointTime < lastProcessedTime || firstPointTime < lastSeriesTime;
-}
-
-/**
  * Xay marker PSAR (tron, inBar) + SuperTrend (mui ten khi dir doi chieu).
  * dir: 1 = xu huong tang (mui ten len duoi nen), -1 = giam (mui ten xuong tren nen).
  */
@@ -1105,10 +1087,7 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
       const { points, committedThrough } = advanced;
       if (points.length === 0) continue;
       const lastProcessed = indLastPointRef.current.get(inst.instanceId) ?? -Infinity;
-      const firstPointTime = points[0]?.time ?? Infinity;
-      // Nhanh order-block khong co lastSeriesTime rieng: dung lastProcessed
-      // cho ca 2 moc (tuc la chi xet moc diem da xu ly).
-      const reset = tickNeedsReload(firstPointTime, lastProcessed, lastProcessed);
+      const reset = (points[0]?.time ?? Infinity) <= lastProcessed;
       indLastPointRef.current.set(
         inst.instanceId,
         points[points.length - 1]?.time ?? lastProcessed,
@@ -1173,8 +1152,8 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
         if (holder === undefined || holder.chart !== targetChart) return;
         const lastTime = indLastTimeRef.current.get(key) ?? -Infinity;
         const firstTime = points[0]?.time ?? Infinity;
-        if (tickNeedsReload(firstTime, lastProcessed, lastTime)) {
-          // Engine reset that (patch lich su): nap lai toan bo.
+        if (reset || firstTime <= lastTime) {
+          // Engine reset (patch lich su): nap lai toan bo.
           if (out.type === "histogram") {
             (holder.series as ISeriesApi<"Histogram">).setData(toHistogramData(points, out.key));
           } else {

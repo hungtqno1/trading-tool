@@ -1,4 +1,7 @@
 export * from "./types.js";
+export * from "./data-quality.js";
+export * from "./contract-specs.js";
+export * from "./sqlite-migrations.js";
 export * from "./event-bus.js";
 export * from "./candle-aggregator.js";
 export * from "./heikin-ashi.js";
