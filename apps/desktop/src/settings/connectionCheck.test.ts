@@ -341,3 +341,17 @@ describe("testProviderConnection — HOTFIX #3 (AllTick GOLD + 604)", () => {
     });
   });
 });
+
+describe("testProviderConnection — HOTFIX #3 addendum (FRED check limit=1)", () => {
+  it("check FRED chi xin 1 quan sat moi nhat: limit=1 + sort_order=desc (khong xin toan bo lich su DGS10)", async () => {
+    const store = await configuredStore();
+    const { fetchImpl, urls } = mockFetch(okPayload);
+    const result = await testProviderConnection("FRED", store, { fetchImpl });
+    expect(result).toMatchObject({ ok: true });
+    expect(urls).toHaveLength(1);
+    const url = new URL(urls[0] ?? "");
+    expect(url.searchParams.get("series_id")).toBe("DGS10");
+    expect(url.searchParams.get("limit")).toBe("1");
+    expect(url.searchParams.get("sort_order")).toBe("desc");
+  });
+});
