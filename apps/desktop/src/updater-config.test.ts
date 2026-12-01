@@ -11,8 +11,11 @@ import { describe, expect, it } from "vitest";
  * hinh, khong import React/Tauri, chay duoc tren VM.
  *
  * Pubkey that DA CO (01/12/2026, ban dau tien v0.1.0): khoa cong khai
- * minisign key ID 7D8CE626DA906747. Test khoa dung dinh dang that
- * (bat dau bang "untrusted comment: minisign public key:"). Mat khoa
+ * minisign key ID 7D8CE626DA906747. Pubkey trong config la dang base64
+ * cua toan bo noi dung file .pub (bat dau "dW50cnVzdGVk...") — Tauri
+ * base64-decode pubkey truoc khi dung, nen van ban tho 2 dong se loi
+ * "failed to decode pubkey: Invalid symbol 32, offset 9" (release job
+ * #46619241943, 01/12/2026). Mat khoa
  * rieng tu = cac ban da cai khong bao gio nhan duoc cap nhat ky boi
  * khoa moi nua — giu nhu chung thu code signing (xem
  * docs/release-flow.md muc 1).
@@ -62,12 +65,22 @@ describe("cau hinh updater (FR-21)", () => {
     expect(updater["dialog"]).toBe(false);
   });
 
-  it("pubkey la khoa minisign that — updater san sang end-to-end (ADR-0023)", () => {
+  it("pubkey la khoa minisign that o dang base64 — updater san sang end-to-end (ADR-0023)", () => {
     const updater = updaterConfig();
     const pubkey = String(updater["pubkey"] ?? "");
-    expect(pubkey).toContain("untrusted comment: minisign public key:");
     // Khong con placeholder: ai doi lai placeholder thi test nay do.
     expect(pubkey).not.toBe(PUBKEY_PLACEHOLDER);
+    // Tauri base64-decode pubkey truoc khi dung (release job #46619241943
+    // loi "Invalid symbol 32, offset 9" vi pubkey cu la van ban tho 2 dong
+    // co dau cach o offset 9). Pubkey phai la mot chuoi base64 duy nhat,
+    // khong khoang trang/xuong dong, giai ma ra dung khoi minisign 2 dong.
+    expect(pubkey).not.toMatch(/\s/);
+    expect(pubkey.startsWith("dW50cnVzdGVk")).toBe(true);
+    const decoded = Buffer.from(pubkey, "base64").toString("utf-8");
+    // Ghim key ID (follow-up Low tu QC PR #6): khoa sai nhung dung dinh
+    // dang se khong qua duoc test nay.
+    expect(decoded).toContain("untrusted comment: minisign public key: 7D8CE626DA906747");
+    expect(decoded).toContain("RWRX5dJuafMfU1+JQBQl1Vxg9C05KE6v0mCUWr0zhFyYZJUtT8onGt8C");
   });
 
   it("endpoint trong updater.ts khop tauri.conf.json (mot nguon su that)", () => {

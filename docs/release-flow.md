@@ -43,18 +43,23 @@ Lệnh sinh ra 2 file:
      `TAURI_SIGNING_PRIVATE_KEY` = toàn bộ nội dung file `.key`
      (kể cả dòng `untrusted comment: ...`).
   2. Bản sao lưu ngoại tuyến của người dùng (vd. 1Password / USB).
-- `~/.tauri/goldpulse.key.pub` — **khóa công khai.** Toàn bộ nội dung
-  file này (bắt đầu bằng `untrusted comment: minisign public key: ...`)
-  dán vào `tauri.conf.json` → `plugins.updater.pubkey`, **thay chuỗi
-  placeholder** `PLACEHOLDER-CHUA-CO-KHOA-KY`.
+- `~/.tauri/goldpulse.key.pub` — **khóa công khai.** Mã hóa base64 TOÀN
+  BỘ nội dung file này (2 dòng, kể cả dòng
+  `untrusted comment: minisign public key: ...`) rồi dán CHUỖI base64
+  duy nhất đó vào `tauri.conf.json` → `plugins.updater.pubkey`, **thay
+  chuỗi placeholder** `PLACEHOLDER-CHUA-CO-KHOA-KY`. Tauri base64-decode
+  pubkey trước khi dùng — dán văn bản thô 2 dòng sẽ lỗi
+  `failed to decode pubkey: Invalid symbol 32, offset 9` ở bước build
+  (release job #46619241943, 01/12/2026). Ví dụ:
+  `base64 -w0 ~/.tauri/goldpulse.key.pub`.
 
 Nếu đặt mật khẩu cho khóa lúc tạo (`--password` / nhập khi generate),
 thêm GitHub Secret `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` = mật khẩu đó.
 
 Sau khi thay pubkey thật, **cập nhật test khóa pubkey**
 (`apps/desktop/src/updater-config.test.ts` — hiện đang khóa đúng
-placeholder) để nó kiểm tra pubkey bắt đầu bằng
-`untrusted comment: minisign public key:` thay vì bằng placeholder.
+placeholder) để nó kiểm tra pubkey là chuỗi base64 giải mã ra đúng khối
+minisign có key ID đó thay vì bằng placeholder.
 
 ## 2. Đặt tên phiên bản và tag
 
