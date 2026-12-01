@@ -12,9 +12,14 @@ import {
 import type { AlertChannel, AlertOperator, AlertRule, AlertSide } from "@goldpulse/alerts";
 import type { IndicatorDef } from "@goldpulse/core";
 import { computeIndicatorSeries, getDef } from "@goldpulse/indicators";
+import {
+  createTelegramCredentialStore,
+  type CredentialStore,
+} from "@goldpulse/providers/src/credentials.js";
 import { getEngine } from "../engine/engine.js";
 import { nextAlertRuleId, useAppStore } from "../store.js";
 import { useT } from "../i18n.js";
+import { getCredentialStore } from "../credentials/tauriCredentialStore.js";
 import { getLastCrosshairPrice } from "./chart-registry.js";
 
 /**
@@ -30,6 +35,47 @@ import { getLastCrosshairPrice } from "./chart-registry.js";
 function tx(t: (key: string) => string, key: string, fallback: string): string {
   const v = t(key);
   return v === key ? fallback : v;
+}
+
+/**
+ * HOTFIX #3 addendum — Telegram (01/12/2026): checkbox Telegram trong dialog
+ * truoc day hardcode `checked={false} disabled` nen khong bao gio tick duoc,
+ * du nguoi dung da nhap bot token + chatId o Cai dat.
+ *
+ * Dialog chi bat checkbox khi Telegram that su gui duoc: CA bot token VA
+ * chatId deu co trong CredentialStore — cung dieu kien
+ * createTelegramCredentialStore dung cho TelegramChannel cua engine
+ * (packages/providers/src/credentials.ts), nen checkbox bat thi gui duoc,
+ * khoa thi chac chan chua cau hinh. Loi doc store -> coi nhu chua cau hinh,
+ * khong throw ra dialog.
+ */
+export async function checkTelegramConfigured(store: CredentialStore): Promise<boolean> {
+  try {
+    return (await createTelegramCredentialStore(store).getCredentials()) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Lua chon kenh gui cua 4 checkbox trong dialog (ke ca Telegram). */
+export interface AlertChannelSelection {
+  popup: boolean;
+  sound: boolean;
+  toast: boolean;
+  telegram: boolean;
+}
+
+/**
+ * Gom kenh gui tu lua chon checkbox — ham thuan de test duoc (vitest chay
+ * node, khong render React). Thu tu co dinh popup/sound/toast/telegram.
+ */
+export function buildAlertChannels(sel: AlertChannelSelection): AlertChannel[] {
+  const out: AlertChannel[] = [];
+  if (sel.popup) out.push("popup");
+  if (sel.sound) out.push("sound");
+  if (sel.toast) out.push("toast");
+  if (sel.telegram) out.push("telegram");
+  return out;
 }
 
 export type AlertPreset = "trend-buy" | "trend-sell" | "price" | "custom";
@@ -205,6 +251,9 @@ export function AlertDialog() {
   const [chPopup, setChPopup] = useState(true);
   const [chSound, setChSound] = useState(true);
   const [chToast, setChToast] = useState(false);
+  const [chTelegram, setChTelegram] = useState(false);
+  /** true khi đã nhập đủ bot token + chatId (kiểm tra lại mỗi lần mở dialog). */
+  const [telegramConfigured, setTelegramConfigured] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Nap lai form moi khi dialog mo (prefill tu Alt+A / nut chuong).
@@ -223,7 +272,17 @@ export function AlertDialog() {
     setChPopup(true);
     setChSound(true);
     setChToast(false);
+    setChTelegram(false);
     setError(null);
+    // Kiem tra lai Telegram moi lan mo dialog (nguoi dung co the vua nhap
+    // key o Cai dat roi quay lai) — loi doc thi giu khoa nhu chua cau hinh.
+    let cancelled = false;
+    void checkTelegramConfigured(getCredentialStore()).then((ok) => {
+      if (!cancelled) setTelegramConfigured(ok);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [alertDialogOpen, alertDialogPrefill]);
 
   if (!alertDialogOpen || !activeCell) return null;
@@ -275,11 +334,12 @@ export function AlertDialog() {
         : null;
 
   function collectChannels(): AlertChannel[] {
-    const out: AlertChannel[] = [];
-    if (chPopup) out.push("popup");
-    if (chSound) out.push("sound");
-    if (chToast) out.push("toast");
-    return out;
+    return buildAlertChannels({
+      popup: chPopup,
+      sound: chSound,
+      toast: chToast,
+      telegram: chTelegram,
+    });
   }
 
   function handleCreate(): void {
@@ -516,10 +576,16 @@ export function AlertDialog() {
             />
             {tx(t, "alert.channelToast", "Thông báo Windows (toast)")}
           </label>
-          <label className="gp-alert-disabled">
-            <input type="checkbox" checked={false} disabled />
-            {tx(t, "alert.channelTelegram", "Telegram")} —{" "}
-            {tx(t, "alert.telegramOff", "Chưa cấu hình Telegram — nhập ở Cài đặt (GĐ5)")}
+          <label className={telegramConfigured ? undefined : "gp-alert-disabled"}>
+            <input
+              type="checkbox"
+              checked={chTelegram}
+              disabled={!telegramConfigured}
+              onChange={(e) => setChTelegram(e.target.checked)}
+            />
+            {telegramConfigured
+              ? tx(t, "alert.channelTelegram", "Telegram")
+              : tx(t, "alert.telegramOff", "Chưa cấu hình Telegram — nhập ở Cài đặt")}
           </label>
         </fieldset>
 
