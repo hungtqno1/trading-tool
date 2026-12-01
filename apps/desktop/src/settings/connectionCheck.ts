@@ -177,6 +177,13 @@ async function checkFred(
   const params = new URLSearchParams();
   params.set("series_id", FRED_CHECK_SERIES_ID);
   params.set("file_type", "json");
+  // HOTFIX #3 addendum (FRED, 01/12/2026): chi xin 1 quan sat moi nhat.
+  // Xin toan bo lich su DGS10 (ngay tu 1962, ~15.700 quan sat, ~1,8 MB)
+  // vuot gioi han body 1 MB cua lenh Rust http_fetch (main.rs) -> lenh
+  // tra loi "http response too large" -> bao chung chung "Khong ket noi
+  // duoc". limit=1 + sort_order=desc chi can chung minh key chay.
+  params.set("limit", "1");
+  params.set("sort_order", "desc");
   params.set("api_key", key);
   await fetchJson(
     fetchImpl,
