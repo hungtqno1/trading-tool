@@ -10,6 +10,13 @@ import {
   type SqlJsStatic,
 } from "@goldpulse/core";
 import { AlertLog, SqlJsAlertLog } from "@goldpulse/alerts";
+import {
+  MemoryExecutionLog,
+  SqlJsExecutionLog,
+  SqlKillSwitchStore,
+  type ExecutionStore,
+} from "@goldpulse/execution";
+import { MemoryKillSwitchStore, type KillSwitchStore } from "@goldpulse/risk";
 import type { TauriInvokeFn } from "../credentials/tauriCredentialStore.js";
 import { isTauriRuntime } from "../credentials/tauriCredentialStore.js";
 
@@ -106,6 +113,10 @@ export class TauriDbFile {
 export interface DesktopStorage {
   candles: CandleStore;
   alertLog: AlertLog;
+  /** Kho lenh/vi the/journal/risk (GD8) — SQLite hoac bo nho. */
+  execution: ExecutionStore;
+  /** Kho trang thai kill switch (GD8) — SQLite hoac bo nho. */
+  killSwitchStore: KillSwitchStore;
   /** true = SQLite mo duoc, du lieu con sau khi tat app. */
   durable: boolean;
   /** Ghi chu noi luu tru (UI hien khi khong ben / khi co loi). */
@@ -139,6 +150,8 @@ function memoryStorage(note: string): DesktopStorage {
   return {
     candles: new InMemoryCandleStore(),
     alertLog: new AlertLog(),
+    execution: new MemoryExecutionLog(),
+    killSwitchStore: new MemoryKillSwitchStore(),
     durable: false,
     note,
     flush: () => Promise.resolve(),
@@ -181,6 +194,8 @@ export async function openDesktopStorage(
     return {
       candles,
       alertLog,
+      execution: new SqlJsExecutionLog(db),
+      killSwitchStore: new SqlKillSwitchStore(db),
       durable: true,
       note,
       flush: () => fileRef.flush(),

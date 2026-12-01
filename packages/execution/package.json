@@ -1,0 +1,17 @@
+{
+  "dependencies": {
+    "@goldpulse/core": "workspace:*",
+    "@goldpulse/risk": "workspace:*"
+  },
+  "description": "GD8 S2 Paper Execution + RiskGate + Journal (PAPER ONLY): Intent state machine, PaperBroker, PositionTracker, OrderRouter, Journal, ExecutionStore SQLite. Logic thuan, chay duoc trong Node, khong import React/Tauri, khong co duong live that.",
+  "main": "./src/index.ts",
+  "name": "@goldpulse/execution",
+  "private": true,
+  "scripts": {
+    "test": "vitest run src",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "type": "module",
+  "types": "./src/index.ts",
+  "version": "0.1.0"
+}

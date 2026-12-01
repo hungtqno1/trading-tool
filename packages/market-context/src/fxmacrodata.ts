@@ -19,7 +19,7 @@
  * - Dieu khoan thuong mai cua tier free KHONG tim thay tren trang doc —
  *   xem ADR-0007; can xac nhan truoc khi dung thuong mai.
  */
-import { fetchJson } from "@goldpulse/providers";
+import { fetchJson } from "@goldpulse/providers/src/base.js";
 import { asArray, asEpochMs, asIsoMs, asNumeric, asRecord, asString } from "./guards.js";
 import { DEFAULT_SYMBOL_EVENT_RULES, filterEvents, mapEventToSymbols } from "./mapping.js";
 import type {

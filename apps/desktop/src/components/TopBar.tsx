@@ -3,6 +3,7 @@ import { useAppStore } from "../store.js";
 import type { CandleType, LayoutMode, SourceMode } from "../store.js";
 import { useT } from "../i18n.js";
 import { getEngine } from "../engine/engine.js";
+import { useExecutionStore } from "../engine/executionStore.js";
 import { AlertDialog } from "./AlertDialog.js";
 import {
   deleteTemplate,
@@ -38,6 +39,9 @@ function isCustomTimeframe(tf: string): boolean {
 
 export function TopBar() {
   const t = useT();
+  // GD8: badge PAPER + nut DUNG KHAN (doc tu execution store).
+  const killSwitchOn = useExecutionStore((s) => s.killSwitchOn);
+  const enableKillSwitch = useExecutionStore((s) => s.enableKillSwitch);
   const {
     language,
     setLanguage,
@@ -314,6 +318,26 @@ export function TopBar() {
       {sourceMode === "demo" && (
         <span className="gp-badge-demo">{tx(t, "notice.demoBadge", "Dữ liệu mẫu (demo)")}</span>
       )}
+      <span className="sep" />
+      <span className="gp-badge-paper" title="Chế độ Paper — giả lập, không tiền thật">
+        PAPER
+      </span>
+      <button
+        className="gp-killswitch-btn"
+        title="Dừng khẩn (Ctrl+Shift+K) — chặn lệnh mới và tạm dừng cảnh báo"
+        onClick={() => {
+          if (killSwitchOn) {
+            setNotice(
+              "DỪNG KHẨN đang bật — tắt bằng nút “Tiếp tục giao dịch” trong Cài đặt → Rủi ro",
+            );
+            return;
+          }
+          enableKillSwitch();
+        }}
+        aria-pressed={killSwitchOn}
+      >
+        {killSwitchOn ? "● DỪNG KHẨN: ĐANG BẬT" : "DỪNG KHẨN"}
+      </button>
     </header>
   );
 }

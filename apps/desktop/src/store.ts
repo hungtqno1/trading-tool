@@ -9,7 +9,7 @@ export type CandleType = "candles" | "heikin-ashi" | "line";
 export type LayoutMode = 1 | 2 | 4;
 export type SourceMode = "demo" | "live";
 export type Language = "vi" | "en";
-export type RightTab = "watchlist" | "signals" | "alerts" | "backtest";
+export type RightTab = "watchlist" | "signals" | "alerts" | "backtest" | "orders" | "journal";
 export type DrawingTool =
   "cursor" | "hline" | "vline" | "trend" | "rect" | "fib" | "text" | "measure" | "erase";
 

@@ -8,6 +8,8 @@ import { RightPanel } from "./components/RightPanel.js";
 import { StatusBar } from "./components/StatusBar.js";
 import { FirstRunModal } from "./components/FirstRunModal.js";
 import { SettingsModal } from "./components/SettingsModal.js";
+import { ConfirmOrderDialog } from "./components/ConfirmOrderDialog.js";
+import { useExecutionStore } from "./engine/executionStore.js";
 import { syncTrayAlertCount } from "./tray.js";
 import { checkForUpdate } from "./updater/updater.js";
 import { useUpdateStore } from "./updater/updateStore.js";
@@ -16,6 +18,8 @@ export default function App() {
   useShortcuts();
   const notice = useAppStore((s) => s.notice);
   const setNotice = useAppStore((s) => s.setNotice);
+  // GD8: banner do toan app khi kill switch bat.
+  const killSwitchOn = useExecutionStore((s) => s.killSwitchOn);
   // So canh bao dang chay (ADR-0015) — dong bo len menu tray moi khi doi (GD5, nhom D).
   const runningAlerts = useAppStore((s) =>
     countRunningAlerts({ rules: s.rules, alertStates: s.alertStates }),
@@ -55,6 +59,13 @@ export default function App() {
   return (
     <div className="app">
       <TopBar />
+      {killSwitchOn && (
+        <div className="gp-killswitch-banner" role="alert">
+          ⛔ DỪNG KHẨN ĐANG BẬT — đã chặn lệnh mới và tạm dừng cảnh báo. Vị thế đang mở KHÔNG tự
+          đóng. Tắt bằng nút “Tiếp tục giao dịch” trong Cài đặt → Rủi ro (cần tick “Tôi đã kiểm tra
+          trạng thái tài khoản”).
+        </div>
+      )}
       <div className="main">
         <LeftToolbar />
         <ChartArea />
@@ -63,6 +74,7 @@ export default function App() {
       <StatusBar />
       <FirstRunModal />
       <SettingsModal />
+      <ConfirmOrderDialog />
       {notice && (
         <div className="gp-toast" role="status">
           {notice}

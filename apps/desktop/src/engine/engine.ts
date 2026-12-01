@@ -44,10 +44,14 @@ import {
   createApiKeyStore,
   createTelegramCredentialStore,
 } from "@goldpulse/providers/src/credentials.js";
-import { getCredentialStore } from "../credentials/tauriCredentialStore.js";
+import { getCredentialStore, isTauriRuntime } from "../credentials/tauriCredentialStore.js";
 import { useAppStore, type SourceMode } from "../store.js";
 import { loadDemoCandles } from "./demo-data.js";
 import { openDesktopStorage, type DesktopStorage } from "./sqlite-store.js";
+import { createFxMacroNewsPause, ExecutionService } from "./execution-service.js";
+import { bindExecutionService, useExecutionStore } from "./executionStore.js";
+import { loadLicenseState, loadSessionState } from "../licensing/licenseStore.js";
+import { createTauriFetch } from "../settings/tauriHttp.js";
 
 /**
  * Engine GD3 muc 2 — noi store <-> Hub/provider, singleton.
@@ -122,6 +126,8 @@ export interface EngineHandle {
   alertStateOf(ruleId: string): AlertStateType | undefined;
   /** Kho luu tru dang dung: ben (SQLite) hay tam (bo nho) + ghi chu. */
   storageInfo(): { durable: boolean; note: string };
+  /** Service lenh Paper GD8 (null truoc khi storage mo xong). */
+  executionService: ExecutionService | null;
   dispose(): void;
 }
 
@@ -280,6 +286,12 @@ class Engine implements EngineHandle {
   private candleStore: CandleStore = new InMemoryCandleStore();
   /** Kho ben da mo (null khi dang mo hoac mo that bai -> fallback bo nho). */
   private storage: DesktopStorage | null = null;
+  /** Service lenh Paper GD8 (tao sau khi storage mo xong). */
+  executionService: ExecutionService | null = null;
+  /** Kill switch GD8 dang BAT (gate AlertEngine doc — pause canh bao moi). */
+  private killSwitchOn = false;
+  /** Gia tick cuoi theo symbol (PaperBroker khop mo phong tai gia nay). */
+  private readonly lastTickPrice = new Map<string, number>();
   /** Moc nen M1 moi nhat da luu vao kho ben theo symbol. */
   private readonly lastSavedCandleTs = new Map<string, number>();
   /** Kenh Telegram — lay token/chatId tu CredentialStore (GD5, ADR-0020).
@@ -346,6 +358,11 @@ class Engine implements EngineHandle {
       this.bus.on("tick", (t) => {
         useAppStore.getState().setWatchTick(t.symbol, t.last, t.ts);
       }),
+      // GD8: tick moi -> ExecutionService cap nhat floating PnL + chot TP/SL Paper.
+      this.bus.on("tick", (t) => {
+        this.lastTickPrice.set(t.symbol, t.last);
+        this.executionService?.onTick(t.symbol, t.last, t.ts);
+      }),
       this.bus.on("source:status", (p) => {
         this.refreshSourceState(p.symbol);
       }),
@@ -400,11 +417,52 @@ class Engine implements EngineHandle {
       return;
     }
     this.storage = storage;
+    // GD8: kho execution mo cung storage (ca ban ben lan fallback bo nho).
+    this.initExecutionService();
     if (!storage.durable) return;
     migrateCandleStore(this.candleStore, storage.candles);
     this.alertLog.switchTo(storage.alertLog);
     this.candleStore = storage.candles;
     this.syncAlertStore();
+  }
+
+  /**
+   * Tao ExecutionService GD8 (1 lan, sau khi storage mo xong).
+   * FeatureGate doc license/session TUOI moi lan confirm (khong cache);
+   * tin high-impact qua FxMacroData (keyless) bang Tauri http_fetch khi
+   * chay desktop, fetch thuong khi chay web; loi mang -> fail-open.
+   */
+  private initExecutionService(): void {
+    const storage = this.storage;
+    if (storage === null || this.executionService !== null) return;
+    const service = new ExecutionService({
+      store: storage.execution,
+      killSwitchStore: storage.killSwitchStore,
+      getLicense: () => loadLicenseState(),
+      getSession: () => loadSessionState(),
+      getLastPrice: (symbol) => this.lastTickPrice.get(symbol) ?? this.lastM1Close(symbol),
+      getAtr14: (symbol, tfMin) => this.indicatorSnapshot(symbol, tfMin)?.atr14 ?? null,
+      isReliable: (s, ts) => this.hub.isDataReliable(s, ts),
+      marketOpen: (s, nowMs) => this.hub.marketStatus(s, nowMs) === "open",
+      flush: () => this.storage?.flush() ?? Promise.resolve(),
+      notify: (msg) => useAppStore.getState().setNotice(msg),
+      onSnapshot: (snap) => useExecutionStore.getState().applySnapshot(snap),
+      onKillSwitchChange: (on) => {
+        this.killSwitchOn = on;
+      },
+      newsPause: createFxMacroNewsPause(isTauriRuntime() ? createTauriFetch() : fetch),
+    });
+    service.init();
+    service.start();
+    bindExecutionService(service);
+    this.executionService = service;
+  }
+
+  /** Gia dong nen M1 moi nhat (fallback gia Paper khi chua co tick). */
+  private lastM1Close(symbol: string): number | null {
+    const candles = this.hub.candles(symbol, 1);
+    const last = candles[candles.length - 1];
+    return last ? last.c : null;
   }
 
   /**
@@ -588,6 +646,10 @@ class Engine implements EngineHandle {
   dispose(): void {
     this.disposed = true;
     clearInterval(this.timer);
+    // GD8: dung service truoc (het han confirm + timer retry), roi moi flush DB.
+    this.executionService?.stop();
+    this.executionService = null;
+    bindExecutionService(null);
     // GD6 (nhom C): ghi ngay du lieu dang cho truoc khi dong DB.
     void this.storage?.flush();
     this.storage?.close();
@@ -631,7 +693,9 @@ class Engine implements EngineHandle {
         const provider = new AlertValuesProvider();
         const gate: DataGate = {
           isReliable: (s, ts) => this.hub.isDataReliable(s, ts),
-          paused: (s) => this.hub.alertsPaused(s, this.nowMs()),
+          // GD8: kill switch BAT -> pause AlertEngine (dung trang thai PAUSED
+          // da co, khong xoa rule); tat thi tro lai binh thuong.
+          paused: (s) => this.killSwitchOn || this.hub.alertsPaused(s, this.nowMs()),
           hasRealData: (s) => this.hub.candles(s, 1).some((c) => c.missing !== true),
         };
         engine = new AlertEngine({
@@ -758,6 +822,13 @@ class Engine implements EngineHandle {
       { ...entry, deliveredChannels: [...entry.deliveredChannels] },
       rule,
     );
+    // GD8: alert:confirm -> Intent Paper (sau dispatch, khong chan luong
+    // canh bao; loi chi log, khong vo app). AlertEngine khong doi.
+    if (stage === "CONFIRM") {
+      void this.executionService?.onAlertConfirm(payload, rule, entry.id).catch((err: unknown) => {
+        console.warn("[GD8] onAlertConfirm lỗi:", err);
+      });
+    }
     this.syncAlertStore();
   }
 

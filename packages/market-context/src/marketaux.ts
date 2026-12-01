@@ -9,7 +9,7 @@
  *   ADR-0007) — khong khang dinh; mapping entity cho vang (GOLD/XAU)
  *   CHUA kiem chung thuc te, cau hinh duoc qua `entityMap`.
  */
-import { fetchJson, type ApiKeyStore } from "@goldpulse/providers";
+import { fetchJson, type ApiKeyStore } from "@goldpulse/providers/src/base.js";
 import { asArray, asIsoMs, asNumber, asRecord, asString } from "./guards.js";
 import {
   DEFAULT_NEWS_ENTITY_MAP,

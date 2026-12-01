@@ -1,0 +1,1285 @@
+/**
+ * ExecutionService — GD8 S2 (R3 §2, §3, §6.3).
+ *
+ * Dieu phoi toan bo luong lenh Paper:
+ *   alert:confirm -> Intent (DRAFT) -> RiskGate -> hop xac nhan
+ *   (AWAITING_CONFIRM, 30s) -> SENDING -> PaperBroker -> vi the -> Journal.
+ *
+ * QUY TAC AN TOAN (R3 §6.3, R7 kiem tra bang cach doc code):
+ * - Mode luon PAPER o GD8; liveUnlocked = false; OrderRouter.send() CHI
+ *   duoc goi tu confirmIntent() SAU KHI nguoi dung bam "Xac nhan dat lenh".
+ *   Khong co duong nao tu RiskGate PASS -> send() ma khong qua confirm;
+ *   khong co flag/config/env nao tat confirm.
+ * - Admin KHONG bypass RiskGate / confirm / kill switch / daily loss
+ *   (chi bypass license/thanh toan theo GD7 — bypass do ghi audit vao
+ *   risk_events). Du lieu test cua admin gan isAdminTest = 1.
+ * - Moi chuyen trang thai ghi order_events; moi su kien rui ro ghi
+ *   risk_events. SENDING/SENT flush DB ngay (khong cho debounce 5s).
+ * - Transport throw -> UNKNOWN, KHONG gui lai tu dong (chi nguoi dung
+ *   tao Intent moi tu alert khac).
+ * - Loi R3 §3.4: nguong daily loss = equity DAU NGAY x pct (tracker
+ *   limitAmount), khong phai equity hien tai x pct.
+ * - TP/SL tu dong chot o Paper (mo phong): tick cham TP/SL -> dong vi
+ *   the, ghi journal. Vi the mo KHONG tu dong dong khi kill switch bat.
+ *
+ * Service nay chay trong Node test duoc (khong import React/Tauri):
+ * moi phu thuoc ben ngoai (license, session, gia, ATR, market open,
+ * reliable, flush, notify) deu qua ExecutionServiceDeps.
+ */
+
+import {
+  checkRisk,
+  DailyLossTracker,
+  dayKey,
+  KillSwitch,
+  validateRiskPolicy,
+  type KillSwitchState,
+  type KillSwitchStore,
+  type PendingPolicyIncrease,
+  type RiskContext,
+  type RiskPolicy,
+  type TradingMode,
+} from "@goldpulse/risk";
+import {
+  computeJournalStats,
+  CONFIRM_TIMEOUT_MS,
+  createClientOrderId,
+  estimateMargin,
+  filterTrades,
+  getPaperSpec,
+  isConfirmExpired,
+  OrderRouter,
+  PaperBroker,
+  PositionTracker,
+  transition,
+  type ExecutionIntent,
+  type ExecutionStore,
+  type JournalStats,
+  type JournalTrade,
+  type OrderResult,
+  type Position,
+} from "@goldpulse/execution";
+import { suggestSlTpForRule, type AlertRule } from "@goldpulse/alerts";
+import type { AlertBusPayload } from "@goldpulse/core";
+import {
+  canUse,
+  type AdminAuditEntry,
+  type AdminAuditLog,
+  type LicenseState,
+  type Session,
+} from "@goldpulse/licensing";
+import {
+  FxMacroDataCalendarSource,
+  MarketContext,
+  type EconomicEvent,
+} from "@goldpulse/market-context";
+
+/** Tai khoan Paper (mo phong): mac dinh 10.000 USD, sua duoc o Risk Settings. */
+export interface PaperAccount {
+  equity: number;
+  balance: number;
+}
+
+export const DEFAULT_PAPER_ACCOUNT: PaperAccount = { equity: 10_000, balance: 10_000 };
+
+/**
+ * Tach policy nguoi dung muon luu thanh (a) gia tri HIEN LUC NGAY va
+ * (b) gia tri NOI LONG cho duyet tu ngay mai (MT5-19 / R3 §3.4).
+ *
+ * Quy tac tren 3 truong bao ve (dailyLossLimitPct, maxOpenPositions, maxLot):
+ * - SIET (gia tri moi chat hon hieu luc hien tai) -> ap dung NGAY.
+ * - NOI (gia tri moi long hon) -> GIU NGUYEN gia tri hieu luc hom nay,
+ *   luu gia tri moi vao pendingIncrease, hieu luc tu ngay mai.
+ * - Bang nhau -> giu pending cu cua truong do (neu co).
+ * Cac truong khac (riskPct, newsPauseMin, allowedSymbols...) ap dung ngay.
+ *
+ * maxLot = null nghia la khong cap (theo broker) = long nhat; so sanh bang
+ * cap hieu luc (null -> +Infinity). Ngay hieu luc chung cho ca bo pending:
+ * max(ngay hieu luc cu, ngay mai) — khong bao gio ap dung som hon ngay mai
+ * cua lan luu gan nhat (an toan). pendingIncrease cua `desired` (neu UI
+ * goi lai nguyen policy da doc) bi BO QUA — service tu tinh lai tu `before`.
+ */
+export function splitPolicyIncrease(
+  before: RiskPolicy,
+  desired: RiskPolicy,
+  nowMs: number,
+): { effective: RiskPolicy; pendingIncrease: PendingPolicyIncrease | null } {
+  const tomorrow = dayKey(nowMs + 24 * 60 * 60 * 1000);
+  const { pendingIncrease: _ignored, ...rest } = desired;
+  const effective: RiskPolicy = { ...rest };
+  let pending: PendingPolicyIncrease | null =
+    before.pendingIncrease === undefined || before.pendingIncrease === null
+      ? null
+      : { ...before.pendingIncrease };
+  const bumpDay = (day: string | undefined): string =>
+    day !== undefined && day > tomorrow ? day : tomorrow;
+  const loosen = <K extends keyof PendingPolicyIncrease>(
+    field: K,
+    value: PendingPolicyIncrease[K],
+  ): void => {
+    pending = {
+      ...(pending ?? { effectiveDay: tomorrow }),
+      [field]: value,
+      effectiveDay: bumpDay(pending?.effectiveDay),
+    };
+  };
+  const drop = <K extends keyof PendingPolicyIncrease>(field: K): void => {
+    if (pending !== null) {
+      const { [field]: _dropped, ...kept } = pending;
+      pending = kept as PendingPolicyIncrease;
+    }
+  };
+
+  if (desired.dailyLossLimitPct > before.dailyLossLimitPct) {
+    effective.dailyLossLimitPct = before.dailyLossLimitPct;
+    loosen("dailyLossLimitPct", desired.dailyLossLimitPct);
+  } else if (desired.dailyLossLimitPct < before.dailyLossLimitPct) {
+    drop("dailyLossLimitPct");
+  }
+  if (desired.maxOpenPositions > before.maxOpenPositions) {
+    effective.maxOpenPositions = before.maxOpenPositions;
+    loosen("maxOpenPositions", desired.maxOpenPositions);
+  } else if (desired.maxOpenPositions < before.maxOpenPositions) {
+    drop("maxOpenPositions");
+  }
+  const cap = (v: number | null): number => (v === null ? Number.POSITIVE_INFINITY : v);
+  if (cap(desired.maxLot) > cap(before.maxLot)) {
+    effective.maxLot = before.maxLot;
+    loosen("maxLot", desired.maxLot);
+  } else if (cap(desired.maxLot) < cap(before.maxLot)) {
+    drop("maxLot");
+  }
+  if (
+    pending !== null &&
+    pending.dailyLossLimitPct === undefined &&
+    pending.maxOpenPositions === undefined &&
+    pending.maxLot === undefined
+  ) {
+    pending = null;
+  }
+  return { effective, pendingIncrease: pending };
+}
+
+/** Luu tai khoan Paper. Ban localStorage ben vung; fallback memory khi khong co localStorage (test). */
+export interface PaperEquityStore {
+  load(): PaperAccount | null;
+  save(account: PaperAccount): void;
+}
+
+const PAPER_ACCOUNT_KEY = "goldpulse.paper-account.v1";
+
+export class LocalStoragePaperEquityStore implements PaperEquityStore {
+  private mem: PaperAccount | null = null;
+
+  load(): PaperAccount | null {
+    try {
+      if (typeof localStorage === "undefined") return this.mem;
+      const raw = localStorage.getItem(PAPER_ACCOUNT_KEY);
+      if (raw === null) return null;
+      const parsed = JSON.parse(raw) as Partial<PaperAccount>;
+      if (
+        typeof parsed.equity !== "number" ||
+        !Number.isFinite(parsed.equity) ||
+        parsed.equity <= 0
+      ) {
+        return null;
+      }
+      return {
+        equity: parsed.equity,
+        balance:
+          typeof parsed.balance === "number" && Number.isFinite(parsed.balance)
+            ? parsed.balance
+            : parsed.equity,
+      };
+    } catch {
+      return this.mem;
+    }
+  }
+
+  save(account: PaperAccount): void {
+    this.mem = { ...account };
+    try {
+      localStorage.setItem(PAPER_ACCOUNT_KEY, JSON.stringify(account));
+    } catch {
+      // localStorage day / khong co quyen: giu ban memory, khong crash app.
+    }
+  }
+}
+
+/** Nguon tin high-impact cho news pause (R3 §3.3): tra thoi diem het pause (ms) hoac null. */
+export interface NewsPauseProvider {
+  getPausedUntilMs(symbol: string, nowMs: number, pauseMin: number): Promise<number | null>;
+}
+
+/** Timeout cho 1 lan hoi lich tin (fail-open: het timeout coi nhu khong co tin). */
+const NEWS_FETCH_TIMEOUT_MS = 2_000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("Hết thời gian chờ lấy lịch tin")), timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+}
+
+/**
+ * News pause qua FxMacroData (keyless, USD) + MarketContext.
+ * Cache 1h theo symbol; tin trong cua so [now - pause, now + pause] thi
+ * pause toi scheduledAt + pause. Loi mang/timeout -> null (fail-open).
+ */
+export class FxMacroNewsPause implements NewsPauseProvider {
+  private readonly ctx: MarketContext;
+  private readonly cacheTtlMs: number;
+  private readonly cache = new Map<string, { events: EconomicEvent[]; fetchedAt: number }>();
+
+  constructor(ctx: MarketContext, cacheTtlMs = 60 * 60 * 1000) {
+    this.ctx = ctx;
+    this.cacheTtlMs = cacheTtlMs;
+  }
+
+  async getPausedUntilMs(symbol: string, nowMs: number, pauseMin: number): Promise<number | null> {
+    if (pauseMin <= 0) return null;
+    const cached = this.cache.get(symbol);
+    let events =
+      cached !== undefined && nowMs - cached.fetchedAt < this.cacheTtlMs ? cached.events : null;
+    if (events === null) {
+      try {
+        events = await withTimeout(
+          this.ctx.getHighImpactEvents({
+            symbols: [symbol],
+            from: nowMs - pauseMin * 60_000,
+            to: nowMs + 6 * 3600 * 1000,
+          }),
+          NEWS_FETCH_TIMEOUT_MS,
+        );
+        this.cache.set(symbol, { events, fetchedAt: nowMs });
+      } catch {
+        return null;
+      }
+    }
+    const windowMs = pauseMin * 60_000;
+    let until: number | null = null;
+    for (const event of events) {
+      if (Math.abs(event.scheduledAt - nowMs) <= windowMs) {
+        until = Math.max(until ?? 0, event.scheduledAt + windowMs);
+      }
+    }
+    return until;
+  }
+}
+
+/** Tao NewsPauseProvider mac dinh (engine truyen fetchImpl phu hop moi truong: Tauri http_fetch hoac fetch). */
+export function createFxMacroNewsPause(fetchImpl: typeof fetch): NewsPauseProvider {
+  const ctx = new MarketContext({
+    calendarSources: [new FxMacroDataCalendarSource({ fetchImpl })],
+  });
+  return new FxMacroNewsPause(ctx);
+}
+
+/** "M9" -> 9, "H1" -> 60, "D1" -> 1440; khong parse duoc -> null. */
+export function parseTimeframeMinutes(tf: string): number | null {
+  const m = /^([MHDW])(\d+)$/.exec(tf.trim().toUpperCase());
+  if (m === null) return null;
+  const n = Number(m[2]);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  if (m[1] === "M") return n;
+  if (m[1] === "H") return n * 60;
+  if (m[1] === "D") return n * 1440;
+  return n * 10080;
+}
+
+/** Du lieu hop xac nhan hien len UI (pending confirm view). */
+export interface PendingConfirmView {
+  intent: ExecutionIntent;
+  ruleName: string;
+  timeframe: string;
+  checks: string[];
+  dailyLossUsed: number;
+  dailyLossLimit: number;
+  equity: number;
+  needsManualSl: boolean;
+  slSuggestion: { stopLoss: number; takeProfit: number } | null;
+  expiresAtMs: number;
+  accountLabel: string;
+  /**
+   * Ky quy uoc tinh (USD, MT5-15P) = lot x contractSize x gia vao /
+   * leverage mo phong; null = khong uoc tinh duoc (thieu spec/don bay).
+   * marginLeverage la don bay da dung de tinh (vd. 100 = 1:100).
+   */
+  estimatedMargin: number | null;
+  marginLeverage: number | null;
+}
+
+/** Snapshot day du de UI store (zustand) hien thi Orders / Journal / Risk. */
+export interface ExecutionSnapshot {
+  intents: ExecutionIntent[];
+  positions: Position[];
+  journalTrades: JournalTrade[];
+  statsPaper: JournalStats;
+  statsLive: JournalStats;
+  killSwitchOn: boolean;
+  killSwitch: KillSwitchState | null;
+  policies: Record<TradingMode, RiskPolicy>;
+  paperAccount: PaperAccount;
+  dailyLossPaper: { used: number; limit: number; dayKey: string | null };
+  pendingConfirm: PendingConfirmView | null;
+}
+
+export interface ExecutionServiceDeps {
+  store: ExecutionStore;
+  killSwitchStore: KillSwitchStore;
+  paperEquityStore?: PaperEquityStore;
+  newsPause?: NewsPauseProvider;
+  getLicense: () => LicenseState;
+  getSession: () => Session;
+  /** Gia tick cuoi cua GoldPulse (PaperBroker khop tai gia nay). */
+  getLastPrice: (symbol: string) => number | null;
+  /** ATR(14) hien tai cho symbol/khung (qua engine.indicatorSnapshot). */
+  getAtr14: (symbol: string, timeframeMinutes: number) => number | null;
+  /** Gate isReliable() cua AlertEngine cho candle cua alert. */
+  isReliable: (symbol: string, candleTs: number) => boolean;
+  marketOpen: (symbol: string, nowMs?: number) => boolean;
+  /** Flush DB ngay (bo qua debounce 5s) — goi sau SENDING/SENT. */
+  flush: () => Promise<void>;
+  notify: (message: string) => void;
+  onSnapshot: (snapshot: ExecutionSnapshot) => void;
+  /** Engine dung de pause AlertEngine khi kill switch bat/tat. */
+  onKillSwitchChange: (on: boolean) => void;
+  nowMs?: () => number;
+  paperSlippage?: number;
+}
+
+/** Ket qua xu ly alert:confirm. */
+export type AlertConfirmOutcome =
+  | { kind: "pending-confirm"; intentId: string }
+  | { kind: "needs-sl"; intentId: string }
+  | { kind: "deferred"; intentId: string; deferUntilMs: number }
+  | { kind: "rejected"; intentId: string; code: string; reason: string }
+  | { kind: "ignored"; reason: string };
+
+export type ConfirmOutcome = { ok: true; intent: ExecutionIntent } | { ok: false; reason: string };
+
+/** Adapter: admin bypass license (GD7) -> ghi audit vao risk_events. */
+class RiskEventAuditLog implements AdminAuditLog {
+  private readonly entries: AdminAuditEntry[] = [];
+
+  constructor(
+    private readonly store: ExecutionStore,
+    private readonly actor: string,
+  ) {}
+
+  record(entry: AdminAuditEntry): void {
+    this.entries.push(entry);
+    if (entry.action !== "admin-bypass-license") return;
+    this.store.logRiskEvent("ADMIN_BYPASS", JSON.stringify(entry), this.actor, entry.atMs);
+  }
+
+  list(): AdminAuditEntry[] {
+    return [...this.entries];
+  }
+
+  clear(): void {
+    this.entries.length = 0;
+  }
+}
+
+const RETCODE_DONE = 10009;
+
+/** Cac state Intent duoc tinh la "da gui gan day" cho rate limit 5/phut. */
+const RECENT_SEND_STATES: readonly string[] = ["SENDING", "SENT", "FILLED", "PARTIALLY_FILLED"];
+
+export class ExecutionService {
+  private readonly store: ExecutionStore;
+  private readonly deps: ExecutionServiceDeps;
+  private readonly killSwitch: KillSwitch;
+  private readonly paperEquityStore: PaperEquityStore;
+  private readonly router: OrderRouter;
+  private readonly tracker: PositionTracker;
+  private readonly auditLog: RiskEventAuditLog;
+  private dailyLossTracker: DailyLossTracker;
+  private readonly pendingBarTs = new Map<string, number>();
+  /** rule name/timeframe cua Intent dang cho (de retry sau news pause can hien lai dung ten rule). */
+  private readonly pendingRules = new Map<string, { name: string; timeframe: string }>();
+  private readonly deferredTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private expireTimer: ReturnType<typeof setInterval> | null = null;
+  private seq = 1;
+  private paperAccount: PaperAccount;
+  private pendingConfirm: PendingConfirmView | null = null;
+  private started = false;
+
+  constructor(deps: ExecutionServiceDeps) {
+    this.deps = deps;
+    this.store = deps.store;
+    this.killSwitch = new KillSwitch(deps.killSwitchStore);
+    this.paperEquityStore = deps.paperEquityStore ?? new LocalStoragePaperEquityStore();
+    this.paperAccount = this.paperEquityStore.load() ?? { ...DEFAULT_PAPER_ACCOUNT };
+    this.auditLog = new RiskEventAuditLog(deps.store, "system");
+    const paperPolicy = this.store.getRiskPolicy("PAPER");
+    this.dailyLossTracker = new DailyLossTracker(
+      this.paperAccount.equity,
+      paperPolicy.dailyLossLimitPct,
+    );
+    this.tracker = new PositionTracker((symbol) => getPaperSpec(symbol));
+    this.router = new OrderRouter({
+      paperTransport: new PaperBroker({
+        getLastPrice: deps.getLastPrice,
+        slippage: deps.paperSlippage ?? 0,
+      }),
+    });
+  }
+
+  private now(): number {
+    return this.deps.nowMs?.() ?? Date.now();
+  }
+
+  private actor(): string {
+    return this.deps.getSession().role === "admin" ? "admin" : "user";
+  }
+
+  /** Khoi dong service (goi 1 lan sau khi storage mo): seed daily loss, khoi phuc vi the, het han confirm cu. */
+  init(nowMs?: number): void {
+    const now = nowMs ?? this.now();
+    this.store.ensureSchema();
+    this.seq = this.store.listIntents().length + 1;
+    this.seedDailyLoss(now);
+    // Khoi phuc vi the Paper dang mo tu DB (NFR-E07).
+    for (const pos of this.store.listOpenPositions(true)) {
+      const intent = this.store.getIntent(pos.clientOrderId);
+      this.tracker.restorePosition(pos, {
+        riskAmount: intent?.riskAmount ?? null,
+        isAdminTest: intent?.isAdminTest ?? false,
+        ruleId: intent?.ruleId ?? "",
+      });
+    }
+    // Confirm cu tu phien truoc da het 30s -> EXPIRED (khong cho xac nhan lai).
+    for (const intent of this.store.listIntents({ state: "AWAITING_CONFIRM" })) {
+      const expired = transition(intent, "EXPIRED", now);
+      this.store.saveIntent(expired);
+      this.logEvent(expired, intent.state, "Hết 30 giây xác nhận (khôi phục sau khởi động)");
+    }
+    // Intent dang hoan tin tu phien truoc (PENDING_RISK): xet lai ngay.
+    for (const intent of this.store.listIntents({ state: "PENDING_RISK" })) {
+      this.scheduleDeferredRetry(intent.id, now, now);
+    }
+    this.pushSnapshot();
+  }
+
+  /** Bat vong lap het han confirm 1s (engine goi sau init). */
+  start(): void {
+    if (this.started) return;
+    this.started = true;
+    this.expireTimer = setInterval(() => {
+      this.expireStaleConfirms();
+    }, 1000);
+  }
+
+  /** Dung vong lap + timer retry (khi dispose engine). */
+  stop(): void {
+    this.started = false;
+    if (this.expireTimer !== null) {
+      clearInterval(this.expireTimer);
+      this.expireTimer = null;
+    }
+    for (const timer of this.deferredTimers.values()) clearTimeout(timer);
+    this.deferredTimers.clear();
+  }
+
+  // ------------------------------------------------------------------ snapshot
+
+  getSnapshot(): ExecutionSnapshot {
+    const trades = this.store.listJournalTrades();
+    return {
+      intents: this.store.listIntents(),
+      positions: this.tracker.getOpen(),
+      journalTrades: trades,
+      statsPaper: computeJournalStats(filterTrades(trades, "PAPER")),
+      statsLive: computeJournalStats(filterTrades(trades, "LIVE")),
+      killSwitchOn: this.killSwitch.isOn(),
+      killSwitch: this.killSwitch.getState(),
+      policies: {
+        PAPER: this.store.getRiskPolicy("PAPER"),
+        LIVE: this.store.getRiskPolicy("LIVE"),
+      },
+      paperAccount: { ...this.paperAccount },
+      dailyLossPaper: {
+        used: this.dailyLossTracker.dailyLoss(),
+        limit: this.dailyLossTracker.limitAmount(),
+        dayKey: this.dailyLossTracker.getCurrentDayKey(),
+      },
+      pendingConfirm: this.pendingConfirm,
+    };
+  }
+
+  private pushSnapshot(): void {
+    this.deps.onSnapshot(this.getSnapshot());
+  }
+
+  private async flushStorage(): Promise<void> {
+    try {
+      await this.deps.flush();
+    } catch {
+      // DB trong bo nho van co du lieu; lan flush sau se ghi tiep.
+      console.warn("[ExecutionService] flush DB thất bại (sẽ thử lại lần sau)");
+    }
+  }
+
+  private logEvent(
+    intent: ExecutionIntent,
+    fromState: ExecutionIntent["state"] | null,
+    reason: string | null,
+  ): void {
+    this.store.logOrderEvent({
+      intentId: intent.id,
+      fromState,
+      toState: intent.state,
+      ts: intent.updatedAt,
+      reason,
+      actor: this.actor(),
+    });
+  }
+
+  private logRisk(kind: string, detail: unknown, nowMs?: number): void {
+    this.store.logRiskEvent(kind, JSON.stringify(detail), this.actor(), nowMs ?? this.now());
+  }
+
+  // ------------------------------------------------------------- daily loss
+
+  /** Seed tracker luc khoi dong: realized hom nay (theo gio VN) + floating vi the mo. */
+  private seedDailyLoss(nowMs: number): void {
+    // Ap dung pending da den han truoc khi seed (vd. app mo lai vao ngay
+    // moi sau khi nguoi dung tang gioi han hom qua) — MT5-19.
+    this.applyPendingIncreases(nowMs);
+    this.dailyLossTracker.resetForDay(nowMs, this.paperAccount.equity);
+    const today = dayKey(nowMs);
+    const realized = this.store
+      .listJournalTrades({ isPaper: true })
+      .filter((t) => t.exitTs !== null && t.pnl !== null && dayKey(t.exitTs) === today)
+      .sort((a, b) => (a.exitTs ?? 0) - (b.exitTs ?? 0));
+    for (const trade of realized) {
+      this.dailyLossTracker.recordRealized(trade.pnl ?? 0, trade.exitTs ?? nowMs);
+    }
+    const floating = this.store.listOpenPositions(true).reduce((sum, pos) => sum + pos.profit, 0);
+    this.dailyLossTracker.setFloating(floating);
+  }
+
+  /** Sang ngay moi (00:00 VN) trong luc app chay: reset tracker ve equity hien tai. */
+  private ensureDay(nowMs: number): void {
+    const current = this.dailyLossTracker.getCurrentDayKey();
+    if (current !== null && current !== dayKey(nowMs)) {
+      // Ap dung pending truoc resetForDay: tracker moi dung pct moi, roi
+      // resetForDay dat ngay + equity dau ngay moi — MT5-19.
+      this.applyPendingIncreases(nowMs);
+      this.dailyLossTracker.resetForDay(nowMs, this.paperAccount.equity);
+    }
+  }
+
+  // ------------------------------------------------------------- risk context
+
+  private async buildRiskContext(
+    intent: ExecutionIntent,
+    barTs: number,
+    nowMs: number,
+  ): Promise<RiskContext> {
+    const policy = this.store.getRiskPolicy("PAPER");
+    const session = this.deps.getSession();
+    const license = this.deps.getLicense();
+    const ent = canUse("execution.paper", license, session, nowMs, this.auditLog);
+    let newsPausedUntilMs: number | null = null;
+    if (this.deps.newsPause !== undefined) {
+      try {
+        newsPausedUntilMs = await this.deps.newsPause.getPausedUntilMs(
+          intent.symbol,
+          nowMs,
+          policy.newsPauseMin,
+        );
+      } catch {
+        newsPausedUntilMs = null;
+      }
+    }
+    const recentSends = this.store
+      .listIntents()
+      .filter((i) => RECENT_SEND_STATES.includes(i.state) && i.updatedAt >= nowMs - 60_000).length;
+    return {
+      nowMs,
+      killSwitchOn: this.killSwitch.isOn(),
+      featureAllowed: ent.allowed,
+      featureReason: ent.reason,
+      mode: "PAPER",
+      liveUnlocked: false,
+      marketOpen: this.deps.marketOpen(intent.symbol, nowMs),
+      isReliable: this.deps.isReliable(intent.symbol, barTs),
+      symbolSpec: getPaperSpec(intent.symbol),
+      newsPausedUntilMs,
+      openPositions: this.tracker.getOpen().length,
+      maxOpenPositions: policy.maxOpenPositions,
+      // Khong dem chinh Intent dang xet (no dang AWAITING_CONFIRM khi
+      // re-gate o confirm) — chi dem cac Intent CHO KHAC cung symbol.
+      pendingIntentsForSymbol: this.store
+        .listIntents({ state: "AWAITING_CONFIRM", symbol: intent.symbol })
+        .filter((i) => i.id !== intent.id).length,
+      ordersLastMinute: recentSends,
+      dailyLossUsed: this.dailyLossTracker.dailyLoss(),
+      dailyLossLimit: this.dailyLossTracker.limitAmount(),
+      equity: this.paperAccount.equity,
+      policy,
+    };
+  }
+
+  // ------------------------------------------------------------- alert:confirm
+
+  /**
+   * Nhan alert:confirm tu AlertEngine (engine goi sau khi dispatch, khong
+   * chan luong canh bao). Tao Intent DRAFT -> chay RiskGate -> mo hop xac
+   * nhan (hoac reject / hoan tin / doi nhap SL tay).
+   */
+  async onAlertConfirm(
+    payload: AlertBusPayload,
+    rule: AlertRule,
+    alertEventId: string | null,
+    nowMs?: number,
+  ): Promise<AlertConfirmOutcome> {
+    const now = nowMs ?? this.now();
+    if (payload.stage !== "CONFIRM") {
+      return { kind: "ignored", reason: "Chỉ xử lý alert stage CONFIRM" };
+    }
+    if (payload.side !== "BUY" && payload.side !== "SELL") {
+      return { kind: "ignored", reason: "Side cảnh báo không hợp lệ" };
+    }
+    this.ensureDay(now);
+    const tfMin = parseTimeframeMinutes(rule.timeframe);
+    const atr = tfMin === null ? null : this.deps.getAtr14(payload.symbol, tfMin);
+    const suggestion = suggestSlTpForRule(rule, payload.price, atr);
+    const session = this.deps.getSession();
+    const intent: ExecutionIntent = {
+      id: createClientOrderId(this.seq++),
+      ruleId: rule.id,
+      alertEventId,
+      symbol: payload.symbol,
+      side: payload.side,
+      mode: "PAPER",
+      state: "DRAFT",
+      entryPrice: payload.price,
+      stopLoss: suggestion?.stopLoss ?? null,
+      takeProfit: suggestion?.takeProfit ?? null,
+      lot: null,
+      riskAmount: null,
+      riskPct: null,
+      retcode: null,
+      brokerTicket: null,
+      fillPrice: null,
+      rejectCode: null,
+      rejectReason: null,
+      isPaper: true,
+      isAdminTest: session.role === "admin",
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.store.saveIntent(intent);
+    this.logEvent(intent, null, `Alert confirm: rule ${rule.name} (${rule.timeframe})`);
+    this.pendingBarTs.set(intent.id, payload.barTs);
+    this.pendingRules.set(intent.id, { name: rule.name, timeframe: rule.timeframe });
+    const pending = transition(intent, "PENDING_RISK", now);
+    this.store.saveIntent(pending);
+    this.logEvent(pending, "DRAFT", "Chuyển sang xét RiskGate");
+    return this.gateAndPresent(pending, payload.barTs, rule.name, rule.timeframe, suggestion, now);
+  }
+
+  /**
+   * Chay RiskGate cho 1 Intent PENDING_RISK va dua ra ket qua:
+   * allowed -> AWAITING_CONFIRM + mo hop xac nhan;
+   * needs-sl -> AWAITING_CONFIRM (doi nhap SL tay);
+   * deferred -> giu PENDING_RISK + hen gio xet lai;
+   * rejected -> REJECTED + notify.
+   */
+  private async gateAndPresent(
+    intent: ExecutionIntent,
+    barTs: number,
+    ruleName: string,
+    timeframe: string,
+    suggestion: { stopLoss: number; takeProfit: number } | null,
+    nowMs: number,
+  ): Promise<AlertConfirmOutcome> {
+    const ctx = await this.buildRiskContext(intent, barTs, nowMs);
+    const result = checkRisk(
+      {
+        symbol: intent.symbol,
+        side: intent.side,
+        entryPrice: intent.entryPrice,
+        stopLoss: intent.stopLoss,
+        takeProfit: intent.takeProfit ?? undefined,
+      },
+      ctx,
+    );
+    if (result.outcome === "allowed") {
+      const withLot: ExecutionIntent = {
+        ...intent,
+        lot: result.lot,
+        riskAmount: result.riskAmount,
+        riskPct: this.store.getRiskPolicy("PAPER").riskPct,
+        updatedAt: nowMs,
+      };
+      const awaiting = transition(withLot, "AWAITING_CONFIRM", nowMs);
+      this.store.saveIntent(awaiting);
+      this.logEvent(awaiting, "PENDING_RISK", "RiskGate PASS");
+      this.setPendingConfirm(awaiting, ruleName, timeframe, result.checks, suggestion, false);
+      this.pushSnapshot();
+      return { kind: "pending-confirm", intentId: awaiting.id };
+    }
+    if (result.outcome === "needs-sl") {
+      const awaiting = transition(intent, "AWAITING_CONFIRM", nowMs);
+      this.store.saveIntent(awaiting);
+      this.logEvent(awaiting, "PENDING_RISK", "Chưa có SL — chờ nhập SL tay");
+      this.setPendingConfirm(awaiting, ruleName, timeframe, [], null, true);
+      this.pushSnapshot();
+      return { kind: "needs-sl", intentId: awaiting.id };
+    }
+    if (result.outcome === "deferred") {
+      this.logRisk("NEWS_DEFER", {
+        intentId: intent.id,
+        symbol: intent.symbol,
+        reason: result.reason,
+        deferUntilMs: result.deferUntilMs,
+      });
+      this.scheduleDeferredRetry(intent.id, result.deferUntilMs, nowMs);
+      this.pushSnapshot();
+      return { kind: "deferred", intentId: intent.id, deferUntilMs: result.deferUntilMs };
+    }
+    // rejected
+    const rejected: ExecutionIntent = {
+      ...transition(intent, "REJECTED", nowMs),
+      rejectCode: result.code,
+      rejectReason: result.reason,
+    };
+    this.store.saveIntent(rejected);
+    this.logEvent(rejected, "PENDING_RISK", result.reason);
+    this.logRisk("RISK_REJECT", {
+      intentId: intent.id,
+      symbol: intent.symbol,
+      code: result.code,
+      reason: result.reason,
+    });
+    this.pendingBarTs.delete(intent.id);
+    this.pendingRules.delete(intent.id);
+    this.deps.notify(`Không đặt được lệnh Paper ${intent.symbol}: ${result.reason}`);
+    this.pushSnapshot();
+    return { kind: "rejected", intentId: intent.id, code: result.code, reason: result.reason };
+  }
+
+  private setPendingConfirm(
+    intent: ExecutionIntent,
+    ruleName: string,
+    timeframe: string,
+    checks: string[],
+    suggestion: { stopLoss: number; takeProfit: number } | null,
+    needsManualSl: boolean,
+  ): void {
+    // Ky quy uoc tinh (MT5-15P): don bay mo phong tu Paper spec; khong co
+    // spec/don bay thi null — dialog hien "—" thay vi so sai.
+    const spec = getPaperSpec(intent.symbol);
+    const marginLeverage = spec?.leverage ?? null;
+    this.pendingConfirm = {
+      intent,
+      ruleName,
+      timeframe,
+      checks,
+      dailyLossUsed: this.dailyLossTracker.dailyLoss(),
+      dailyLossLimit: this.dailyLossTracker.limitAmount(),
+      equity: this.paperAccount.equity,
+      needsManualSl,
+      slSuggestion: suggestion,
+      expiresAtMs: intent.updatedAt + CONFIRM_TIMEOUT_MS,
+      accountLabel: `Paper — Giả lập (${this.paperAccount.equity.toLocaleString("vi-VN")} USD)`,
+      estimatedMargin:
+        spec === null
+          ? null
+          : estimateMargin(intent.lot, spec.contractSize, intent.entryPrice, spec.leverage),
+      marginLeverage,
+    };
+  }
+
+  private scheduleDeferredRetry(intentId: string, deferUntilMs: number, nowMs: number): void {
+    const existing = this.deferredTimers.get(intentId);
+    if (existing !== undefined) clearTimeout(existing);
+    const delay = Math.max(0, deferUntilMs - nowMs);
+    const timer = setTimeout(() => {
+      this.deferredTimers.delete(intentId);
+      void this.retryDeferredIntent(intentId);
+    }, delay);
+    this.deferredTimers.set(intentId, timer);
+  }
+
+  /** Xet lai Intent bi hoan tin sau khi het pause (chi chay khi van PENDING_RISK). */
+  async retryDeferredIntent(intentId: string, nowMs?: number): Promise<void> {
+    const now = nowMs ?? this.now();
+    const intent = this.store.getIntent(intentId);
+    if (intent === null || intent.state !== "PENDING_RISK") return;
+    const barTs = this.pendingBarTs.get(intentId) ?? now;
+    // Ten rule/timeframe luu luc tao Intent; sau restart khong con thi dung ruleId/M1.
+    const ruleInfo = this.pendingRules.get(intentId) ?? { name: intent.ruleId, timeframe: "M1" };
+    // SL/TP giu nguyen tu luc tao (khong tinh lai theo ATR moi — nguoi dung
+    // se thay gia SL/TP cu trong hop xac nhan).
+    await this.gateAndPresent(
+      intent,
+      barTs,
+      ruleInfo.name,
+      ruleInfo.timeframe,
+      intent.stopLoss !== null && intent.takeProfit !== null
+        ? { stopLoss: intent.stopLoss, takeProfit: intent.takeProfit }
+        : null,
+      now,
+    );
+  }
+
+  // ------------------------------------------------------------- confirm / cancel
+
+  /**
+   * Nguoi dung bam "Xac nhan dat lenh" trong hop xac nhan.
+   * - Neu needs-sl (chua co SL): bat buoc truyen manualSl; chay lai
+   *   checkRisk day du voi SL tay truoc khi SENDING.
+   * - Luu SENDING + flush DB NGAY truoc khi goi OrderRouter.send().
+   * - Transport throw -> UNKNOWN, KHONG gui lai tu dong.
+   */
+  async confirmIntent(
+    intentId: string,
+    manual?: { stopLoss: number; takeProfit?: number | null },
+    nowMs?: number,
+  ): Promise<ConfirmOutcome> {
+    const now = nowMs ?? this.now();
+    const intent = this.store.getIntent(intentId);
+    if (intent === null) return { ok: false, reason: "Không tìm thấy lệnh" };
+    if (intent.state !== "AWAITING_CONFIRM") {
+      return { ok: false, reason: "Lệnh không còn chờ xác nhận" };
+    }
+    if (isConfirmExpired(intent, now)) {
+      this.expireIntent(intent, now, "Hết 30 giây xác nhận");
+      return { ok: false, reason: "Đã hết 30 giây xác nhận, lệnh tự hủy" };
+    }
+    let toSend = intent;
+    if (manual !== undefined) {
+      if (!Number.isFinite(manual.stopLoss) || manual.stopLoss <= 0) {
+        return { ok: false, reason: "Stop loss nhập tay không hợp lệ" };
+      }
+      const withSl: ExecutionIntent = {
+        ...intent,
+        stopLoss: manual.stopLoss,
+        takeProfit: manual.takeProfit ?? intent.takeProfit,
+        updatedAt: now,
+      };
+      const barTs = this.pendingBarTs.get(intentId) ?? now;
+      const ctx = await this.buildRiskContext(withSl, barTs, now);
+      const result = checkRisk(
+        {
+          symbol: withSl.symbol,
+          side: withSl.side,
+          entryPrice: withSl.entryPrice,
+          stopLoss: withSl.stopLoss,
+          takeProfit: withSl.takeProfit ?? undefined,
+        },
+        ctx,
+      );
+      if (result.outcome === "rejected") {
+        // State machine khong co AWAITING_CONFIRM -> REJECTED: giu nguyen
+        // AWAITING_CONFIRM de nguoi dung sua SL / huy; het 30s se EXPIRED.
+        // Chi ghi log + tra loi, khong doi state.
+        this.logRisk("RISK_REJECT", {
+          intentId,
+          symbol: withSl.symbol,
+          code: result.code,
+          reason: result.reason,
+          at: "confirm",
+        });
+        return { ok: false, reason: result.reason };
+      }
+      if (result.outcome === "deferred") {
+        // State machine khong co AWAITING_CONFIRM -> PENDING_RISK; cua so
+        // xac nhan 30s cung het hieu luc khi het pause tin -> het han
+        // Intent, alert moi se tao Intent moi (khong tu dong gui lai).
+        const expired = transition(withSl, "EXPIRED", now);
+        this.store.saveIntent(expired);
+        this.logEvent(expired, "AWAITING_CONFIRM", `Hoãn vì tin: ${result.reason}`);
+        this.logRisk("NEWS_DEFER", {
+          intentId,
+          symbol: withSl.symbol,
+          reason: result.reason,
+          deferUntilMs: result.deferUntilMs,
+        });
+        this.clearPendingConfirm(intentId);
+        this.pushSnapshot();
+        this.deps.notify(
+          `Lệnh Paper ${withSl.symbol} hoãn vì tin high-impact — hết hiệu lực, chờ tín hiệu mới.`,
+        );
+        return { ok: false, reason: result.reason };
+      }
+      if (result.outcome === "needs-sl") {
+        return { ok: false, reason: "Chưa có stop loss hợp lệ" };
+      }
+      toSend = {
+        ...withSl,
+        lot: result.lot,
+        riskAmount: result.riskAmount,
+        riskPct: this.store.getRiskPolicy("PAPER").riskPct,
+      };
+    } else if (intent.stopLoss === null) {
+      return { ok: false, reason: "Chưa nhập stop loss — nhập SL tay hoặc hủy lệnh" };
+    }
+    // Chi co 1 duong duy nhat tu AWAITING_CONFIRM -> SENDING -> send().
+    const sending = transition(toSend, "SENDING", now);
+    this.store.saveIntent(sending);
+    this.logEvent(sending, "AWAITING_CONFIRM", "Người dùng xác nhận đặt lệnh Paper");
+    this.clearPendingConfirm(intentId);
+    await this.flushStorage();
+    let result: OrderResult;
+    try {
+      result = await this.router.send(sending);
+    } catch (error) {
+      // Transport loi khong ro ket qua: SENT (da gui) -> UNKNOWN, KHONG gui lai.
+      const sent = transition(sending, "SENT", now);
+      this.store.saveIntent(sent);
+      this.logEvent(sent, "SENDING", "Đã gửi, chưa rõ kết quả (transport lỗi)");
+      const unknown = transition(sent, "UNKNOWN", now);
+      this.store.saveIntent(unknown);
+      this.logEvent(
+        unknown,
+        "SENT",
+        error instanceof Error ? error.message : "Lỗi transport không xác định",
+      );
+      this.logRisk("ORDER_UNKNOWN", {
+        intentId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      await this.flushStorage();
+      this.deps.notify(
+        `Lệnh Paper ${sending.symbol} KHÔNG RÕ trạng thái — không gửi lại tự động, kiểm tra Orders.`,
+      );
+      this.pushSnapshot();
+      return { ok: false, reason: "Không rõ trạng thái lệnh — không gửi lại tự động" };
+    }
+    // OrderResult chi co FILLED | REJECTED (PaperBroker khop toan bo hoac
+    // tu choi). PARTIALLY_FILLED chi xay ra o live S3, khong co o GD8.
+    if (result.status === "FILLED") {
+      const sent = transition(sending, "SENT", now);
+      this.logEvent(sent, "SENDING", "Đã gửi tới PaperBroker");
+      const filled: ExecutionIntent = {
+        ...transition(sent, "FILLED", now),
+        brokerTicket: result.ticket,
+        fillPrice: result.fillPrice,
+        retcode: RETCODE_DONE,
+      };
+      this.store.saveIntent(filled);
+      this.logEvent(filled, "SENT", `Khớp Paper @ ${result.fillPrice}`);
+      if (result.ticket !== null && result.fillPrice !== null && filled.lot !== null) {
+        const position = this.tracker.openFromFill(filled, {
+          ticket: result.ticket,
+          fillPrice: result.fillPrice,
+          filledAtMs: now,
+        });
+        this.store.savePosition(position);
+      }
+      await this.flushStorage();
+      this.deps.notify(
+        `Đã khớp lệnh Paper ${filled.symbol} ${filled.side} ${filled.lot} lot @ ${result.fillPrice}`,
+      );
+      this.pushSnapshot();
+      return { ok: true, intent: filled };
+    }
+    // REJECTED (bao gom live-reject — khong xay ra o GD8 vi mode luon PAPER).
+    const rejected: ExecutionIntent = {
+      ...transition(sending, "REJECTED", now),
+      rejectReason: result.reason ?? "PaperBroker từ chối lệnh",
+    };
+    this.store.saveIntent(rejected);
+    this.logEvent(rejected, "SENDING", rejected.rejectReason);
+    await this.flushStorage();
+    this.deps.notify(`Lệnh Paper ${sending.symbol} bị từ chối: ${rejected.rejectReason}`);
+    this.pushSnapshot();
+    return { ok: false, reason: rejected.rejectReason ?? "Lệnh bị từ chối" };
+  }
+
+  /** Nguoi dung bam "Huy" trong hop xac nhan. */
+  cancelIntent(intentId: string, nowMs?: number): ConfirmOutcome {
+    const now = nowMs ?? this.now();
+    const intent = this.store.getIntent(intentId);
+    if (intent === null) return { ok: false, reason: "Không tìm thấy lệnh" };
+    if (intent.state !== "AWAITING_CONFIRM") {
+      return { ok: false, reason: "Lệnh không còn chờ xác nhận" };
+    }
+    const cancelled = transition(intent, "CANCELLED_BY_USER", now);
+    this.store.saveIntent(cancelled);
+    this.logEvent(cancelled, "AWAITING_CONFIRM", "Người dùng hủy lệnh");
+    this.clearPendingConfirm(intentId);
+    this.pushSnapshot();
+    return { ok: true, intent: cancelled };
+  }
+
+  private expireIntent(intent: ExecutionIntent, nowMs: number, reason: string): void {
+    const expired = transition(intent, "EXPIRED", nowMs);
+    this.store.saveIntent(expired);
+    this.logEvent(expired, "AWAITING_CONFIRM", reason);
+    this.clearPendingConfirm(intent.id);
+    this.pushSnapshot();
+  }
+
+  /** Quet het han 30s cho moi confirm dang cho (goi moi 1s khi start()). */
+  expireStaleConfirms(nowMs?: number): void {
+    const now = nowMs ?? this.now();
+    for (const intent of this.store.listIntents({ state: "AWAITING_CONFIRM" })) {
+      if (isConfirmExpired(intent, now)) {
+        this.expireIntent(intent, now, "Hết 30 giây xác nhận");
+      }
+    }
+  }
+
+  private clearPendingConfirm(intentId: string): void {
+    if (this.pendingConfirm?.intent.id === intentId) {
+      this.pendingConfirm = null;
+    }
+    this.pendingBarTs.delete(intentId);
+    this.pendingRules.delete(intentId);
+  }
+
+  // ------------------------------------------------------------- tick / TP-SL
+
+  /**
+   * Tick gia moi cho symbol: cap nhat floating PnL + daily loss, tu dong
+   * chot vi the Paper cham TP/SL (mo phong). Kill switch bat KHONG dong
+   * vi the dang mo. Tra ve cac journal trade vua dong (neu co).
+   */
+  onTick(symbol: string, price: number, nowMs?: number): JournalTrade[] {
+    const now = nowMs ?? this.now();
+    this.ensureDay(now);
+    this.tracker.updatePrice(symbol, price);
+    const open = this.tracker.getOpen(symbol);
+    const closed: JournalTrade[] = [];
+    for (const pos of open) {
+      const hitTp =
+        pos.takeProfit !== null &&
+        ((pos.side === "BUY" && price >= pos.takeProfit) ||
+          (pos.side === "SELL" && price <= pos.takeProfit));
+      const hitSl =
+        pos.stopLoss !== null &&
+        ((pos.side === "BUY" && price <= pos.stopLoss) ||
+          (pos.side === "SELL" && price >= pos.stopLoss));
+      if (!hitTp && !hitSl) continue;
+      const result = this.tracker.close(pos.ticket, price, now);
+      if (result === null) continue;
+      this.store.savePosition(result.position);
+      this.store.saveJournalTrade(result.journalTrade);
+      // pnl cua trade do tracker dong luon la number; null chi xay ra voi
+      // trade import tu ben ngoai (khong co o GD8) — khi do bo qua daily loss.
+      if (result.journalTrade.pnl !== null) {
+        this.dailyLossTracker.recordRealized(result.journalTrade.pnl, now);
+      }
+      this.logRisk(hitTp ? "TP_HIT" : "SL_HIT", {
+        ticket: pos.ticket,
+        symbol: pos.symbol,
+        side: pos.side,
+        price,
+        pnl: result.journalTrade.pnl,
+      });
+      // Intent goc -> CLOSED (FILLED -> CLOSED hop le theo state machine).
+      const intent = this.store.getIntent(pos.clientOrderId);
+      if (intent !== null && (intent.state === "FILLED" || intent.state === "PARTIALLY_FILLED")) {
+        const closedIntent = transition(intent, "CLOSED", now);
+        this.store.saveIntent(closedIntent);
+        this.logEvent(closedIntent, intent.state, hitTp ? "Chạm TP (Paper)" : "Chạm SL (Paper)");
+      }
+      closed.push(result.journalTrade);
+    }
+    const floating = this.tracker.getOpen().reduce((sum, pos) => sum + pos.profit, 0);
+    this.dailyLossTracker.setFloating(floating);
+    if (closed.length > 0) {
+      this.deps.notify(
+        closed
+          .map(
+            (t) =>
+              `Chốt Paper ${t.symbol} ${t.side}: PnL ${(t.pnl ?? 0) >= 0 ? "+" : ""}${(t.pnl ?? 0).toFixed(2)} USD`,
+          )
+          .join("; "),
+      );
+      void this.flushStorage();
+      this.pushSnapshot();
+    } else if (open.length > 0) {
+      // Chi day snapshot khi co vi the mo (cap nhat PnL live); tick khong
+      // vi the khong can re-render Orders/Journal.
+      this.pushSnapshot();
+    }
+    return closed;
+  }
+
+  // ------------------------------------------------------------- kill switch
+
+  isKillSwitchOn(): boolean {
+    return this.killSwitch.isOn();
+  }
+
+  /** Bat kill switch: 1 click, khong hoi them. Chan Intent moi + pause AlertEngine (qua onKillSwitchChange). */
+  enableKillSwitch(by = "user", reason?: string, nowMs?: number): void {
+    const now = nowMs ?? this.now();
+    this.killSwitch.enable(by, reason, now);
+    this.logRisk("KILL_SWITCH_ON", { by, reason: reason ?? null }, now);
+    this.deps.onKillSwitchChange(true);
+    this.deps.notify("Đã bật DỪNG KHẨN — chặn lệnh mới và tạm dừng cảnh báo.");
+    this.pushSnapshot();
+  }
+
+  /**
+   * Tat kill switch (resume). UI bat buoc checkbox "Tôi đã kiểm tra trạng
+   * thái tài khoản" truoc khi goi; service kiem tra lai lan nua.
+   */
+  disableKillSwitch(
+    accountChecked: boolean,
+    by = "user",
+    nowMs?: number,
+  ): {
+    ok: boolean;
+    reason?: string;
+  } {
+    if (!accountChecked) {
+      return {
+        ok: false,
+        reason: 'Phải tick "Tôi đã kiểm tra trạng thái tài khoản" trước khi tiếp tục',
+      };
+    }
+    const now = nowMs ?? this.now();
+    this.killSwitch.disable(by, now);
+    this.logRisk("KILL_SWITCH_OFF", { by }, now);
+    this.deps.onKillSwitchChange(false);
+    this.deps.notify("Đã tắt DỪNG KHẨN — giao dịch Paper hoạt động lại.");
+    this.pushSnapshot();
+    return { ok: true };
+  }
+
+  // ------------------------------------------------------------- policy / account
+
+  getPolicy(mode: TradingMode): RiskPolicy {
+    return this.store.getRiskPolicy(mode);
+  }
+
+  /**
+   * Luu RiskPolicy (Settings). Chi gate bang canUse(execution.paper/live) o
+   * tang UI; o day validate + ghi risk_events (ca Admin sua cung ghi log).
+   *
+   * MT5-19: gia tri NOI LONG (dailyLossLimitPct / maxOpenPositions / maxLot
+   * tang) KHONG co hieu luc trong ngay — chi luu vao pendingIncrease, ap
+   * dung tu ngay mai (xem splitPolicyIncrease). Gia tri SIET ap dung ngay:
+   * doi dailyLossLimitPct cua Paper -> dung lai tracker voi pct moi (giu
+   * realized/floating hom nay).
+   */
+  savePolicy(
+    policy: RiskPolicy,
+    actor = "user",
+    nowMs?: number,
+  ): { ok: boolean; errors: string[] } {
+    const errors = validateRiskPolicy(policy);
+    if (errors.length > 0) return { ok: false, errors };
+    const now = nowMs ?? this.now();
+    // Ap dung pending da den han truoc, de `before` la gia tri hieu luc that.
+    this.applyPendingIncreases(now);
+    const before = this.store.getRiskPolicy(policy.mode);
+    const { effective, pendingIncrease } = splitPolicyIncrease(before, policy, now);
+    const toStore: RiskPolicy = { ...effective, pendingIncrease };
+    this.store.saveRiskPolicy(toStore);
+    this.store.logRiskEvent(
+      "POLICY_CHANGE",
+      JSON.stringify({ mode: policy.mode, before, after: toStore }),
+      actor,
+      now,
+    );
+    if (policy.mode === "PAPER" && effective.dailyLossLimitPct !== before.dailyLossLimitPct) {
+      // Chi truong hop GIAM pct (siet) moi toi day — dung lai tracker: giu
+      // equity dau ngay + ngay hien tai, doi pct.
+      const dayStartEquity = this.dailyLossTracker.getDayStartEquity();
+      const currentDay = this.dailyLossTracker.getCurrentDayKey();
+      const floating = this.tracker.getOpen().reduce((sum, pos) => sum + pos.profit, 0);
+      const replacement = new DailyLossTracker(dayStartEquity, effective.dailyLossLimitPct);
+      if (currentDay !== null) {
+        // Seed lai realized hom nay tu journal (tracker moi bat dau trong).
+        const today = currentDay;
+        const trades = this.store
+          .listJournalTrades({ isPaper: true })
+          .filter((t) => t.exitTs !== null && t.pnl !== null && dayKey(t.exitTs) === today)
+          .sort((a, b) => (a.exitTs ?? 0) - (b.exitTs ?? 0));
+        for (const trade of trades) replacement.recordRealized(trade.pnl ?? 0, trade.exitTs ?? now);
+      }
+      replacement.setFloating(floating);
+      this.dailyLossTracker = replacement;
+    }
+    this.pushSnapshot();
+    return { ok: true, errors: [] };
+  }
+
+  /**
+   * Ap dung cac gia tri noi long da den ngay hieu luc (MT5-19). Goi o dau
+   * ngay moi (ensureDay/seedDailyLoss) va truoc khi luu policy moi. Chi ap
+   * dung khi hom nay >= pendingIncrease.effectiveDay; neu chua den han thi
+   * giu nguyen (an toan ca khi app restart giua ngay).
+   */
+  private applyPendingIncreases(nowMs: number): void {
+    const today = dayKey(nowMs);
+    for (const mode of ["PAPER", "LIVE"] as const) {
+      const stored = this.store.getRiskPolicy(mode);
+      const pending = stored.pendingIncrease;
+      if (pending === undefined || pending === null) continue;
+      if (today < pending.effectiveDay) continue;
+      const next: RiskPolicy = { ...stored, pendingIncrease: null };
+      if (pending.dailyLossLimitPct !== undefined) {
+        next.dailyLossLimitPct = pending.dailyLossLimitPct;
+      }
+      if (pending.maxOpenPositions !== undefined) {
+        next.maxOpenPositions = pending.maxOpenPositions;
+      }
+      if (pending.maxLot !== undefined) {
+        next.maxLot = pending.maxLot;
+      }
+      this.store.saveRiskPolicy(next);
+      this.store.logRiskEvent(
+        "POLICY_PENDING_APPLIED",
+        JSON.stringify({ mode, applied: pending }),
+        "system",
+        nowMs,
+      );
+      if (
+        mode === "PAPER" &&
+        pending.dailyLossLimitPct !== undefined &&
+        pending.dailyLossLimitPct !== stored.dailyLossLimitPct
+      ) {
+        // Dung lai tracker voi pct moi cho ngay moi (realized hom nay = 0;
+        // resetForDay o ensureDay/seedDailyLoss se dat ngay + equity sau).
+        this.dailyLossTracker = new DailyLossTracker(
+          this.paperAccount.equity,
+          pending.dailyLossLimitPct,
+        );
+      }
+    }
+  }
+
+  getPaperAccount(): PaperAccount {
+    return { ...this.paperAccount };
+  }
+
+  /**
+   * Doi equity tai khoan Paper (mo phong). Equity dau ngay cho daily loss
+   * KHONG doi trong ngay (R3 §3.4); chi dung cho tinh lot cua lenh moi va
+   * lam equity dau ngay moi khi sang ngay.
+   */
+  setPaperAccount(equity: number, balance?: number): { ok: boolean; reason?: string } {
+    if (!Number.isFinite(equity) || equity <= 0) {
+      return { ok: false, reason: "Equity tài khoản Paper phải > 0" };
+    }
+    this.paperAccount = {
+      equity,
+      balance: balance !== undefined && Number.isFinite(balance) && balance >= 0 ? balance : equity,
+    };
+    this.paperEquityStore.save(this.paperAccount);
+    this.logRisk("PAPER_ACCOUNT_CHANGE", { ...this.paperAccount });
+    this.pushSnapshot();
+    return { ok: true };
+  }
+
+  /** Stats journal theo mode (UI dung truc tiep tu snapshot; ham nay cho test). */
+  getJournalStats(mode: TradingMode): JournalStats {
+    return computeJournalStats(filterTrades(this.store.listJournalTrades(), mode));
+  }
+}

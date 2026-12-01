@@ -36,6 +36,64 @@
   white-space: nowrap;
 }
 
+/* GD8: badge PAPER (gia lap) + nut/banner DUNG KHAN. */
+.gp-badge-paper {
+  color: #2f7dd1;
+  border: 1px solid #2f7dd1;
+  background: rgba(47, 125, 209, 0.12);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.gp-killswitch-btn {
+  background: #c0392b;
+  color: #fff;
+  border: 1px solid #922b21;
+  border-radius: 4px;
+  padding: 4px 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.gp-killswitch-btn[aria-pressed="true"] {
+  background: #7b241c;
+  animation: gp-killswitch-blink 1s steps(2, start) infinite;
+}
+
+@keyframes gp-killswitch-blink {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.gp-killswitch-banner {
+  background: #c0392b;
+  color: #fff;
+  padding: 8px 16px;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* GD8: nut xac nhan lenh Paper trong hop xac nhan (xanh, theo R3 §6.3). */
+.gp-btn-confirm {
+  background: #1e7d32;
+  color: #fff;
+  border: 1px solid #145a23;
+  border-radius: 4px;
+  padding: 6px 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.gp-btn-confirm:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .gp-custom-tf-active {
   border-color: var(--accent);
 }
