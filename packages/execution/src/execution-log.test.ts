@@ -225,6 +225,57 @@ describe("SqlJsExecutionLog — risk policies (seed mac dinh)", () => {
     db.run("DELETE FROM risk_policies WHERE mode = ?", ["LIVE"]);
     expect(() => log.getRiskPolicy("LIVE")).toThrow("Không tìm thấy RiskPolicy");
   });
+
+  it("pendingIncrease luu dang JSON va doc lai dung (round-trip, MT5-19)", async () => {
+    const { db } = await openMemoryBacked();
+    const log = new SqlJsExecutionLog(db);
+    const withPending = {
+      ...DEFAULT_RISK_POLICY_PAPER,
+      pendingIncrease: { effectiveDay: "2026-12-01", dailyLossLimitPct: 0.05, maxOpenPositions: 5 },
+    };
+    log.saveRiskPolicy(withPending);
+    expect(log.getRiskPolicy("PAPER")).toEqual(withPending);
+    // Xoa pending -> null.
+    log.saveRiskPolicy({ ...withPending, pendingIncrease: null });
+    expect(log.getRiskPolicy("PAPER").pendingIncrease).toBeNull();
+    expect(log.getRiskPolicy("PAPER").dailyLossLimitPct).toBe(0.02);
+  });
+
+  it("migration: DB cu (khong co cot pending_json) duoc them cot khi mo, du lieu cu nguyen ven", async () => {
+    const { db } = await openMemoryBacked();
+    // Tao bang theo schema CU (truoc MT5-19 fix) + 1 dong policy mac dinh.
+    db.exec(`CREATE TABLE risk_policies (
+      mode TEXT PRIMARY KEY,
+      risk_pct REAL NOT NULL,
+      daily_loss_limit_pct REAL NOT NULL,
+      max_open_positions INTEGER NOT NULL,
+      max_pending_intents INTEGER NOT NULL DEFAULT 1,
+      max_lot REAL,
+      news_pause_min INTEGER NOT NULL DEFAULT 15,
+      allowed_symbols TEXT NOT NULL DEFAULT '["XAUUSD","XAGUSD","BTCUSDT","ETHUSDT"]',
+      updated_at INTEGER NOT NULL
+    );`);
+    db.run(
+      `INSERT INTO risk_policies
+       (mode, risk_pct, daily_loss_limit_pct, max_open_positions,
+        max_pending_intents, max_lot, news_pause_min, allowed_symbols, updated_at)
+       VALUES ('PAPER', 0.01, 0.02, 3, 1, NULL, 15, '["XAUUSD","XAGUSD","BTCUSDT","ETHUSDT"]', 1000)`,
+    );
+    // Mo log: ensureExecutionSchema phai tu them cot pending_json (khong xoa bang).
+    const log = new SqlJsExecutionLog(db);
+    expect(log.getRiskPolicy("PAPER")).toEqual(DEFAULT_RISK_POLICY_PAPER);
+    // Luu pending -> doc lai dung.
+    log.saveRiskPolicy({
+      ...DEFAULT_RISK_POLICY_PAPER,
+      pendingIncrease: { effectiveDay: "2026-12-01", dailyLossLimitPct: 0.05 },
+    });
+    const readBack = log.getRiskPolicy("PAPER");
+    expect(readBack.pendingIncrease).toEqual({
+      effectiveDay: "2026-12-01",
+      dailyLossLimitPct: 0.05,
+    });
+    expect(readBack.dailyLossLimitPct).toBe(0.02);
+  });
 });
 
 describe("SqlJsExecutionLog — risk events", () => {
@@ -302,5 +353,19 @@ describe("MemoryExecutionLog — cung semantics nhu SqlJs", () => {
     expect(log.getRiskPolicy("LIVE").maxOpenPositions).toBe(5);
     // Ban SQL van giu mac dinh — 2 store doc lap
     expect(DEFAULT_RISK_POLICY_LIVE.maxOpenPositions).toBe(3);
+  });
+
+  it("pendingIncrease sao chep sau (sua ban doc khong anh huong ban luu, MT5-19)", () => {
+    const log = new MemoryExecutionLog();
+    log.saveRiskPolicy({
+      ...DEFAULT_RISK_POLICY_PAPER,
+      pendingIncrease: { effectiveDay: "2026-12-01", dailyLossLimitPct: 0.05 },
+    });
+    const read = log.getRiskPolicy("PAPER");
+    expect(read.pendingIncrease).toEqual({ effectiveDay: "2026-12-01", dailyLossLimitPct: 0.05 });
+    if (read.pendingIncrease !== null && read.pendingIncrease !== undefined) {
+      read.pendingIncrease.dailyLossLimitPct = 0.09;
+    }
+    expect(log.getRiskPolicy("PAPER").pendingIncrease?.dailyLossLimitPct).toBe(0.05);
   });
 });

@@ -5,7 +5,7 @@
  * gia/ATR/reliable/market stub. Khong import React/Tauri.
  */
 import { describe, expect, it } from "vitest";
-import { MemoryKillSwitchStore } from "@goldpulse/risk";
+import { DEFAULT_RISK_POLICY_PAPER, MemoryKillSwitchStore } from "@goldpulse/risk";
 import { MemoryExecutionLog, type ExecutionStore } from "@goldpulse/execution";
 import {
   ADMIN_SESSION,
@@ -17,6 +17,7 @@ import {
 import { FxMacroNewsPause, parseTimeframeMinutes } from "./execution-service.js";
 import {
   ExecutionService,
+  splitPolicyIncrease,
   type ExecutionServiceDeps,
   type NewsPauseProvider,
   type PaperAccount,
@@ -199,6 +200,25 @@ describe("onAlertConfirm — luong chinh", () => {
     // order_events: DRAFT -> PENDING_RISK -> AWAITING_CONFIRM.
     const events = h.store.listOrderEvents(out.intentId);
     expect(events.map((e) => e.toState)).toEqual(["DRAFT", "PENDING_RISK", "AWAITING_CONFIRM"]);
+  });
+
+  it("MT5-15P: hop xac nhan du 8 truong — ky quy uoc tinh 219 USD (lot 0.06 x 100 oz x 3650 / don bay mo phong 100)", async () => {
+    const h = makeService();
+    const out = await h.service.onAlertConfirm(confirmPayload(), xauRule(), "evt-1", NOW);
+    expect(out.kind).toBe("pending-confirm");
+    const view = h.service.getSnapshot().pendingConfirm;
+    expect(view).not.toBeNull();
+    if (view === null) throw new Error("expected pendingConfirm");
+    // 8 truong MT5-15P: ma, huong, lot, gia vao, SL, TP, ky quy uoc tinh, rui ro.
+    expect(view.intent.symbol).toBe("XAUUSD");
+    expect(view.intent.side).toBe("BUY");
+    expect(view.intent.lot).toBeCloseTo(0.06, 6);
+    expect(view.intent.entryPrice).toBe(3650);
+    expect(view.intent.stopLoss).toBe(3635);
+    expect(view.intent.takeProfit).toBe(3680);
+    expect(view.marginLeverage).toBe(100);
+    expect(view.estimatedMargin).toBeCloseTo(219, 6);
+    expect(view.intent.riskAmount).toBeCloseTo(100, 6);
   });
 
   it("stage PRE -> ignored, khong tao Intent", async () => {
@@ -494,6 +514,196 @@ describe("policy + tai khoan Paper", () => {
   });
 });
 
+describe("MT5-19 — noi gioi han chi co hieu luc tu ngay mai", () => {
+  /** 2026-12-01 09:00:00 +07 (thu 3, ngay sau NOW). */
+  const NEXT_DAY = Date.parse("2026-12-01T09:00:00+07:00");
+
+  it("tang dailyLossLimitPct khi dang bi chan -> van REJECTED trong ngay; sang ngay moi moi co hieu luc", async () => {
+    const h = makeService();
+    const base = h.service.getPolicy("PAPER");
+    // Siet gioi han xuong 0.5% (50 USD) — ap dung ngay.
+    expect(h.service.savePolicy({ ...base, dailyLossLimitPct: 0.005 }, "user", NOW).ok).toBe(true);
+    // Gay lo 90 USD: mo 1 lenh roi tick cham SL 3635.
+    await fillOne(h);
+    h.service.onTick("XAUUSD", 3635, NOW + 2000);
+    expect(h.service.getSnapshot().dailyLossPaper.used).toBeCloseTo(90, 6);
+    expect(h.service.getSnapshot().dailyLossPaper.limit).toBeCloseTo(50, 6);
+    // Dang bi chan vi cham gioi han lo ngay.
+    const blocked = await h.service.onAlertConfirm(
+      confirmPayload(),
+      xauRule(),
+      "evt-2",
+      NOW + 3000,
+    );
+    expect(blocked.kind).toBe("rejected");
+    if (blocked.kind !== "rejected") throw new Error("expected rejected");
+    expect(blocked.code).toBe("DAILY_LOSS_LIMIT");
+    // Tang gioi han 0.5% -> 5%: luu ok NHUNG hieu luc van 0.5% hom nay.
+    const raised = h.service.savePolicy(
+      { ...h.service.getPolicy("PAPER"), dailyLossLimitPct: 0.05 },
+      "user",
+      NOW + 4000,
+    );
+    expect(raised.ok).toBe(true);
+    const policy = h.service.getPolicy("PAPER");
+    expect(policy.dailyLossLimitPct).toBeCloseTo(0.005, 6);
+    expect(policy.pendingIncrease?.dailyLossLimitPct).toBeCloseTo(0.05, 6);
+    expect(policy.pendingIncrease?.effectiveDay).toBe("2026-12-01");
+    expect(h.service.getSnapshot().dailyLossPaper.limit).toBeCloseTo(50, 6);
+    // Van bi chan trong ngay.
+    const stillBlocked = await h.service.onAlertConfirm(
+      confirmPayload(),
+      xauRule(),
+      "evt-3",
+      NOW + 5000,
+    );
+    expect(stillBlocked.kind).toBe("rejected");
+    if (stillBlocked.kind !== "rejected") throw new Error("expected rejected");
+    expect(stillBlocked.code).toBe("DAILY_LOSS_LIMIT");
+    // Sang ngay moi 01/12: gioi han moi co hieu luc, lenh qua gate.
+    const next = await h.service.onAlertConfirm(
+      confirmPayload({ barTs: NEXT_DAY - 60_000 }),
+      xauRule(),
+      "evt-4",
+      NEXT_DAY,
+    );
+    expect(next.kind).toBe("pending-confirm");
+    const policy2 = h.service.getPolicy("PAPER");
+    expect(policy2.dailyLossLimitPct).toBeCloseTo(0.05, 6);
+    expect(policy2.pendingIncrease).toBeNull();
+    expect(h.service.getSnapshot().dailyLossPaper.limit).toBeCloseTo(500, 6);
+    expect(h.service.getSnapshot().dailyLossPaper.used).toBeCloseTo(0, 6);
+  });
+
+  it("tang maxOpenPositions -> van chan o muc cu trong ngay; sang ngay moi moi mo rong", async () => {
+    const h = makeService();
+    const base = h.service.getPolicy("PAPER");
+    expect(h.service.savePolicy({ ...base, maxOpenPositions: 1 }, "user", NOW).ok).toBe(true);
+    await fillOne(h); // 1 vi the mo
+    const blocked = await h.service.onAlertConfirm(
+      confirmPayload(),
+      xauRule(),
+      "evt-2",
+      NOW + 3000,
+    );
+    expect(blocked.kind).toBe("rejected");
+    if (blocked.kind !== "rejected") throw new Error("expected rejected");
+    expect(blocked.code).toBe("MAX_POSITIONS");
+    // Tang 1 -> 3: cho duyet den ngay mai.
+    const raised = h.service.savePolicy(
+      { ...h.service.getPolicy("PAPER"), maxOpenPositions: 3 },
+      "user",
+      NOW + 4000,
+    );
+    expect(raised.ok).toBe(true);
+    expect(h.service.getPolicy("PAPER").maxOpenPositions).toBe(1);
+    expect(h.service.getPolicy("PAPER").pendingIncrease?.maxOpenPositions).toBe(3);
+    expect(h.service.getPolicy("PAPER").pendingIncrease?.effectiveDay).toBe("2026-12-01");
+    const stillBlocked = await h.service.onAlertConfirm(
+      confirmPayload(),
+      xauRule(),
+      "evt-3",
+      NOW + 5000,
+    );
+    expect(stillBlocked.kind).toBe("rejected");
+    if (stillBlocked.kind !== "rejected") throw new Error("expected rejected");
+    expect(stillBlocked.code).toBe("MAX_POSITIONS");
+    // Sang ngay moi: mo rong len 3, lenh qua gate (con 1 vi the mo tu hom qua).
+    const next = await h.service.onAlertConfirm(
+      confirmPayload({ barTs: NEXT_DAY - 60_000 }),
+      xauRule(),
+      "evt-4",
+      NEXT_DAY,
+    );
+    expect(next.kind).toBe("pending-confirm");
+    expect(h.service.getPolicy("PAPER").maxOpenPositions).toBe(3);
+    expect(h.service.getPolicy("PAPER").pendingIncrease).toBeNull();
+  });
+
+  it("khoi dong lai giua ngay khong lam mat pending cung khong ap dung som", async () => {
+    const store = new MemoryExecutionLog();
+    const h1 = makeService({ store });
+    const base = h1.service.getPolicy("PAPER");
+    h1.service.savePolicy({ ...base, dailyLossLimitPct: 0.005 }, "user", NOW);
+    await fillOne(h1);
+    h1.service.onTick("XAUUSD", 3635, NOW + 2000);
+    h1.service.savePolicy(
+      { ...h1.service.getPolicy("PAPER"), dailyLossLimitPct: 0.05 },
+      "user",
+      NOW + 3000,
+    );
+    expect(h1.service.getPolicy("PAPER").pendingIncrease?.dailyLossLimitPct).toBeCloseTo(0.05, 6);
+    // Service moi, cung store, van trong ngay 30/11: van bi chan, pending con nguyen.
+    const h2 = makeService({ store });
+    const blocked = await h2.service.onAlertConfirm(
+      confirmPayload(),
+      xauRule(),
+      "evt-2",
+      NOW + 4000,
+    );
+    expect(blocked.kind).toBe("rejected");
+    if (blocked.kind !== "rejected") throw new Error("expected rejected");
+    expect(blocked.code).toBe("DAILY_LOSS_LIMIT");
+    expect(h2.service.getPolicy("PAPER").dailyLossLimitPct).toBeCloseTo(0.005, 6);
+    expect(h2.service.getPolicy("PAPER").pendingIncrease?.dailyLossLimitPct).toBeCloseTo(0.05, 6);
+    // Sang ngay moi tren service moi: ap dung.
+    const next = await h2.service.onAlertConfirm(
+      confirmPayload({ barTs: NEXT_DAY - 60_000 }),
+      xauRule(),
+      "evt-3",
+      NEXT_DAY,
+    );
+    expect(next.kind).toBe("pending-confirm");
+    expect(h2.service.getPolicy("PAPER").dailyLossLimitPct).toBeCloseTo(0.05, 6);
+    expect(h2.service.getPolicy("PAPER").pendingIncrease).toBeNull();
+  });
+
+  it("splitPolicyIncrease: ma tran tang/giam/pending/maxLot null", () => {
+    const before = DEFAULT_RISK_POLICY_PAPER; // 2%, 3 vi the, maxLot null
+    // Tang pct 2% -> 5%: hieu luc giu 2%, pending 5% tu 01/12.
+    const r1 = splitPolicyIncrease(before, { ...before, dailyLossLimitPct: 0.05 }, NOW);
+    expect(r1.effective.dailyLossLimitPct).toBe(0.02);
+    expect(r1.pendingIncrease).toEqual({ effectiveDay: "2026-12-01", dailyLossLimitPct: 0.05 });
+    // Giam pct 2% -> 1%: ap dung ngay, khong pending.
+    const r2 = splitPolicyIncrease(before, { ...before, dailyLossLimitPct: 0.01 }, NOW);
+    expect(r2.effective.dailyLossLimitPct).toBe(0.01);
+    expect(r2.pendingIncrease).toBeNull();
+    // maxLot: null (khong cap) -> 0.5 la SIET, ap dung ngay.
+    const r3 = splitPolicyIncrease(before, { ...before, maxLot: 0.5 }, NOW);
+    expect(r3.effective.maxLot).toBe(0.5);
+    expect(r3.pendingIncrease).toBeNull();
+    // maxLot: 0.5 -> null la NOI, cho duyet.
+    const beforeLot = { ...before, maxLot: 0.5 };
+    const r4 = splitPolicyIncrease(beforeLot, { ...beforeLot, maxLot: null }, NOW);
+    expect(r4.effective.maxLot).toBe(0.5);
+    expect(r4.pendingIncrease).toEqual({ effectiveDay: "2026-12-01", maxLot: null });
+    // Pending cu duoc giu khi truong khong doi; bi huy khi siet.
+    const beforePending = {
+      ...before,
+      pendingIncrease: { effectiveDay: "2026-12-01", dailyLossLimitPct: 0.05 },
+    };
+    const r5 = splitPolicyIncrease(beforePending, { ...beforePending, riskPct: 0.02 }, NOW);
+    expect(r5.pendingIncrease).toEqual({ effectiveDay: "2026-12-01", dailyLossLimitPct: 0.05 });
+    const r6 = splitPolicyIncrease(
+      beforePending,
+      { ...beforePending, dailyLossLimitPct: 0.01 },
+      NOW,
+    );
+    expect(r6.effective.dailyLossLimitPct).toBe(0.01);
+    expect(r6.pendingIncrease).toBeNull();
+    // Ngay hieu luc lay max (khong ap dung som hon ngay mai cua lan luu moi).
+    const beforeLate = {
+      ...before,
+      pendingIncrease: { effectiveDay: "2026-12-03", dailyLossLimitPct: 0.05 },
+    };
+    const r7 = splitPolicyIncrease(beforeLate, { ...beforeLate, maxOpenPositions: 5 }, NOW);
+    expect(r7.pendingIncrease?.effectiveDay).toBe("2026-12-03");
+    expect(r7.pendingIncrease?.maxOpenPositions).toBe(5);
+    expect(r7.pendingIncrease?.dailyLossLimitPct).toBe(0.05);
+    expect(r7.effective.maxOpenPositions).toBe(3);
+  });
+});
+
 describe("init — khoi phuc sau restart", () => {
   it("khoi phuc vi the mo + het han confirm cu", async () => {
     const store = new MemoryExecutionLog();
@@ -517,9 +727,12 @@ describe("init — khoi phuc sau restart", () => {
 
 describe("rate limit — 5 lenh/phut", () => {
   it("5 lenh fill trong 1 phut -> alert thu 6 bi REJECTED RATE_LIMIT", async () => {
-    const h = makeService();
-    const policy = h.service.getPolicy("PAPER");
-    h.service.savePolicy({ ...policy, maxOpenPositions: 10 }, "user", NOW);
+    // MT5-19: tang maxOpenPositions qua savePolicy chi co hieu luc tu ngay
+    // mai, nen test nay seed truc tiep policy 10 vi the vao store truoc khi
+    // tao service (fixture), khong di qua savePolicy.
+    const store = new MemoryExecutionLog();
+    store.saveRiskPolicy({ ...DEFAULT_RISK_POLICY_PAPER, maxOpenPositions: 10 });
+    const h = makeService({ store });
     for (let i = 0; i < 5; i++) {
       const out = await h.service.onAlertConfirm(
         confirmPayload({ price: 3650 }),

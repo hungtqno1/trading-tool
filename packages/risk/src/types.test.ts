@@ -100,4 +100,53 @@ describe("validateRiskPolicy", () => {
     );
     expect(errors.length).toBe(3);
   });
+
+  it("pendingIncrease hop le (MT5-19): ngay YYYY-MM-DD + gia tri trong gioi han", () => {
+    expect(
+      validateRiskPolicy(
+        validPolicy({
+          pendingIncrease: { effectiveDay: "2026-12-01", dailyLossLimitPct: 0.05 },
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      validateRiskPolicy(
+        validPolicy({
+          pendingIncrease: { effectiveDay: "2026-12-01", maxOpenPositions: 5, maxLot: null },
+        }),
+      ),
+    ).toEqual([]);
+    expect(validateRiskPolicy(validPolicy({ pendingIncrease: null }))).toEqual([]);
+  });
+
+  it("pendingIncrease sai ngay hoac ngoai gioi han bi loi", () => {
+    expect(
+      validateRiskPolicy(
+        validPolicy({
+          pendingIncrease: { effectiveDay: "01/12/2026", dailyLossLimitPct: 0.05 },
+        }),
+      ),
+    ).toHaveLength(1);
+    expect(
+      validateRiskPolicy(
+        validPolicy({
+          pendingIncrease: { effectiveDay: "2026-12-01", dailyLossLimitPct: 0.2 },
+        }),
+      ),
+    ).toHaveLength(1);
+    expect(
+      validateRiskPolicy(
+        validPolicy({
+          pendingIncrease: { effectiveDay: "2026-12-01", maxOpenPositions: 11 },
+        }),
+      ),
+    ).toHaveLength(1);
+    expect(
+      validateRiskPolicy(
+        validPolicy({
+          pendingIncrease: { effectiveDay: "2026-12-01", maxLot: 0 },
+        }),
+      ),
+    ).toHaveLength(1);
+  });
 });

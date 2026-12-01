@@ -35,6 +35,7 @@ import {
   validateRiskPolicy,
   type KillSwitchState,
   type KillSwitchStore,
+  type PendingPolicyIncrease,
   type RiskContext,
   type RiskPolicy,
   type TradingMode,
@@ -43,6 +44,7 @@ import {
   computeJournalStats,
   CONFIRM_TIMEOUT_MS,
   createClientOrderId,
+  estimateMargin,
   filterTrades,
   getPaperSpec,
   isConfirmExpired,
@@ -79,6 +81,84 @@ export interface PaperAccount {
 }
 
 export const DEFAULT_PAPER_ACCOUNT: PaperAccount = { equity: 10_000, balance: 10_000 };
+
+/**
+ * Tach policy nguoi dung muon luu thanh (a) gia tri HIEN LUC NGAY va
+ * (b) gia tri NOI LONG cho duyet tu ngay mai (MT5-19 / R3 §3.4).
+ *
+ * Quy tac tren 3 truong bao ve (dailyLossLimitPct, maxOpenPositions, maxLot):
+ * - SIET (gia tri moi chat hon hieu luc hien tai) -> ap dung NGAY.
+ * - NOI (gia tri moi long hon) -> GIU NGUYEN gia tri hieu luc hom nay,
+ *   luu gia tri moi vao pendingIncrease, hieu luc tu ngay mai.
+ * - Bang nhau -> giu pending cu cua truong do (neu co).
+ * Cac truong khac (riskPct, newsPauseMin, allowedSymbols...) ap dung ngay.
+ *
+ * maxLot = null nghia la khong cap (theo broker) = long nhat; so sanh bang
+ * cap hieu luc (null -> +Infinity). Ngay hieu luc chung cho ca bo pending:
+ * max(ngay hieu luc cu, ngay mai) — khong bao gio ap dung som hon ngay mai
+ * cua lan luu gan nhat (an toan). pendingIncrease cua `desired` (neu UI
+ * goi lai nguyen policy da doc) bi BO QUA — service tu tinh lai tu `before`.
+ */
+export function splitPolicyIncrease(
+  before: RiskPolicy,
+  desired: RiskPolicy,
+  nowMs: number,
+): { effective: RiskPolicy; pendingIncrease: PendingPolicyIncrease | null } {
+  const tomorrow = dayKey(nowMs + 24 * 60 * 60 * 1000);
+  const { pendingIncrease: _ignored, ...rest } = desired;
+  const effective: RiskPolicy = { ...rest };
+  let pending: PendingPolicyIncrease | null =
+    before.pendingIncrease === undefined || before.pendingIncrease === null
+      ? null
+      : { ...before.pendingIncrease };
+  const bumpDay = (day: string | undefined): string =>
+    day !== undefined && day > tomorrow ? day : tomorrow;
+  const loosen = <K extends keyof PendingPolicyIncrease>(
+    field: K,
+    value: PendingPolicyIncrease[K],
+  ): void => {
+    pending = {
+      ...(pending ?? { effectiveDay: tomorrow }),
+      [field]: value,
+      effectiveDay: bumpDay(pending?.effectiveDay),
+    };
+  };
+  const drop = <K extends keyof PendingPolicyIncrease>(field: K): void => {
+    if (pending !== null) {
+      const { [field]: _dropped, ...kept } = pending;
+      pending = kept as PendingPolicyIncrease;
+    }
+  };
+
+  if (desired.dailyLossLimitPct > before.dailyLossLimitPct) {
+    effective.dailyLossLimitPct = before.dailyLossLimitPct;
+    loosen("dailyLossLimitPct", desired.dailyLossLimitPct);
+  } else if (desired.dailyLossLimitPct < before.dailyLossLimitPct) {
+    drop("dailyLossLimitPct");
+  }
+  if (desired.maxOpenPositions > before.maxOpenPositions) {
+    effective.maxOpenPositions = before.maxOpenPositions;
+    loosen("maxOpenPositions", desired.maxOpenPositions);
+  } else if (desired.maxOpenPositions < before.maxOpenPositions) {
+    drop("maxOpenPositions");
+  }
+  const cap = (v: number | null): number => (v === null ? Number.POSITIVE_INFINITY : v);
+  if (cap(desired.maxLot) > cap(before.maxLot)) {
+    effective.maxLot = before.maxLot;
+    loosen("maxLot", desired.maxLot);
+  } else if (cap(desired.maxLot) < cap(before.maxLot)) {
+    drop("maxLot");
+  }
+  if (
+    pending !== null &&
+    pending.dailyLossLimitPct === undefined &&
+    pending.maxOpenPositions === undefined &&
+    pending.maxLot === undefined
+  ) {
+    pending = null;
+  }
+  return { effective, pendingIncrease: pending };
+}
 
 /** Luu tai khoan Paper. Ban localStorage ben vung; fallback memory khi khong co localStorage (test). */
 export interface PaperEquityStore {
@@ -223,6 +303,13 @@ export interface PendingConfirmView {
   slSuggestion: { stopLoss: number; takeProfit: number } | null;
   expiresAtMs: number;
   accountLabel: string;
+  /**
+   * Ky quy uoc tinh (USD, MT5-15P) = lot x contractSize x gia vao /
+   * leverage mo phong; null = khong uoc tinh duoc (thieu spec/don bay).
+   * marginLeverage la don bay da dung de tinh (vd. 100 = 1:100).
+   */
+  estimatedMargin: number | null;
+  marginLeverage: number | null;
 }
 
 /** Snapshot day du de UI store (zustand) hien thi Orders / Journal / Risk. */
@@ -461,6 +548,9 @@ export class ExecutionService {
 
   /** Seed tracker luc khoi dong: realized hom nay (theo gio VN) + floating vi the mo. */
   private seedDailyLoss(nowMs: number): void {
+    // Ap dung pending da den han truoc khi seed (vd. app mo lai vao ngay
+    // moi sau khi nguoi dung tang gioi han hom qua) — MT5-19.
+    this.applyPendingIncreases(nowMs);
     this.dailyLossTracker.resetForDay(nowMs, this.paperAccount.equity);
     const today = dayKey(nowMs);
     const realized = this.store
@@ -478,6 +568,9 @@ export class ExecutionService {
   private ensureDay(nowMs: number): void {
     const current = this.dailyLossTracker.getCurrentDayKey();
     if (current !== null && current !== dayKey(nowMs)) {
+      // Ap dung pending truoc resetForDay: tracker moi dung pct moi, roi
+      // resetForDay dat ngay + equity dau ngay moi — MT5-19.
+      this.applyPendingIncreases(nowMs);
       this.dailyLossTracker.resetForDay(nowMs, this.paperAccount.equity);
     }
   }
@@ -682,6 +775,10 @@ export class ExecutionService {
     suggestion: { stopLoss: number; takeProfit: number } | null,
     needsManualSl: boolean,
   ): void {
+    // Ky quy uoc tinh (MT5-15P): don bay mo phong tu Paper spec; khong co
+    // spec/don bay thi null — dialog hien "—" thay vi so sai.
+    const spec = getPaperSpec(intent.symbol);
+    const marginLeverage = spec?.leverage ?? null;
     this.pendingConfirm = {
       intent,
       ruleName,
@@ -694,6 +791,11 @@ export class ExecutionService {
       slSuggestion: suggestion,
       expiresAtMs: intent.updatedAt + CONFIRM_TIMEOUT_MS,
       accountLabel: `Paper — Giả lập (${this.paperAccount.equity.toLocaleString("vi-VN")} USD)`,
+      estimatedMargin:
+        spec === null
+          ? null
+          : estimateMargin(intent.lot, spec.contractSize, intent.entryPrice, spec.leverage),
+      marginLeverage,
     };
   }
 
@@ -1058,7 +1160,11 @@ export class ExecutionService {
   /**
    * Luu RiskPolicy (Settings). Chi gate bang canUse(execution.paper/live) o
    * tang UI; o day validate + ghi risk_events (ca Admin sua cung ghi log).
-   * Doi dailyLossLimitPct cua Paper -> dung lai tracker voi pct moi (giu
+   *
+   * MT5-19: gia tri NOI LONG (dailyLossLimitPct / maxOpenPositions / maxLot
+   * tang) KHONG co hieu luc trong ngay — chi luu vao pendingIncrease, ap
+   * dung tu ngay mai (xem splitPolicyIncrease). Gia tri SIET ap dung ngay:
+   * doi dailyLossLimitPct cua Paper -> dung lai tracker voi pct moi (giu
    * realized/floating hom nay).
    */
   savePolicy(
@@ -1069,20 +1175,25 @@ export class ExecutionService {
     const errors = validateRiskPolicy(policy);
     if (errors.length > 0) return { ok: false, errors };
     const now = nowMs ?? this.now();
+    // Ap dung pending da den han truoc, de `before` la gia tri hieu luc that.
+    this.applyPendingIncreases(now);
     const before = this.store.getRiskPolicy(policy.mode);
-    this.store.saveRiskPolicy(policy);
+    const { effective, pendingIncrease } = splitPolicyIncrease(before, policy, now);
+    const toStore: RiskPolicy = { ...effective, pendingIncrease };
+    this.store.saveRiskPolicy(toStore);
     this.store.logRiskEvent(
       "POLICY_CHANGE",
-      JSON.stringify({ mode: policy.mode, before, after: policy }),
+      JSON.stringify({ mode: policy.mode, before, after: toStore }),
       actor,
       now,
     );
-    if (policy.mode === "PAPER" && policy.dailyLossLimitPct !== before.dailyLossLimitPct) {
-      // Dung lai tracker: giu equity dau ngay + ngay hien tai, doi pct.
+    if (policy.mode === "PAPER" && effective.dailyLossLimitPct !== before.dailyLossLimitPct) {
+      // Chi truong hop GIAM pct (siet) moi toi day — dung lai tracker: giu
+      // equity dau ngay + ngay hien tai, doi pct.
       const dayStartEquity = this.dailyLossTracker.getDayStartEquity();
       const currentDay = this.dailyLossTracker.getCurrentDayKey();
       const floating = this.tracker.getOpen().reduce((sum, pos) => sum + pos.profit, 0);
-      const replacement = new DailyLossTracker(dayStartEquity, policy.dailyLossLimitPct);
+      const replacement = new DailyLossTracker(dayStartEquity, effective.dailyLossLimitPct);
       if (currentDay !== null) {
         // Seed lai realized hom nay tu journal (tracker moi bat dau trong).
         const today = currentDay;
@@ -1097,6 +1208,51 @@ export class ExecutionService {
     }
     this.pushSnapshot();
     return { ok: true, errors: [] };
+  }
+
+  /**
+   * Ap dung cac gia tri noi long da den ngay hieu luc (MT5-19). Goi o dau
+   * ngay moi (ensureDay/seedDailyLoss) va truoc khi luu policy moi. Chi ap
+   * dung khi hom nay >= pendingIncrease.effectiveDay; neu chua den han thi
+   * giu nguyen (an toan ca khi app restart giua ngay).
+   */
+  private applyPendingIncreases(nowMs: number): void {
+    const today = dayKey(nowMs);
+    for (const mode of ["PAPER", "LIVE"] as const) {
+      const stored = this.store.getRiskPolicy(mode);
+      const pending = stored.pendingIncrease;
+      if (pending === undefined || pending === null) continue;
+      if (today < pending.effectiveDay) continue;
+      const next: RiskPolicy = { ...stored, pendingIncrease: null };
+      if (pending.dailyLossLimitPct !== undefined) {
+        next.dailyLossLimitPct = pending.dailyLossLimitPct;
+      }
+      if (pending.maxOpenPositions !== undefined) {
+        next.maxOpenPositions = pending.maxOpenPositions;
+      }
+      if (pending.maxLot !== undefined) {
+        next.maxLot = pending.maxLot;
+      }
+      this.store.saveRiskPolicy(next);
+      this.store.logRiskEvent(
+        "POLICY_PENDING_APPLIED",
+        JSON.stringify({ mode, applied: pending }),
+        "system",
+        nowMs,
+      );
+      if (
+        mode === "PAPER" &&
+        pending.dailyLossLimitPct !== undefined &&
+        pending.dailyLossLimitPct !== stored.dailyLossLimitPct
+      ) {
+        // Dung lai tracker voi pct moi cho ngay moi (realized hom nay = 0;
+        // resetForDay o ensureDay/seedDailyLoss se dat ngay + equity sau).
+        this.dailyLossTracker = new DailyLossTracker(
+          this.paperAccount.equity,
+          pending.dailyLossLimitPct,
+        );
+      }
+    }
   }
 
   getPaperAccount(): PaperAccount {

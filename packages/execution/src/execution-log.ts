@@ -45,6 +45,7 @@ import {
   DEFAULT_RISK_POLICY_PAPER,
   type KillSwitchState,
   type KillSwitchStore,
+  type PendingPolicyIncrease,
   type RiskPolicy,
 } from "@goldpulse/risk";
 import { randomUuid } from "./client-order-id.js";
@@ -167,6 +168,7 @@ CREATE TABLE IF NOT EXISTS risk_policies (
   max_lot REAL,
   news_pause_min INTEGER NOT NULL DEFAULT 15,
   allowed_symbols TEXT NOT NULL DEFAULT '["XAUUSD","XAGUSD","BTCUSDT","ETHUSDT"]',
+  pending_json TEXT,
   updated_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS kill_switch_state (
@@ -199,6 +201,31 @@ CREATE INDEX IF NOT EXISTS idx_order_events_intent ON order_events(intent_id);
 /** Tao schema execution neu chua co. */
 export function ensureExecutionSchema(db: SqlJsDb): void {
   db.exec(EXECUTION_SCHEMA);
+  // Migration nhe cho DB da co tu truoc GD8-S2-fix (MT5-19): them cot
+  // pending_json neu chua co (CREATE TABLE IF NOT EXISTS khong them cot
+  // cho bang da ton tai). ALTER TABLE ... ADD COLUMN an toan khi chay lai.
+  const cols = db.all("PRAGMA table_info(risk_policies)");
+  if (!cols.some((c) => c["name"] === "pending_json")) {
+    db.exec("ALTER TABLE risk_policies ADD COLUMN pending_json TEXT");
+  }
+}
+
+/** Doc/ghi pendingIncrease (JSON) — du lieu hong thi bo qua (null), khong crash. */
+function pendingFromJson(value: SqlValue | undefined): PendingPolicyIncrease | null {
+  if (typeof value !== "string" || value.trim() === "") return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const p = parsed as Record<string, unknown>;
+    if (typeof p["effectiveDay"] !== "string") return null;
+    const out: PendingPolicyIncrease = { effectiveDay: p["effectiveDay"] };
+    if (typeof p["dailyLossLimitPct"] === "number") out.dailyLossLimitPct = p["dailyLossLimitPct"];
+    if (typeof p["maxOpenPositions"] === "number") out.maxOpenPositions = p["maxOpenPositions"];
+    if (p["maxLot"] === null || typeof p["maxLot"] === "number") out.maxLot = p["maxLot"];
+    return out;
+  } catch {
+    return null;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -331,6 +358,7 @@ function policyFromRow(row: SqlRow): RiskPolicy {
     maxLot: asNumOrNull(row["max_lot"]),
     newsPauseMin: asNum(row["news_pause_min"], 0),
     allowedSymbols: parseAllowedSymbols(row["allowed_symbols"]),
+    pendingIncrease: pendingFromJson(row["pending_json"]),
   };
 }
 
@@ -344,6 +372,9 @@ function policyToParams(policy: RiskPolicy): SqlValue[] {
     policy.maxLot,
     policy.newsPauseMin,
     JSON.stringify(policy.allowedSymbols),
+    policy.pendingIncrease === undefined || policy.pendingIncrease === null
+      ? null
+      : JSON.stringify(policy.pendingIncrease),
     Date.now(),
   ];
 }
@@ -580,8 +611,8 @@ export class SqlJsExecutionLog implements ExecutionStore {
     this.db.run(
       `INSERT OR REPLACE INTO risk_policies
        (mode, risk_pct, daily_loss_limit_pct, max_open_positions,
-        max_pending_intents, max_lot, news_pause_min, allowed_symbols, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        max_pending_intents, max_lot, news_pause_min, allowed_symbols, pending_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       policyToParams(policy),
     );
   }
@@ -746,13 +777,24 @@ export class MemoryExecutionLog implements ExecutionStore {
     if (policy === undefined) {
       throw new Error(`Không tìm thấy RiskPolicy cho mode ${mode}`);
     }
-    return { ...policy, allowedSymbols: [...policy.allowedSymbols] };
+    return {
+      ...policy,
+      allowedSymbols: [...policy.allowedSymbols],
+      pendingIncrease:
+        policy.pendingIncrease === undefined || policy.pendingIncrease === null
+          ? null
+          : { ...policy.pendingIncrease },
+    };
   }
 
   saveRiskPolicy(policy: RiskPolicy): void {
     this.policies.set(policy.mode, {
       ...policy,
       allowedSymbols: [...policy.allowedSymbols],
+      pendingIncrease:
+        policy.pendingIncrease === undefined || policy.pendingIncrease === null
+          ? null
+          : { ...policy.pendingIncrease },
     });
   }
 

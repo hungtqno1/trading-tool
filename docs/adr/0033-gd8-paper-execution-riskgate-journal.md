@@ -150,6 +150,26 @@ copy-trading / AI-as-Pro.
     tắt bắt buộc qua UI có checkbox kiểm tra tài khoản (§3.6).
 24. **Tin tức: fail-open.** Lỗi mạng/timeout 2s khi hỏi lịch FxMacroData
     → coi như không có tin (không chặn lệnh), cache 1h theo symbol.
+25. **Nới giới hạn chỉ có hiệu lực từ ngày mai (MT5-19, sửa sau QC R7
+    01/12/2026).** R3 §3.4 cấm reset tay giới hạn lỗ ngày trong ngày;
+    `savePolicy` cũ rebuild tracker với pct mới ngay trong ngày nên người
+    đang bị chặn chỉ cần tăng pct trong Settings là giao dịch lại được —
+    R7 chấm Critical. Sửa: `RiskPolicy.pendingIncrease` (lưu
+    `pending_json` ở bảng `risk_policies`, có migration ALTER TABLE cho
+    DB cũ) giữ giá trị nới lỏng + `effectiveDay` (ngày mai); giá trị hiệu
+    lực hôm nay giữ nguyên; `applyPendingIncreases` áp dụng khi sang ngày
+    mới (ensureDay / seedDailyLoss / trước khi lưu policy mới) và ghi
+    `POLICY_PENDING_APPLIED`. Giảm giới hạn vẫn áp dụng ngay. Áp cùng quy
+    tắc cho `maxOpenPositions` / `maxLot` tăng (null = không cap = lỏng
+    nhất). Settings hiện ghi chú "có hiệu lực từ ngày …".
+26. **Ký quỹ ước tính trong hộp xác nhận (MT5-15P, sửa sau QC R7
+    01/12/2026).** `SymbolSpec.leverage?` — chỉ có ở Paper spec mô phỏng
+    (mặc định 100, 1:100); spec thật từ broker EA ở S3 không có trường
+    này. `estimateMargin = lot × contractSize × giá vào / leverage`;
+    thiếu đầu vào → null, dialog hiện "—". `PendingConfirmView` mang
+    `estimatedMargin` + `marginLeverage`; dialog hiện "Ký quỹ ước tính:
+    $X (đòn bẩy 1:100, mô phỏng)". Đây là số mô phỏng, không phải ký quỹ
+    thật của broker.
 
 ## 5. UI đã quyết
 

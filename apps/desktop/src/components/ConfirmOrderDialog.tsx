@@ -172,6 +172,17 @@ export function ConfirmOrderDialog() {
               {intent.riskPct !== null ? ` (${(intent.riskPct * 100).toFixed(2)}% equity)` : ""}
             </strong>
           </span>
+          <span>
+            Ký quỹ ước tính:{" "}
+            <strong>
+              {pendingConfirm.estimatedMargin !== null
+                ? formatUsd(pendingConfirm.estimatedMargin)
+                : "—"}
+            </strong>{" "}
+            {pendingConfirm.marginLeverage !== null
+              ? `(đòn bẩy 1:${pendingConfirm.marginLeverage}, mô phỏng)`
+              : "(chưa ước tính được)"}
+          </span>
         </div>
         <p className="gp-alert-note">
           Lỗ trong ngày: {formatUsd(pendingConfirm.dailyLossUsed)} /{" "}

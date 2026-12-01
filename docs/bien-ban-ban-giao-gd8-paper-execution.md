@@ -146,3 +146,26 @@ Ngày: 2026-11-30 · Nhánh: `v2-gd8-paper-execution` · ADR: `docs/adr/0033-gd8
 - PR chưa mở (token API không có quyền PR write — founder/parent mở
   draft PR qua trình duyệt). Không merge, không chuyển ready cho tới khi
   R7 QC xong (≥80/100, 0 Critical) + CI trên PR xanh.
+
+## 7. Sửa sau QC R7 lần 1 (01/12/2026 — 87/100, 1 Critical, KHÔNG ĐƯỢC MERGE)
+
+- **MT5-19 (Critical) — nới giới hạn lỗ ngày có hiệu lực ngay trong ngày.**
+  Sửa: `RiskPolicy.pendingIncrease` + `splitPolicyIncrease` +
+  `applyPendingIncreases` (xem ADR-0033 §4 mục 25). Tăng
+  `dailyLossLimitPct` / `maxOpenPositions` / `maxLot` chỉ có hiệu lực từ
+  ngày mai; giảm áp dụng ngay. Test mới: tăng khi đang bị chặn → vẫn
+  REJECTED trong ngày; sang ngày mới → có hiệu lực; khởi động lại giữa
+  ngày không làm mất pending cũng không áp dụng sớm; ma trận
+  `splitPolicyIncrease` (kể cả maxLot null). Migration `pending_json`
+  cho DB cũ đã có test.
+- **MT5-15P (High) — hộp xác nhận thiếu "ký quỹ ước tính".** Sửa:
+  `SymbolSpec.leverage?` (Paper spec mô phỏng mặc định 100) +
+  `estimateMargin` + `PendingConfirmView.estimatedMargin/marginLeverage`
+  - hàng "Ký quỹ ước tính" trong dialog (xem ADR-0033 §4 mục 26). Test
+    mới: đủ 8 trường, margin XAUUSD lot 0.06 @ 3650 = 219 USD.
+- **Kiểm chứng sau sửa (R4 chạy lại, 01/12/2026):** toàn bộ test
+  1049/1049 pass, 131/131 file (+14 test mới so với 1035); coverage
+  Lines 97,74% | Branches 89,40% | Functions 97,53%; typecheck root +
+  desktop OK, ESLint OK, Prettier sạch, Vite build OK. CI PR #10 đã xanh
+  trước đó (run #46642113347, 19:10:48 +07) — CI của commit sửa sẽ kiểm
+  riêng sau khi đẩy. Chờ R7 QC lại phần sửa rồi mới merge (theo R6).

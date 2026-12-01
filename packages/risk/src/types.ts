@@ -14,6 +14,27 @@ export type TradingMode = "PAPER" | "LIVE";
  * Chính sách rủi ro — 1 bản ghi cho Paper, 1 bản ghi cho Live (tách riêng,
  * R3 §3.3). Paper không được nới hơn giới hạn Live ở các tham số an toàn.
  */
+/**
+ * Gia tri NOI LONG dang cho duyet (MT5-19 / R3 §3.4): chi co hieu luc tu
+ * ngay effectiveDay (YYYY-MM-DD gio VN) tro di. Trong ngay hien tai, gioi
+ * han hieu luc van la gia tri cu — siet ngay, noi tu ngay mai. Nguoi dung
+ * dang bi chan vi cham gioi han lo ngay khong the "go" gioi han bang cach
+ * tang no trong Settings roi giao dich lai ngay trong ngay.
+ */
+export interface PendingPolicyIncrease {
+  /** Ngay dau tien gia tri noi long co hieu luc (YYYY-MM-DD gio VN). */
+  effectiveDay: string;
+  /** Gioi han lo ngay moi (lon hon gia tri hieu luc hien tai). */
+  dailyLossLimitPct?: number;
+  /** So vi the mo toi da moi (lon hon gia tri hieu luc hien tai). */
+  maxOpenPositions?: number;
+  /**
+   * Lot toi da moi; null = bo cap (theo broker) — cung la dang noi long
+   * neu gia tri hieu luc hien tai la so. Chi co mat khi noi long maxLot.
+   */
+  maxLot?: number | null;
+}
+
 export interface RiskPolicy {
   mode: TradingMode;
   /** % equity chấp nhận rủi ro cho 1 lệnh (vd. 0.01 = 1%). */
@@ -30,6 +51,8 @@ export interface RiskPolicy {
   newsPauseMin: number;
   /** Symbol được phép giao dịch (tên GoldPulse, map sang broker symbol ở S3). */
   allowedSymbols: string[];
+  /** Gia tri noi long dang cho duyet (MT5-19); null/undefined = khong co. */
+  pendingIncrease?: PendingPolicyIncrease | null;
 }
 
 /** Symbol mặc định được phép giao dịch (R3 §3.3). */
@@ -53,6 +76,7 @@ export const DEFAULT_RISK_POLICY_PAPER: RiskPolicy = {
   maxLot: null,
   newsPauseMin: 15,
   allowedSymbols: [...DEFAULT_ALLOWED_SYMBOLS],
+  pendingIncrease: null,
 };
 
 /**
@@ -68,6 +92,7 @@ export const DEFAULT_RISK_POLICY_LIVE: RiskPolicy = {
   maxLot: null,
   newsPauseMin: 15,
   allowedSymbols: [...DEFAULT_ALLOWED_SYMBOLS],
+  pendingIncrease: null,
 };
 
 /** Phạm vi cho phép người dùng sửa RiskPolicy (R3 §3.3). */
@@ -163,6 +188,47 @@ export function validateRiskPolicy(policy: RiskPolicy): string[] {
     }
   }
 
+  if (policy.pendingIncrease !== undefined && policy.pendingIncrease !== null) {
+    const p = policy.pendingIncrease;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(p.effectiveDay)) {
+      errors.push(
+        "Ngày hiệu lực của giới hạn nới lỏng (pendingIncrease.effectiveDay) phải có dạng YYYY-MM-DD.",
+      );
+    }
+    if (
+      p.dailyLossLimitPct !== undefined &&
+      (!Number.isFinite(p.dailyLossLimitPct) ||
+        p.dailyLossLimitPct < RISK_POLICY_LIMITS.dailyLossLimitPct.min ||
+        p.dailyLossLimitPct > RISK_POLICY_LIMITS.dailyLossLimitPct.max)
+    ) {
+      errors.push(
+        `Giới hạn lỗ ngày chờ duyệt (pendingIncrease.dailyLossLimitPct) phải từ ` +
+          `${RISK_POLICY_LIMITS.dailyLossLimitPct.min * 100}% đến ` +
+          `${RISK_POLICY_LIMITS.dailyLossLimitPct.max * 100}% equity đầu ngày.`,
+      );
+    }
+    if (
+      p.maxOpenPositions !== undefined &&
+      (!Number.isInteger(p.maxOpenPositions) ||
+        p.maxOpenPositions < RISK_POLICY_LIMITS.maxOpenPositions.min ||
+        p.maxOpenPositions > RISK_POLICY_LIMITS.maxOpenPositions.max)
+    ) {
+      errors.push(
+        `Số vị thế mở tối đa chờ duyệt (pendingIncrease.maxOpenPositions) phải là số nguyên từ ` +
+          `${RISK_POLICY_LIMITS.maxOpenPositions.min} đến ${RISK_POLICY_LIMITS.maxOpenPositions.max}.`,
+      );
+    }
+    if (
+      p.maxLot !== undefined &&
+      p.maxLot !== null &&
+      (!Number.isFinite(p.maxLot) || p.maxLot <= 0)
+    ) {
+      errors.push(
+        "Lot tối đa mỗi lệnh chờ duyệt (pendingIncrease.maxLot) phải là số dương hoặc để trống (theo broker).",
+      );
+    }
+  }
+
   return errors;
 }
 
@@ -188,6 +254,13 @@ export interface SymbolSpec {
   stopsLevel: number;
   /** Quy mô hợp đồng (vd. XAUUSD 100 oz/lot). */
   contractSize: number;
+  /**
+   * Đòn bẩy (vd. 100 = 1:100) — CHI CO O PAPER (gia tri mo phong mac
+   * dinh; spec that tu broker EA o S3 khong co truong nay). Dung de uoc
+   * tinh ky quy trong hop xac nhan (MT5-15P): margin = lot x contractSize
+   * x gia vao / leverage. undefined = khong uoc tinh duoc ky quy.
+   */
+  leverage?: number;
 }
 
 /** Ảnh chụp tài khoản tại 1 thời điểm (từ EA GET_ACCOUNT, R3 §2.4). */

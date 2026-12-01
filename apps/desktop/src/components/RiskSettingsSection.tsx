@@ -176,6 +176,18 @@ function PolicyBlock({
       <p className="gp-alert-note">
         Số Intent chờ xác nhận: <strong>1 (cố định, không sửa được)</strong>
       </p>
+      {policy.pendingIncrease !== undefined && policy.pendingIncrease !== null && (
+        <p className="gp-alert-note">
+          Giới hạn nới lỏng đang chờ duyệt — có hiệu lực từ ngày{" "}
+          <strong>{policy.pendingIncrease.effectiveDay}</strong>, không áp dụng trong ngày hôm nay:
+          {policy.pendingIncrease.dailyLossLimitPct !== undefined &&
+            ` giới hạn lỗ ngày ${(policy.pendingIncrease.dailyLossLimitPct * 100).toFixed(1)}%`}
+          {policy.pendingIncrease.maxOpenPositions !== undefined &&
+            ` • tối đa ${policy.pendingIncrease.maxOpenPositions} vị thế`}
+          {policy.pendingIncrease.maxLot !== undefined &&
+            ` • lot tối đa ${policy.pendingIncrease.maxLot === null ? "theo broker" : policy.pendingIncrease.maxLot}`}
+        </p>
+      )}
       <fieldset className="gp-alert-channels">
         <legend>Symbol được phép giao dịch</legend>
         {DEFAULT_ALLOWED_SYMBOLS.map((symbol) => (
