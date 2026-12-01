@@ -154,11 +154,20 @@ jobs:
             throw "Chua co secret TAURI_SIGNING_PRIVATE_KEY — khong the tao ban phat hanh co ky updater. Xem docs/release-flow.md §1."
           }
 
+      # --config dang JSON truc tiep KHONG qua duoc PowerShell/pnpm tren
+      # Windows: dau ngoac kep bi boc mat khi toi tauri (release job
+      # #46610061441: invalid value '{bundle:{createUpdaterArtifacts:true}}').
+      # Ghi JSON ra file tam roi truyen DUONG DAN file cho --config
+      # (tauri chap nhan ca chuoi JSON lan duong dan file JSON).
       - name: Build Tauri + artifact updater
+        shell: pwsh
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: pnpm --filter @goldpulse/desktop tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'
+        run: |
+          $cfg = Join-Path $env:RUNNER_TEMP 'updater-config.json'
+          Set-Content -Path $cfg -Value '{"bundle":{"createUpdaterArtifacts":true}}' -Encoding utf8
+          pnpm --filter @goldpulse/desktop tauri build --config "$cfg"
 
       # Ky so .msi (giong job build-windows — ADR-0022). Chi chay khi co secret.
       - name: Code signing (.msi)
