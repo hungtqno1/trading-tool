@@ -44,15 +44,24 @@ importers:
       '@goldpulse/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@goldpulse/execution':
+        specifier: workspace:*
+        version: link:../../packages/execution
       '@goldpulse/indicators':
         specifier: workspace:*
         version: link:../../packages/indicators
       '@goldpulse/licensing':
         specifier: workspace:*
         version: link:../../packages/licensing
+      '@goldpulse/market-context':
+        specifier: workspace:*
+        version: link:../../packages/market-context
       '@goldpulse/providers':
         specifier: workspace:*
         version: link:../../packages/providers
+      '@goldpulse/risk':
+        specifier: workspace:*
+        version: link:../../packages/risk
       '@goldpulse/updater':
         specifier: workspace:*
         version: link:../../packages/updater
@@ -137,6 +146,15 @@ importers:
         specifier: workspace:*
         version: link:../regime
 
+  packages/execution:
+    dependencies:
+      '@goldpulse/core':
+        specifier: workspace:*
+        version: link:../core
+      '@goldpulse/risk':
+        specifier: workspace:*
+        version: link:../risk
+
   packages/indicators:
     dependencies:
       '@goldpulse/core':
@@ -163,6 +181,8 @@ importers:
         version: link:../core
 
   packages/regime: {}
+
+  packages/risk: {}
 
   packages/updater: {}
 

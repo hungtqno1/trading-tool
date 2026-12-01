@@ -4,6 +4,8 @@ import type { ChartCellState } from "../store.js";
 import { useT } from "../i18n.js";
 import { getEngine } from "../engine/engine.js";
 import { BacktestPanel } from "./BacktestPanel.js";
+import { OrdersTab } from "./OrdersTab.js";
+import { JournalTab } from "./JournalTab.js";
 import { createIndicatorEngine, getDef, getIndicator } from "@goldpulse/indicators";
 import type { IndicatorEngine } from "@goldpulse/indicators";
 import type { IndicatorDef } from "@goldpulse/core";
@@ -718,6 +720,18 @@ export function RightPanel() {
         >
           {tx(t, "panel.backtest", "Backtest")}
         </button>
+        <button
+          className={rightTab === "orders" ? "active" : ""}
+          onClick={() => setRightTab("orders")}
+        >
+          {tx(t, "panel.orders", "Lệnh")}
+        </button>
+        <button
+          className={rightTab === "journal" ? "active" : ""}
+          onClick={() => setRightTab("journal")}
+        >
+          {tx(t, "panel.journal", "Nhật ký")}
+        </button>
         <button title="Thu gọn panel" onClick={() => setRightOpen(false)}>
           ▶
         </button>
@@ -746,6 +760,8 @@ export function RightPanel() {
           ))}
         {rightTab === "alerts" && <AlertsTab />}
         {rightTab === "backtest" && <BacktestPanel />}
+        {rightTab === "orders" && <OrdersTab />}
+        {rightTab === "journal" && <JournalTab />}
       </div>
     </aside>
   );

@@ -22,6 +22,7 @@ import {
 } from "../settings/settingsLogic.js";
 import { testProviderConnection, type ConnectionCheckResult } from "../settings/connectionCheck.js";
 import { UpdateSettingsSection } from "../updater/UpdateSettingsSection.js";
+import { RiskSettingsSection } from "./RiskSettingsSection.js";
 import {
   ALL_FEATURES,
   PLAN_LABELS,
@@ -50,7 +51,8 @@ import { adminNote, formatLicenseSummary } from "../licensing/licenseUi.js";
  * - Nút "Kiểm tra kết nối" chỉ gọi mạng khi đã nhập đủ key của nhóm.
  * - Bản web artifact demo: toàn bộ ô nhập bị vô hiệu hóa, không cho
  *   nhập/lưu key thật.
- * - Không phải khuyến nghị đầu tư; v1.0 chỉ phân tích + cảnh báo.
+ * - Không phải khuyến nghị đầu tư; GD8 them lenh Paper (gia lap) + RiskGate
+ *   + Journal — lenh Live chua ho tro.
  */
 function tx(t: (key: string) => string, key: string, fallback: string): string {
   const v = t(key);
@@ -403,11 +405,13 @@ export function SettingsModal() {
               </>
             )}
           </div>
+          {/* Rủi ro & Lệnh Paper (GD8, ADR-0033): policy Paper/Live + tài khoản Paper + kill switch. */}
+          <RiskSettingsSection />
           {/* Cap nhat phan mem (FR-21, GĐ6 nhom B): kiem tra + cai ban moi tu GitHub Releases. */}
           <UpdateSettingsSection />
           <p className="gp-modal-note">
-            {tx(t, "disclaimer", "Không phải khuyến nghị đầu tư.")} v1.0 chỉ phân tích + cảnh báo,
-            không đặt lệnh thật.
+            {tx(t, "disclaimer", "Không phải khuyến nghị đầu tư.")} Chế độ Paper chỉ mô phỏng, không
+            đặt lệnh thật. Lệnh Live chưa hỗ trợ ở phiên bản này.
           </p>
           <div className="gp-modal-section">
             <strong>{tx(t, "settings.helpTitle", "Trợ giúp — Hướng dẫn sử dụng")}</strong>

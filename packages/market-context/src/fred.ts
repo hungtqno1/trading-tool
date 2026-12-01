@@ -11,7 +11,7 @@
  *   "Federal Reserve Bank of St. Louis" — hang `FRED_ATTRIBUTION` de UI
  *   (GĐ3) hien thi kem du lieu.
  */
-import { fetchJson, type ApiKeyStore } from "@goldpulse/providers";
+import { fetchJson, type ApiKeyStore } from "@goldpulse/providers/src/base.js";
 import { asArray, asNumeric, asRecord, asString } from "./guards.js";
 import type { IMacroContextSource, MacroContextPoint } from "./types.js";
 

@@ -1,0 +1,14 @@
+{
+  "dependencies": {},
+  "description": "Quan ly rui ro GD8 (S2 Paper Execution + RiskGate + Journal): position sizing, daily loss limit, kill switch, risk gate. Logic thuan, chay duoc trong Node, khong import React/Tauri/MT5.",
+  "main": "./src/index.ts",
+  "name": "@goldpulse/risk",
+  "private": true,
+  "scripts": {
+    "test": "vitest run src",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "type": "module",
+  "types": "./src/index.ts",
+  "version": "0.1.0"
+}

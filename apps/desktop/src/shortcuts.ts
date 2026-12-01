@@ -3,6 +3,7 @@ import { useAppStore } from "./store.js";
 import type { ChartCellState, LayoutMode } from "./store.js";
 import { STRINGS } from "./i18n.js";
 import { openPriceAlertDialog } from "./components/AlertDialog.js";
+import { getExecutionService } from "./engine/executionStore.js";
 
 /** Key localStorage luu template (dac ta muc 8). Chi luu layout + cell, khong luu key. */
 export const TEMPLATE_KEY = "goldpulse.templates.v1";
@@ -112,6 +113,22 @@ export function useShortcuts(): void {
         // Alt+A: mo dialog canh bao gia tai gia con tro (neu lay duoc) —
         // khong lay duoc thi dung gia tick moi nhat, dialog ghi ro nguon gia.
         openPriceAlertDialog();
+        return;
+      }
+      // GD8: Ctrl+Shift+K CHI BAT DUNG KHAN (1 click, khong hoi them).
+      // Tat phai qua nut "Tiep tuc giao dich" + checkbox da kiem tra tai
+      // khoan o Risk Settings — phim tat khong duoc tat (an toan).
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "k" || e.key === "K")) {
+        e.preventDefault();
+        const service = getExecutionService();
+        if (service === null) return;
+        if (service.isKillSwitchOn()) {
+          s.setNotice(
+            "DỪNG KHẨN đang bật — tắt bằng nút “Tiếp tục giao dịch” trong Cài đặt → Rủi ro",
+          );
+          return;
+        }
+        service.enableKillSwitch("user", "Phím tắt Ctrl+Shift+K");
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
