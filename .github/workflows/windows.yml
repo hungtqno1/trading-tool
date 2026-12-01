@@ -203,9 +203,10 @@ jobs:
 
       # Soan latest.json roi tao GitHub Release (khong phai prerelease,
       # khong phai draft — updater chi doc release chinh thuc moi nhat).
-      # Ten file artifact updater (.msi.zip) lay bang glob, khong
-      # hard-code — xac nhan ten chinh xac tu log build lan phat hanh
-      # dau tien.
+      # Tauri v2 + createUpdaterArtifacts:true KHONG tao .msi.zip — file
+      # cap nhat CHINH LA .msi, kem chu ky .msi.sig (xac nhan tu log build
+      # release run #46625629354, 01/12/2026; .zip chi co khi dung
+      # "v1Compatible"). Lay ten file bang glob, khong hard-code.
       - name: Soan latest.json + tao GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -215,13 +216,11 @@ jobs:
           $conf = Get-Content "apps/desktop/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
           $version = $conf.version
           if ("v$version" -ne $tag) { throw "Tag $tag khong khop version $version trong tauri.conf.json — sua version (4 noi, xem docs/release-flow.md §2) roi tag lai." }
-          $zip = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi/*.msi.zip" | Select-Object -First 1
-          if (-not $zip) { throw "Khong tim thay artifact updater (.msi.zip) — kiem tra log build (createUpdaterArtifacts)." }
-          $sigFile = "$($zip.FullName).sig"
-          if (-not (Test-Path $sigFile)) { throw "Khong tim thay file .sig cho $($zip.Name)." }
-          $signature = Get-Content $sigFile -Raw
           $msi = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi/*.msi" | Select-Object -First 1
           if (-not $msi) { throw "Khong tim thay file .msi." }
+          $sigFile = "$($msi.FullName).sig"
+          if (-not (Test-Path $sigFile)) { throw "Khong tim thay file .sig cho $($msi.Name)." }
+          $signature = Get-Content $sigFile -Raw
           $latest = @{
             version = $version
             notes = "GoldPulse Desktop $tag — xem docs/huong-dan-su-dung.md."
@@ -229,12 +228,12 @@ jobs:
             platforms = @{
               "windows-x86_64" = @{
                 signature = $signature
-                url = "https://github.com/hungtqno1/trading-tool/releases/download/$tag/$($zip.Name)"
+                url = "https://github.com/hungtqno1/trading-tool/releases/download/$tag/$($msi.Name)"
               }
             }
           }
           $latest | ConvertTo-Json -Depth 5 | Set-Content "latest.json" -Encoding utf8
           $check = Get-Content "latest.json" -Raw | ConvertFrom-Json
           if (-not $check.platforms."windows-x86_64".signature) { throw "latest.json thieu signature." }
-          gh release create $tag --title "GoldPulse Desktop $tag" --notes "GoldPulse Desktop $tag — huong dan su dung: docs/huong-dan-su-dung.md." $msi.FullName $zip.FullName $sigFile "latest.json"
+          gh release create $tag --title "GoldPulse Desktop $tag" --notes "GoldPulse Desktop $tag — huong dan su dung: docs/huong-dan-su-dung.md." $msi.FullName $sigFile "latest.json"
           if ($LASTEXITCODE -ne 0) { throw "gh release create that bai (exit $LASTEXITCODE) — neu release da ton tai (chay lai sau khi loi), xoa release cu roi chay lai job." }

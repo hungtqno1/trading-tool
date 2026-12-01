@@ -97,21 +97,21 @@ Job `release` trong `.github/workflows/windows.yml` chạy khi push tag
    `--config '{"bundle":{"createUpdaterArtifacts":true}}'` — KHÔNG đặt
    trong `tauri.conf.json`, vì đặt `true` ở đó sẽ khiến mọi lần
    `tauri build` (kể cả build CI thường) đòi khóa ký và fail khi chưa
-   có khóa. Artifact Windows là `.msi.zip` (target `msi` hiện tại;
-   cần thêm target `nsis` vào `bundle.targets` nếu muốn `.nsis.zip` —
-   hiện test nhóm A khóa `["msi"]`); tên file chính xác xác nhận từ
-   log build của lần phát hành đầu tiên.
+   có khóa. Artifact Windows là chính file `.msi` (target `msi` hiện tại),
+   kèm chữ ký `.msi.sig` — Tauri v2 với `createUpdaterArtifacts: true`
+   dùng lại installer làm gói cập nhật, KHÔNG tạo `.msi.zip` (file `.zip`
+   chỉ có khi dùng `"v1Compatible"`). Đã xác nhận từ log build của lần
+   phát hành đầu tiên (release run #46625629354, 01/12/2026).
 5. Chạy `tauri build` (ký `.msi` Authenticode như nhóm A đã làm, rồi
-   ký artifact updater bằng khóa minisign — Tauri tự ký khi có biến
-   môi trường ở bước 3, sinh kèm file `.sig` cho mỗi artifact).
+   ký artifact updater bằng khóa minisign — Tauri tự ký file `.msi` khi
+   có biến môi trường ở bước 3, sinh kèm file `.msi.sig`).
 6. Soạn `latest.json` (đọc `version` từ `tauri.conf.json`, fail nếu
-   tag không khớp version; tìm `.msi.zip` bằng glob; đọc nội dung
-   `.sig` làm `signature`; `url` trỏ tới
-   `releases/download/<tag>/<tên zip>`), kiểm tra lại parse được +
+   tag không khớp version; tìm `.msi` bằng glob; đọc nội dung
+   `.msi.sig` làm `signature`; `url` trỏ tới
+   `releases/download/<tag>/<tên file .msi>`), kiểm tra lại parse được +
    đủ `signature`, rồi tạo GitHub Release **không phải prerelease,
    không phải draft** bằng `gh release create`, đính kèm cùng lúc:
-   file `.msi`, artifact updater (`.msi.zip`), file `.sig` tương ứng,
-   và `latest.json`.
+   file `.msi`, file `.msi.sig` tương ứng, và `latest.json`.
 7. Không commit khóa riêng tư, không in khóa ra log CI.
 
 ## 4. Updater kiểm tra cái gì
