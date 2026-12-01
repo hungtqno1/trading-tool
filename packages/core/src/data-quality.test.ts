@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   VOLUME_KINDS,
   candleVolumeKind,
+  computeDataQuality,
+  computeStaleThresholdMs,
   isValidDataQuality,
   isVolumeKind,
+  median,
   parseDataQuality,
   type Candle,
+  type ComputeDataQualityInput,
   type DataQuality,
 } from "./index.js";
 
@@ -85,5 +89,122 @@ describe("isValidDataQuality / parseDataQuality", () => {
     expect(() => parseDataQuality(JSON.stringify({ ...q, stale: 1 }))).toThrow();
     expect(() => parseDataQuality("{khong phai json")).toThrow();
     expect(() => parseDataQuality("null")).toThrow();
+  });
+});
+
+describe("median — khoang tick trung vi", () => {
+  it("mang rong -> 0; mang le/lay chan dung", () => {
+    expect(median([])).toBe(0);
+    expect(median([1800])).toBe(1800);
+    expect(median([1000, 3000, 2000])).toBe(2000);
+    expect(median([1000, 2000, 3000, 4000])).toBe(2500);
+    expect(median([5000, 1000, 2000])).toBe(2000);
+  });
+
+  it("khong sua mang goc", () => {
+    const values = [3000, 1000, 2000];
+    median(values);
+    expect(values).toEqual([3000, 1000, 2000]);
+  });
+});
+
+describe("computeStaleThresholdMs — D-9, gia tri khoi tao", () => {
+  it("M1: max(3 x trung vi, 10s) — trung vi 1.8s -> 10s (san 10s thang)", () => {
+    expect(computeStaleThresholdMs(1800, 1)).toBe(10_000);
+    expect(computeStaleThresholdMs(1000, 1)).toBe(10_000);
+  });
+
+  it("M1: trung vi lon thi 3x thang — trung vi 5s -> 15s", () => {
+    expect(computeStaleThresholdMs(5000, 1)).toBe(15_000);
+  });
+
+  it("khung cang lon nguong cang lon theo ti le: M5 = 5x M1", () => {
+    expect(computeStaleThresholdMs(1800, 5)).toBe(50_000);
+    expect(computeStaleThresholdMs(5000, 5)).toBe(75_000);
+  });
+
+  it("trung vi khong hop le / khung sai -> mac dinh 10s x khung", () => {
+    expect(computeStaleThresholdMs(0, 1)).toBe(10_000);
+    expect(computeStaleThresholdMs(-100, 1)).toBe(10_000);
+    expect(computeStaleThresholdMs(Number.NaN, 1)).toBe(10_000);
+    expect(computeStaleThresholdMs(1800, 0)).toBe(10_000);
+  });
+});
+
+describe("computeDataQuality — V11-1", () => {
+  function input(overrides: Partial<ComputeDataQualityInput> = {}): ComputeDataQualityInput {
+    return {
+      dataAgeMs: 1200,
+      staleThresholdMs: 10_000,
+      hasUnpatchedGap: false,
+      providerDown: false,
+      spread: 0.35,
+      volumeKind: "tick",
+      volume: 12,
+      ...overrides,
+    };
+  }
+
+  it("du lieu tuoi -> khong stale; qua nguong -> stale", () => {
+    expect(computeDataQuality(input({ dataAgeMs: 9_999 })).stale).toBe(false);
+    expect(computeDataQuality(input({ dataAgeMs: 10_000 })).stale).toBe(false);
+    expect(computeDataQuality(input({ dataAgeMs: 10_001 })).stale).toBe(true);
+  });
+
+  it("chua co tick (dataAgeMs null) -> stale=false, dataAgeMs=0 (cold start grace)", () => {
+    const q = computeDataQuality(input({ dataAgeMs: null }));
+    expect(q.stale).toBe(false);
+    expect(q.dataAgeMs).toBe(0);
+  });
+
+  it("gap chua va / provider down duoc giu nguyen trong co", () => {
+    const q = computeDataQuality(input({ hasUnpatchedGap: true, providerDown: true }));
+    expect(q.hasUnpatchedGap).toBe(true);
+    expect(q.providerDown).toBe(true);
+  });
+
+  it("spreadAbnormal=false khi chua co nguong cau hinh (V11-4 moi cau hinh)", () => {
+    expect(computeDataQuality(input({ spread: 999 })).spreadAbnormal).toBe(false);
+  });
+
+  it("spreadAbnormal=true khi vuot spreadThreshold hoac vuot ATR x ti le", () => {
+    expect(computeDataQuality(input({ spread: 1.2, spreadThreshold: 1.0 })).spreadAbnormal).toBe(
+      true,
+    );
+    expect(computeDataQuality(input({ spread: 0.8, spreadThreshold: 1.0 })).spreadAbnormal).toBe(
+      false,
+    );
+    expect(computeDataQuality(input({ spread: 6, atr: 5, spreadAtrRatio: 1 })).spreadAbnormal).toBe(
+      true,
+    );
+    expect(computeDataQuality(input({ spread: 4, atr: 5, spreadAtrRatio: 1 })).spreadAbnormal).toBe(
+      false,
+    );
+    expect(computeDataQuality(input({ spread: null, spreadThreshold: 0 })).spreadAbnormal).toBe(
+      false,
+    );
+  });
+
+  it("volumeUnusable: tick volume = 0 (AllTick) -> true; exchange volume = 0 van dung duoc", () => {
+    expect(computeDataQuality(input({ volumeKind: "tick", volume: 0 })).volumeUnusable).toBe(true);
+    expect(computeDataQuality(input({ volumeKind: "tick", volume: 3 })).volumeUnusable).toBe(false);
+    expect(computeDataQuality(input({ volumeKind: "exchange", volume: 0 })).volumeUnusable).toBe(
+      false,
+    );
+  });
+
+  it("volumeUnusable: 'unknown' ma feature yeu cau exchange volume -> true (TC-26)", () => {
+    expect(
+      computeDataQuality(input({ volumeKind: "unknown", volume: 5, requiresExchangeVolume: true }))
+        .volumeUnusable,
+    ).toBe(true);
+    expect(
+      computeDataQuality(input({ volumeKind: "unknown", volume: 5, requiresExchangeVolume: false }))
+        .volumeUnusable,
+    ).toBe(false);
+    expect(
+      computeDataQuality(input({ volumeKind: "exchange", volume: 5, requiresExchangeVolume: true }))
+        .volumeUnusable,
+    ).toBe(false);
   });
 });

@@ -148,7 +148,9 @@ export class HubDataGate implements DataGate {
   ) {}
 
   isReliable(symbol: string, candleTs: number): boolean {
-    return this.hub.isDataReliable(symbol, candleTs);
+    // V11-1 (D-9): truyen gio mo phong vao Hub de danh gia stale
+    // theo gio replay (khong dung wall-clock — tick fixture o qua khu).
+    return this.hub.isDataReliable(symbol, candleTs, this.now());
   }
 
   paused(symbol: string): boolean {
@@ -196,6 +198,12 @@ export class ReplayHarness {
   private readonly tfMinutes: number;
   private readonly symbol: string;
   private readonly onTickHook?: (t: Tick, count: number) => void;
+  /**
+   * V11-1: moc "hien tai" mo phong ghi de lastTickTs (dung cho test
+   * stale — gia lap thoi gian troi qua ma khong co tick moi). null
+   * thi dung lastTickTs nhu cu.
+   */
+  private simulatedNowMs: number | null = null;
 
   constructor(opts: HarnessOptions) {
     this.symbol = opts.symbol ?? "XAUUSD";
@@ -204,12 +212,22 @@ export class ReplayHarness {
     this.hub = new MarketDataHub(this.bus, this.clock, { preloadHistory: false });
     this.store = new RuleStore(opts.rules);
     this.values = new TestValuesProvider(opts.valuesOptions ?? {});
-    const gate = new HubDataGate(this.hub, () => this.lastTickTs ?? undefined);
+    const gate = new HubDataGate(this.hub, () => this.simulatedNow());
     this.engine = new AlertEngine({ rules: this.store, bus: this.bus, values: this.values, gate });
     this.replay = new MemoryReplayProvider(opts.fixture, this.symbol, opts.speedMs ?? 0);
     this.bus.on("alert:pre", (p) => this.pre.push(p));
     this.bus.on("alert:confirm", (p) => this.confirm.push(p));
     this.bus.on("alert:cancel", (p) => this.cancel.push(p));
+  }
+
+  /** Moc "hien tai" mo phong cho gate: ghi de (test stale) hoac lastTickTs. */
+  simulatedNow(): number | undefined {
+    return this.simulatedNowMs ?? this.lastTickTs ?? undefined;
+  }
+
+  /** Dat / xoa moc "hien tai" mo phong (test stale: tien thoi gian ma khong co tick). */
+  setSimulatedNow(ms: number | null): void {
+    this.simulatedNowMs = ms;
   }
 
   /** Dang ky listener truoc roi moi hub.start() de khong lo tick nao. */

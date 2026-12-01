@@ -85,3 +85,38 @@ export function parseContractSpec(json: string): ContractSpec {
   }
   return parsed;
 }
+
+/**
+ * Thoi han mac dinh cua 1 spec (V11-1, gia tri khoi tao): 7 ngay.
+ * Spec cu hon thi khong dung de tinh size (doc v1.1 §D, thiet ke
+ * R3 §1.5) — phai lay lai tu provider/manual config hoac broker (GD9).
+ */
+export const DEFAULT_CONTRACT_SPEC_MAX_AGE_MS = 7 * 24 * 3_600_000;
+
+/**
+ * true khi spec con han tai thoi diem nowMs: lay chua qua maxAgeMs
+ * va fetchedAt khong nam o tuong lai (lech dong ho). Spec het han
+ * hoac fetchedAt tuong lai deu coi nhu khong dung duoc.
+ */
+export function isContractSpecFresh(
+  spec: ContractSpec,
+  maxAgeMs: number,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!Number.isFinite(maxAgeMs) || maxAgeMs < 0) return false;
+  return spec.fetchedAt <= nowMs && nowMs - spec.fetchedAt <= maxAgeMs;
+}
+
+/**
+ * Tra ve spec neu con han, null neu het han / khong co spec.
+ * Diem dung duy nhat truoc khi dung spec de tinh size (V11-1 §1.5):
+ * KHONG bao gio tinh size tu spec cu.
+ */
+export function usableContractSpec(
+  spec: ContractSpec | null | undefined,
+  maxAgeMs: number = DEFAULT_CONTRACT_SPEC_MAX_AGE_MS,
+  nowMs: number = Date.now(),
+): ContractSpec | null {
+  if (spec === undefined || spec === null) return null;
+  return isContractSpecFresh(spec, maxAgeMs, nowMs) ? spec : null;
+}

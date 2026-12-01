@@ -80,8 +80,17 @@ describe("vang live sau khi nhap key Twelve Data (GD5 nhom D, mock store)", () =
     await expect(provider.connect()).resolves.toBeUndefined();
     const candles = await provider.history("XAUUSD", "1m", T0, T0 + 60_000);
     expect(candles).toEqual([
-      { ts: T0, o: 2648, h: 2651, l: 2647, c: 2650, v: 10, closed: true },
-      { ts: T0 + 60_000, o: 2650, h: 2653, l: 2649, c: 2652, v: 12, closed: true },
+      { ts: T0, o: 2648, h: 2651, l: 2647, c: 2650, v: 10, closed: true, volumeKind: "unknown" },
+      {
+        ts: T0 + 60_000,
+        o: 2650,
+        h: 2653,
+        l: 2649,
+        c: 2652,
+        v: 12,
+        closed: true,
+        volumeKind: "unknown",
+      },
     ]);
     // Buoc dong bo dong ho cua hub.start() (NFR-07) cung chay duoc.
     expect(await provider.serverTime()).toBe(T0 + 60_000);

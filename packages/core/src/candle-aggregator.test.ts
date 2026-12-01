@@ -67,3 +67,31 @@ describe("CandleAggregator — gop M1 -> M9 (TC-01)", () => {
     expect(() => CandleAggregator.aggregate([m1(0, 1, 1, 1, 1)], 0)).toThrow();
   });
 });
+
+describe("CandleAggregator — volumeKind duoc giu lai khi gop (V11-1)", () => {
+  function m1vk(minute: number, volumeKind: Candle["volumeKind"]): Candle {
+    return { ...m1(minute, 100, 101, 99, 100), volumeKind };
+  }
+
+  it("aggregate() lay volumeKind cua nen dau tien trong bucket", () => {
+    const out = CandleAggregator.aggregate(
+      [m1vk(0, "exchange"), m1vk(1, "tick"), m1vk(2, "exchange")],
+      9,
+    );
+    expect(out).toHaveLength(1);
+    expect(out[0]?.volumeKind).toBe("exchange");
+  });
+
+  it("aggregate() khong co volumeKind nao -> undefined", () => {
+    const out = CandleAggregator.aggregate([m1(0, 100, 101, 99, 100), m1(1, 100, 101, 99, 100)], 9);
+    expect(out[0]?.volumeKind).toBeUndefined();
+  });
+
+  it("add() streaming: nen dong giu volumeKind cua nen dau tien", () => {
+    const agg = new CandleAggregator(9);
+    agg.add(m1vk(0, "tick"));
+    agg.add(m1vk(1, "exchange"));
+    const done = agg.add(m1(9, 101, 101, 100, 101));
+    expect(done?.volumeKind).toBe("tick");
+  });
+});

@@ -5,6 +5,7 @@ import type {
   ObservableLike,
   ProviderStatus,
   Tick,
+  VolumeKind,
 } from "@goldpulse/core";
 import { createStatusSubject } from "./base.js";
 
@@ -28,6 +29,8 @@ export interface ReplayProviderOptions {
 
 export class ReplayProvider implements IMarketDataProvider {
   readonly id = "replay";
+  /** V11-1 (A3): nhu MemoryReplayProvider — fixture khong khai loai volume. */
+  readonly volumeKind: VolumeKind = "unknown";
   private readonly subject = createStatusSubject();
   private candles: Candle[] = [];
   private ticks: Tick[] = [];

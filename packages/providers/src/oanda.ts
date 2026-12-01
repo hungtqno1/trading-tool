@@ -4,6 +4,7 @@ import type {
   ObservableLike,
   ProviderStatus,
   Tick,
+  VolumeKind,
 } from "@goldpulse/core";
 import { createStatusSubject, fetchJson, nextBackoffDelayMs, type ApiKeyStore } from "./base.js";
 
@@ -56,6 +57,14 @@ const MISSING_ACCOUNT_MESSAGE =
  */
 export class OandaProvider implements IMarketDataProvider {
   readonly id = "oanda";
+  /**
+   * V11-1 (A3): volume OANDA la so luot tick trong nen (tick volume),
+   * khong phai khoi luong giao dich that. OANDA da bo khoi duong
+   * du lieu v1.1 (R6 01/12) — adapter van nam trong repo, chi khong
+   * dung khi chua nhap key; tick OANDA mang bid/ask that nen spread
+   * tinh duoc khi dung lai.
+   */
+  readonly volumeKind: VolumeKind = "tick";
   private readonly subject = createStatusSubject();
   private readonly apiKeyStore: ApiKeyStore | null;
   private readonly accountId: string | null;
@@ -192,6 +201,8 @@ export class OandaProvider implements IMarketDataProvider {
           c: parseFloat(String(bid.c ?? "NaN")),
           v: r.volume === undefined || r.volume === null ? 0 : Number(r.volume),
           closed: r.complete === true,
+          // V11-1 (A3): volume OANDA la so luot tick.
+          volumeKind: "tick",
         } satisfies Candle;
       });
       out.push(...mapped);

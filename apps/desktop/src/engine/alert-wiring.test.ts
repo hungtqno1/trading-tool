@@ -71,7 +71,10 @@ describe("alert wiring that (provider + engine + dispatcher)", () => {
     const log = new AlertLog();
     let lastTickTs: number | null = null;
     const gate: DataGate = {
-      isReliable: (s, ts) => hub.isDataReliable(s, ts),
+      // V11-1 (D-9): truyen gio mo phong (tick cuoi) nhu HubDataGate —
+      // khong truyen thi Hub dung wall-clock, du lieu fixture (2026-11-30)
+      // se luon bi coi la stale va khong bao gio co PRE.
+      isReliable: (s, ts) => hub.isDataReliable(s, ts, lastTickTs ?? undefined),
       paused: (s) => hub.alertsPaused(s, lastTickTs ?? undefined),
       hasRealData: (s) => hub.candles(s, 1).some((c) => c.missing !== true),
     };

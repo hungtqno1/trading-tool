@@ -24,6 +24,14 @@ export interface GoldPulseEvents {
   "source:divergence-resolved": DivergencePayload;
   "source:failover": FailoverPayload;
   "source:unavailable": SourceUnavailablePayload;
+  /**
+   * Canh bao credit (V11-1, L3): Hub phat khi so du uoc tinh cua
+   * Twelve Data con <= nguong canh bao (1 lan/ngay) hoac khi vuot
+   * han 800/ngay (1 lan/ngay). UI trang thai (V11-3) hien so du
+   * uoc tinh; khi vuot han thi dung poll bac (xem Hub.creditUsage).
+   */
+  "credit:warning": { provider: string; used: number; remaining: number; cap: number };
+  "credit:exceeded": { provider: string; used: number; cap: number };
   "indicator:update": { indicatorId: string; values: Record<string, number | null> };
   "alert:pre": AlertBusPayload;
   "alert:confirm": AlertBusPayload;

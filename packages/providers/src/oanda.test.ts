@@ -147,9 +147,27 @@ describe("OandaProvider", () => {
     );
     expect(seenHeaders[0]?.Authorization).toBe(`Bearer ${TEST_KEY}`);
     expect(candles).toEqual([
-      { ts: T0, o: 2648, h: 2651, l: 2647, c: 2650, v: 4, closed: true },
-      { ts: T0 + 60_000, o: 2650, h: 2653, l: 2649, c: 2652, v: 5, closed: true },
-      { ts: T0 + 120_000, o: 2652, h: 2654, l: 2651, c: 2653, v: 0, closed: false },
+      { ts: T0, o: 2648, h: 2651, l: 2647, c: 2650, v: 4, closed: true, volumeKind: "tick" },
+      {
+        ts: T0 + 60_000,
+        o: 2650,
+        h: 2653,
+        l: 2649,
+        c: 2652,
+        v: 5,
+        closed: true,
+        volumeKind: "tick",
+      },
+      {
+        ts: T0 + 120_000,
+        o: 2652,
+        h: 2654,
+        l: 2651,
+        c: 2653,
+        v: 0,
+        closed: false,
+        volumeKind: "tick",
+      },
     ]);
   });
 

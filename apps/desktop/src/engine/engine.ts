@@ -442,7 +442,10 @@ class Engine implements EngineHandle {
       getSession: () => loadSessionState(),
       getLastPrice: (symbol) => this.lastTickPrice.get(symbol) ?? this.lastM1Close(symbol),
       getAtr14: (symbol, tfMin) => this.indicatorSnapshot(symbol, tfMin)?.atr14 ?? null,
-      isReliable: (s, ts) => this.hub.isDataReliable(s, ts),
+      // V11-1 (D-9): truyen gio hien tai (live = clock, demo = gio mo phong)
+      // de Hub danh gia stale — khong truyen thi Hub dung wall-clock,
+      // du lieu demo (fixture qua khu) se luon bi coi la stale.
+      isReliable: (s, ts) => this.hub.isDataReliable(s, ts, this.nowMs()),
       marketOpen: (s, nowMs) => this.hub.marketStatus(s, nowMs) === "open",
       flush: () => this.storage?.flush() ?? Promise.resolve(),
       notify: (msg) => useAppStore.getState().setNotice(msg),
@@ -692,7 +695,9 @@ class Engine implements EngineHandle {
         const ruleStore = new RuleStore();
         const provider = new AlertValuesProvider();
         const gate: DataGate = {
-          isReliable: (s, ts) => this.hub.isDataReliable(s, ts),
+          // V11-1 (D-9): truyen gio hien tai (live = clock, demo = gio
+          // mo phong) de Hub danh gia stale — nhu paused() ben duoi.
+          isReliable: (s, ts) => this.hub.isDataReliable(s, ts, this.nowMs()),
           // GD8: kill switch BAT -> pause AlertEngine (dung trang thai PAUSED
           // da co, khong xoa rule); tat thi tro lai binh thuong.
           paused: (s) => this.killSwitchOn || this.hub.alertsPaused(s, this.nowMs()),

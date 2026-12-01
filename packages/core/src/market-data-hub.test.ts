@@ -4,7 +4,16 @@ import { describe, expect, it } from "vitest";
 import { CandleAggregator } from "./candle-aggregator.js";
 import { EventBus } from "./event-bus.js";
 import { ServerClock } from "./clock.js";
-import { MarketDataHub, goldMarketStatus } from "./market-data-hub.js";
+import {
+  DEFAULT_STALE_THRESHOLD_MS,
+  MarketDataHub,
+  SILVER_POLL_INTERVAL_FORBIDDEN_MS,
+  SILVER_POLL_INTERVAL_MS,
+  goldMarketStatus,
+} from "./market-data-hub.js";
+import type { ContractSpec } from "./contract-specs.js";
+import type { VolumeKind } from "./data-quality.js";
+import { staleFeedTicks, zeroVolumeCandles } from "./fixtures/v11-1-replay.js";
 import type { Candle, IMarketDataProvider, ObservableLike, ProviderStatus, Tick } from "./types.js";
 import { ReplayProvider } from "../../providers/src/replay.js";
 
@@ -37,7 +46,9 @@ function readCsv(path: string): Candle[] {
 
 /** FakeProvider: ticks + status dieu khien duoc, history tra du lieu cho truoc. */
 class FakeProvider implements IMarketDataProvider {
-  readonly id = "fake";
+  readonly id: string = "fake";
+  /** V11-1: volumeKind khai bao (test gan nhan nen); undefined -> Hub mac dinh "unknown". */
+  volumeKind?: VolumeKind;
   private readonly observers = new Set<(s: ProviderStatus) => void>();
   private tickHandler: ((t: Tick) => void) | null = null;
   historyData: Candle[] = [];
@@ -93,6 +104,11 @@ class FakeProvider implements IMarketDataProvider {
     if (this.serverTimeThrows) throw new Error("fake serverTime loi");
     return this.serverTimeValue ?? Date.now();
   }
+}
+
+/** FakeProvider mang id "twelvedata" — de test ghi nhan credit (L3). */
+class FakeTwelveProvider extends FakeProvider {
+  override readonly id = "twelvedata" as const;
 }
 
 function makeHub(opts?: {
@@ -388,7 +404,12 @@ describe("TC-11 — gio dong/mo cua thi truong vang", () => {
     expect(m1.find((c) => c.ts === Date.UTC(2026, 10, 29, 21, 0))?.missing).toBeUndefined();
     expect(hub.marketStatus("XAUUSD", Date.UTC(2026, 10, 28, 12, 0))).toBe("closed");
     expect(hub.alertsPaused("XAUUSD", Date.UTC(2026, 10, 28, 12, 0))).toBe(true);
-    expect(hub.alertsPaused("XAUUSD", MONDAY)).toBe(false);
+    // V11-1 (D-9): danh gia "mo cua -> khong pause" o moc gan tick
+    // cuoi (Chu nhat 22:59 + 5s, van mo cua) thay vi thu Hai 12:00 —
+    // tu tick cuoi den thu Hai 12:00 la ~13h im lang trong gio mo
+    // cua nen Hub danh stale (dung theo thiet ke), khong phai do
+    // thi truong dong.
+    expect(hub.alertsPaused("XAUUSD", Date.UTC(2026, 10, 29, 22, 59) + 5_000)).toBe(false);
     await hub.stop("XAUUSD");
   });
 });
@@ -696,6 +717,322 @@ describe("HOTFIX #2 — preload lich su theo tung lan start (ADR-0032)", () => {
     await hub.start("XAUUSD", provider);
     expect(hub.candles("XAUUSD", 1)).toHaveLength(10);
     expect(hub.getSourceState("XAUUSD").historyFailed).toBe(false);
+    await hub.stop("XAUUSD");
+  });
+});
+
+describe("V11-1 — Data Quality Gate + stale detection (D-9, TC-16/TC-23/TC-26)", () => {
+  type HubOpts = ConstructorParameters<typeof MarketDataHub>[2];
+
+  function makeV11Hub(opts?: HubOpts) {
+    const bus = new EventBus();
+    const clock = new ServerClock();
+    const hub = new MarketDataHub(bus, clock, { preloadHistory: false, ...opts });
+    return { bus, clock, hub };
+  }
+
+  const tick = (ts: number, price = 3669, extra?: Partial<Tick>): Tick => ({
+    symbol: "XAUUSD",
+    ts,
+    bid: price,
+    ask: price + 0.5,
+    last: price,
+    volume: 10,
+    ...extra,
+  });
+
+  it("nguong stale mac dinh 10s: tuoi o 5s, stale o 11s, provider 'down' (hieu luc) o 21s + alertsPaused + den do", async () => {
+    const { hub } = makeV11Hub();
+    const provider = new FakeProvider();
+    await hub.start("XAUUSD", provider);
+    provider.emitStatus("connected");
+    expect(hub.staleThresholdMs("XAUUSD")).toBe(DEFAULT_STALE_THRESHOLD_MS);
+
+    provider.emitTick(tick(MONDAY, 3669));
+    expect(hub.getSourceState("XAUUSD", MONDAY + 5_000).stale).toBe(false);
+    expect(hub.getSourceState("XAUUSD", MONDAY + 5_000).dataAgeMs).toBe(5_000);
+    expect(hub.isDataReliable("XAUUSD", MONDAY, MONDAY + 5_000)).toBe(true);
+
+    const s11 = hub.getSourceState("XAUUSD", MONDAY + 11_000);
+    expect(s11.stale).toBe(true);
+    expect(s11.dataAgeMs).toBe(11_000);
+    // Stale thi van "connected" o muc provider, nhung du lieu khong dang tin.
+    expect(s11.providerStatus).toBe("connected");
+    expect(hub.isDataReliable("XAUUSD", MONDAY, MONDAY + 11_000)).toBe(false);
+    expect(hub.dataQuality("XAUUSD", MONDAY, MONDAY + 11_000)?.stale).toBe(true);
+
+    const s21 = hub.getSourceState("XAUUSD", MONDAY + 21_000);
+    expect(s21.providerStatus).toBe("down");
+    expect(s21.light).toBe("red");
+    expect(hub.alertsPaused("XAUUSD", MONDAY + 21_000)).toBe(true);
+    expect(hub.isDataReliable("XAUUSD", MONDAY, MONDAY + 21_000)).toBe(false);
+    await hub.stop("XAUUSD");
+  });
+
+  it("tick moi ve -> het stale, den + providerStatus tro lai binh thuong (recovery)", async () => {
+    const { hub } = makeV11Hub();
+    const provider = new FakeProvider();
+    await hub.start("XAUUSD", provider);
+    provider.emitStatus("connected");
+    // Dung tick gio thuc (nhu TC-10) de latency ~ 0 — tick o moc
+    // fixture qua khu se lam latency lon -> den vang, khong phai xanh.
+    const base = Math.floor(Date.now() / MIN) * MIN;
+    provider.emitTick(tick(base, 3669));
+    expect(hub.getSourceState("XAUUSD", base + 21_000).providerStatus).toBe("down");
+    // Tick hoi phuc phai o moc "hien tai" that (Date.now()), khong phai
+    // base+25s — chay test vao cuoi phut thi base+25s da o qua khu,
+    // latency > 1s se lam den vang (flake theo gio wall-clock).
+    const nowMs = Date.now();
+    provider.emitTick(tick(nowMs, 3670));
+    const s = hub.getSourceState("XAUUSD", nowMs);
+    expect(s.stale).toBe(false);
+    expect(s.providerStatus).toBe("connected");
+    expect(s.light).toBe("green");
+    expect(hub.alertsPaused("XAUUSD", nowMs)).toBe(false);
+    expect(hub.isDataReliable("XAUUSD", nowMs - (nowMs % MIN), nowMs)).toBe(true);
+    await hub.stop("XAUUSD");
+  });
+
+  it("thi truong dong (thu 7) -> khong danh stale du khong co tick ca phut", async () => {
+    const { hub } = makeV11Hub();
+    const provider = new FakeProvider();
+    await hub.start("XAUUSD", provider);
+    provider.emitStatus("connected");
+    const saturday = Date.UTC(2026, 10, 28, 12, 0, 0); // thu 7, vang dong cua
+    expect(goldMarketStatus("XAUUSD", saturday)).toBe("closed");
+    provider.emitTick(tick(saturday, 3669));
+    expect(hub.getSourceState("XAUUSD", saturday + 120_000).stale).toBe(false);
+    expect(hub.isDataReliable("XAUUSD", saturday, saturday + 120_000)).toBe(true);
+    await hub.stop("XAUUSD");
+  });
+
+  it("staleThresholdMs cau hinh ghi de: 60s thi 11s chua stale", async () => {
+    const { hub } = makeV11Hub({ staleThresholdMs: 60_000 });
+    const provider = new FakeProvider();
+    await hub.start("XAUUSD", provider);
+    provider.emitStatus("connected");
+    provider.emitTick(tick(MONDAY, 3669));
+    expect(hub.staleThresholdMs("XAUUSD")).toBe(60_000);
+    expect(hub.getSourceState("XAUUSD", MONDAY + 11_000).stale).toBe(false);
+    expect(hub.getSourceState("XAUUSD", MONDAY + 61_000).stale).toBe(true);
+    await hub.stop("XAUUSD");
+  });
+
+  it("nguong dong tu khoang tick trung vi: tick cach 5s -> nguong 15s", async () => {
+    const { hub } = makeV11Hub();
+    const provider = new FakeProvider();
+    await hub.start("XAUUSD", provider);
+    provider.emitStatus("connected");
+    for (const t of staleFeedTicks(MONDAY, 4, 5_000, 3669)) provider.emitTick(t);
+    // Trung vi 5s -> max(3*5s, 10s) = 15s.
+    expect(hub.staleThresholdMs("XAUUSD")).toBe(15_000);
+    expect(hub.getSourceState("XAUUSD", MONDAY + 15_000 + 10_000).stale).toBe(false);
+    expect(hub.getSourceState("XAUUSD", MONDAY + 15_000 + 15_001).stale).toBe(true);
+    await hub.stop("XAUUSD");
+  });
+
+  it("TC-26: nen tick volume = 0 -> volumeUnusable=true; volume > 0 hoac exchange thi dung duoc", async () => {
+    const { hub } = makeV11Hub({ preloadHistory: true });
+    const provider = new FakeProvider();
+    provider.volumeKind = "tick";
+    provider.historyData = zeroVolumeCandles(MONDAY - 2 * MIN, 2);
+    await hub.start("XAUUSD", provider);
+    provider.emitStatus("connected");
+    // Nen lich su volume 0 (tick) -> volumeUnusable.
+    expect(hub.dataQuality("XAUUSD", MONDAY - 2 * MIN, MONDAY)?.volumeUnusable).toBe(true);
+    expect(hub.dataQuality("XAUUSD", MONDAY - MIN, MONDAY)?.volumeUnusable).toBe(true);
+    // Tick live co volume -> dung duoc.
+    provider.emitTick(tick(MONDAY, 3669));
+    expect(hub.dataQuality("XAUUSD", MONDAY, MONDAY)?.volumeUnusable).toBe(false);
+    await hub.stop("XAUUSD");
+  });
+
+  it("spread/bid/ask/mid: co bid/ask thi tinh spread; tick khong co thi null (vang = null)", async () => {
+    const { hub } = makeV11Hub();
+    const provider = new FakeProvider();
+    await hub.start("XAUUSD", provider);
+    provider.emitStatus("connected");
+    provider.emitTick(tick(MONDAY, 3669));
+    const s1 = hub.getSourceState("XAUUSD", MONDAY);
+    expect(s1.bid).toBe(3669);
+    expect(s1.ask).toBe(3669.5);
+    expect(s1.mid).toBeCloseTo(3669.25, 6);
+    expect(s1.spread).toBeCloseTo(0.5, 6);
+
+    const { hub: hub2 } = makeV11Hub();
+    const provider2 = new FakeProvider();
+    await hub2.start("XAUUSD", provider2);
+    provider2.emitStatus("connected");
+    provider2.emitTick({ symbol: "XAUUSD", ts: MONDAY, last: 3669, volume: 10 });
+    const s2 = hub2.getSourceState("XAUUSD", MONDAY);
+    expect(s2.bid).toBeNull();
+    expect(s2.ask).toBeNull();
+    expect(s2.mid).toBeNull();
+    expect(s2.spread).toBeNull(); // KHONG suy spread tu OHLC.
+    await hub.stop("XAUUSD");
+    await hub2.stop("XAUUSD");
+  });
+
+  it("volumeKind: nen preload giu nhan provider; nen live + placeholder mang nhan provider", async () => {
+    const { hub } = makeV11Hub({ preloadHistory: true });
+    const provider = new FakeProvider();
+    provider.volumeKind = "tick";
+    provider.historyData = [
+      { ts: MONDAY - 2 * MIN, o: 3668, h: 3668, l: 3668, c: 3668, v: 5, closed: true },
+      { ts: MONDAY - MIN, o: 3668, h: 3669, l: 3668, c: 3669, v: 7, closed: true },
+    ];
+    await hub.start("XAUUSD", provider);
+    provider.emitStatus("connected");
+    const pre = hub.candles("XAUUSD", 1);
+    expect(pre).toHaveLength(2);
+    expect(pre[0]?.volumeKind).toBe("tick");
+    expect(pre[1]?.volumeKind).toBe("tick");
+
+    provider.emitTick(tick(MONDAY, 3669));
+    const live = hub.candles("XAUUSD", 1).find((c) => c.ts === MONDAY);
+    expect(live?.volumeKind).toBe("tick");
+    // Tick nhay 2 phut -> placeholder missing mang nhan provider.
+    provider.emitTick(tick(MONDAY + 3 * MIN, 3670));
+    const ph = hub.candles("XAUUSD", 1).find((c) => c.ts === MONDAY + 2 * MIN);
+    expect(ph?.missing).toBe(true);
+    expect(ph?.volumeKind).toBe("tick");
+    await hub.stop("XAUUSD");
+  });
+
+  it("volumeKind mac dinh 'unknown' khi provider khong khai bao", async () => {
+    const { hub } = makeV11Hub();
+    const provider = new FakeProvider();
+    await hub.start("XAUUSD", provider);
+    provider.emitStatus("connected");
+    provider.emitTick(tick(MONDAY, 3669));
+    const live = hub.candles("XAUUSD", 1).find((c) => c.ts === MONDAY);
+    expect(live?.volumeKind).toBe("unknown");
+    await hub.stop("XAUUSD");
+  });
+
+  it("credit (L3): start() ghi quote 1 + history 5 + ws 1 = 7; canh bao 800 + dung poll silver", async () => {
+    const { bus, hub } = makeV11Hub({ preloadHistory: true });
+    const warnings: { used: number; remaining: number; cap: number }[] = [];
+    const exceeded: { used: number; cap: number }[] = [];
+    bus.on("credit:warning", (p) => warnings.push(p));
+    bus.on("credit:exceeded", (p) => exceeded.push(p));
+    const provider = new FakeTwelveProvider();
+    await hub.start("XAUUSD", provider);
+    // start(): serverTime sync (quote 1) + preload history (5) + WS subscribe (1).
+    const usage = hub.creditUsage();
+    expect(usage.used).toBe(7);
+    expect(usage.cap).toBe(800);
+    expect(usage.remaining).toBe(793);
+    expect(usage.nearCap).toBe(false);
+    expect(usage.exceeded).toBe(false);
+    expect(usage.silverPollingStopped).toBe(false);
+    expect(hub.silverPollingAllowed()).toBe(true);
+
+    // Gan cap: +700 = 707 (con 93 <= 100) -> warning 1 lan, chua vuot.
+    // Warning ban o lan goi vuot nguong dau tien: used 702 (con 98).
+    for (let i = 0; i < 140; i++) hub.recordCreditUse("twelvedata", "history", "XAGUSD");
+    expect(hub.creditUsage().used).toBe(707);
+    expect(hub.creditUsage().nearCap).toBe(true);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.remaining).toBe(98);
+    expect(warnings[0]?.used).toBe(702);
+    expect(hub.silverPollingAllowed()).toBe(true);
+    // Vuot cap: +95 = 802 -> exceeded 1 lan, dung poll silver.
+    for (let i = 0; i < 19; i++) hub.recordCreditUse("twelvedata", "history", "XAGUSD");
+    expect(hub.creditUsage().used).toBe(802);
+    expect(hub.creditUsage().exceeded).toBe(true);
+    expect(exceeded).toHaveLength(1);
+    expect(exceeded[0]?.used).toBeGreaterThanOrEqual(800);
+    expect(hub.silverPollingAllowed()).toBe(false);
+    expect(hub.creditUsage().silverPollingStopped).toBe(true);
+    await hub.stop("XAUUSD");
+  });
+
+  it("credit: provider khac Twelve Data khong tinh credit", async () => {
+    const { hub } = makeV11Hub();
+    const provider = new FakeProvider();
+    await hub.start("XAUUSD", provider);
+    expect(hub.creditUsage().used).toBe(0);
+    expect(hub.silverPollingAllowed()).toBe(true);
+    await hub.stop("XAUUSD");
+  });
+
+  it("silver polling: chu ky 180s, 60s bi cam (vuot cap 800/ngay)", () => {
+    expect(SILVER_POLL_INTERVAL_MS).toBe(180_000);
+    expect(SILVER_POLL_INTERVAL_FORBIDDEN_MS).toBe(60_000);
+    const { hub } = makeV11Hub();
+    expect(hub.silverPollDue(null)).toBe(true); // chua poll bao gio
+    expect(hub.silverPollDue(MONDAY, MONDAY + 60_000)).toBe(false);
+    expect(hub.silverPollDue(MONDAY, MONDAY + 179_999)).toBe(false);
+    expect(hub.silverPollDue(MONDAY, MONDAY + 180_000)).toBe(true);
+  });
+
+  it("contract spec: moi -> dung duoc; het han (7 ngay) -> null", async () => {
+    const { hub } = makeV11Hub();
+    const provider = new FakeProvider();
+    await hub.start("XAUUSD", provider);
+    const spec: ContractSpec = {
+      symbol: "XAUUSD",
+      brokerSymbol: "GOLD",
+      tickSize: 0.01,
+      tickValue: 1,
+      contractSize: 100,
+      volumeMin: 0.01,
+      volumeMax: 100,
+      volumeStep: 0.01,
+      currency: "USD",
+      source: "manual",
+      fetchedAt: MONDAY,
+    };
+    hub.setContractSpec(spec);
+    expect(hub.contractSpec("XAUUSD")).toBe(spec);
+    expect(hub.usableContractSpec("XAUUSD", MONDAY + 60_000)).toBe(spec);
+    expect(hub.usableContractSpec("XAUUSD", MONDAY + 8 * 24 * 60 * 60 * 1000)).toBeNull();
+    expect(hub.usableContractSpec("BTCUSDT", MONDAY)).toBeNull();
+    await hub.stop("XAUUSD");
+  });
+
+  it("snapshot fingerprint (TC-23): id xac dinh, spread + quality_flags giai ma duoc", async () => {
+    const { hub } = makeV11Hub();
+    const provider = new FakeProvider();
+    await hub.start("XAUUSD", provider);
+    provider.emitStatus("connected");
+    provider.emitTick(tick(MONDAY, 3669));
+    const row = hub.snapshotFingerprint("XAUUSD", 1, MONDAY);
+    expect(row).not.toBeNull();
+    expect(row?.id).toBe(`XAUUSD|M1|${MONDAY}`);
+    expect(row?.provider).toBe("fake");
+    expect(row?.timeframe).toBe("M1");
+    expect(row?.last).toBe(3669);
+    expect(row?.spread).toBeCloseTo(0.5, 6);
+    const flags = JSON.parse(row?.qualityFlags ?? "{}") as {
+      stale?: boolean;
+      dataAgeMs?: number;
+      dataSource?: string;
+      candleCount?: number;
+      fromTs?: number;
+      toTs?: number;
+    };
+    expect(flags.stale).toBe(false);
+    expect(flags.dataAgeMs).toBe(0);
+    expect(flags.dataSource).toBe("fake");
+    expect(flags.candleCount).toBe(1);
+    expect(flags.fromTs).toBe(MONDAY);
+    expect(flags.toTs).toBe(MONDAY);
+    expect(hub.snapshotFingerprint("BTCUSDT", 1, MONDAY)).toBeNull();
+    await hub.stop("XAUUSD");
+  });
+
+  it("isDataReliable: gap chua va (missing) -> false; symbol chua start -> false", async () => {
+    const { hub } = makeV11Hub();
+    const provider = new FakeProvider();
+    await hub.start("XAUUSD", provider);
+    provider.emitStatus("connected");
+    provider.emitTick(tick(MONDAY, 3669));
+    provider.emitTick(tick(MONDAY + 3 * MIN, 3670)); // tao placeholder MONDAY+2m
+    expect(hub.isDataReliable("XAUUSD", MONDAY + 2 * MIN, MONDAY + 3 * MIN)).toBe(false);
+    expect(hub.isDataReliable("XAUUSD", MONDAY, MONDAY + 3 * MIN)).toBe(true);
+    expect(hub.isDataReliable("CHUA-CO", MONDAY, MONDAY)).toBe(false);
     await hub.stop("XAUUSD");
   });
 });

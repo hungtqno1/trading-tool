@@ -83,3 +83,106 @@ export function parseDataQuality(json: string): DataQuality {
 export function candleVolumeKind(candle: Candle): VolumeKind {
   return candle.volumeKind ?? "unknown";
 }
+
+/**
+ * Trung vi cua 1 mang so (dung cho khoang tick trung vi).
+ * Mang rong -> 0. Khong sua mang goc.
+ */
+export function median(values: readonly number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return sorted[mid] as number;
+  return ((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2;
+}
+
+/**
+ * Nguong stale (V11-1, D-9 — gia tri khoi tao de kiem chung bang
+ * replay, khong phai so cuoi): `max(3 × khoang tick trung vi, 10s)`
+ * cho khung M1 live; khung cang lon thi nguong cang lon theo ti le
+ * (nhan voi so phut cua khung). Nguong luon cau hinh duoc qua Hub
+ * (staleThresholdMs) — ham nay chi tinh gia tri mac dinh khi chua
+ * co cau hinh rieng.
+ */
+export function computeStaleThresholdMs(
+  medianTickIntervalMs: number,
+  timeframeMinutes = 1,
+): number {
+  const base =
+    Number.isFinite(medianTickIntervalMs) && medianTickIntervalMs > 0
+      ? Math.max(3 * medianTickIntervalMs, 10_000)
+      : 10_000;
+  const tf = Number.isInteger(timeframeMinutes) && timeframeMinutes >= 1 ? timeframeMinutes : 1;
+  return base * tf;
+}
+
+export interface ComputeDataQualityInput {
+  /** Tuoi du lieu (ms); null khi chua co tick nao (cold start — chua danh gia duoc). */
+  dataAgeMs: number | null;
+  /** Nguong stale (ms) — tu Hub (computeStaleThresholdMs hoac cau hinh). */
+  staleThresholdMs: number;
+  /** true khi co gap chua va trong cua so can thiet. */
+  hasUnpatchedGap: boolean;
+  /** true khi provider dang down / mat ket noi. */
+  providerDown: boolean;
+  /** Spread hien tai; null khi provider khong cung cap bid/ask. */
+  spread: number | null;
+  /** Nguong spread bat thuong (cau hinh o V11-4); khong co thi spreadAbnormal=false. */
+  spreadThreshold?: number;
+  /** ATR hien tai (neu co) — dung kem spreadAtrRatio de danh gia spread bat thuong. */
+  atr?: number;
+  /** Ti le spread/ATR vuot qua thi bat thuong (cau hinh o V11-4). */
+  spreadAtrRatio?: number;
+  /** Loai volume cua nen (A3). */
+  volumeKind: VolumeKind;
+  /** Khoi luong cua nen (truong v). */
+  volume: number;
+  /** true khi feature volume yeu cau khoi luong san giao dich that. */
+  requiresExchangeVolume?: boolean;
+}
+
+/**
+ * Tinh co chat luong du lieu cho 1 snapshot (V11-1).
+ *
+ * - stale: tuoi du lieu vuot nguong stale. Chua co tick nao
+ *   (dataAgeMs null) thi chua danh gia duoc -> stale=false (cold
+ *   start grace; trang thai provider tu status$ van chi phoi).
+ * - spreadAbnormal: chi tinh khi co nguong cau hinh (spreadThreshold
+ *   hoac atr + spreadAtrRatio) — nguong do V11-4 cau hinh; V11-1
+ *   chua co nguong thi luon false, khong tu suy doan.
+ * - volumeUnusable: volume=0 tren volume tick (vd. AllTick — khong
+ *   co tick nao trong phut), hoac volumeKind "unknown" ma feature
+ *   yeu cau khoi luong san that. Volume exchange = 0 la hop le (phut
+ *   khong co giao dich) nen khong danh la unusable.
+ */
+export function computeDataQuality(input: ComputeDataQualityInput): DataQuality {
+  const age = input.dataAgeMs ?? 0;
+  const stale = input.dataAgeMs !== null && input.dataAgeMs > input.staleThresholdMs;
+  let spreadAbnormal = false;
+  if (input.spread !== null) {
+    if (input.spreadThreshold !== undefined && input.spread > input.spreadThreshold) {
+      spreadAbnormal = true;
+    }
+    if (
+      input.atr !== undefined &&
+      input.spreadAtrRatio !== undefined &&
+      input.atr > 0 &&
+      input.spread > input.atr * input.spreadAtrRatio
+    ) {
+      spreadAbnormal = true;
+    }
+  }
+  const volumeUnusable =
+    (input.volumeKind === "tick" && input.volume <= 0) ||
+    (input.volumeKind === "unknown" && input.requiresExchangeVolume === true);
+  return {
+    dataAgeMs: age,
+    stale,
+    hasUnpatchedGap: input.hasUnpatchedGap,
+    providerDown: input.providerDown,
+    spread: input.spread,
+    spreadAbnormal,
+    volumeKind: input.volumeKind,
+    volumeUnusable,
+  };
+}

@@ -46,6 +46,15 @@ export interface ObservableLike<T> {
 
 export interface IMarketDataProvider {
   id: string; // 'binance' | 'twelvedata' | 'alltick' | 'oanda' | 'mt5' | 'replay'
+  /**
+   * Loai volume ma provider nay cung cap (A3, V11-1): "exchange" cho
+   * khoi luong that tu san (Binance), "tick" cho so luot tick
+   * (AllTick/OANDA), "unknown" khi khong ro (Twelve Data — volume
+   * XAU/USD khong phai khoi luong giao dich that). Tuy chon: provider
+   * khong khai thi Hub mac dinh "unknown" (KHONG suy doan). Hub dung
+   * de gan nhan volumeKind cho nen live + nen lich su.
+   */
+  volumeKind?: VolumeKind;
   symbols(): Promise<string[]>;
   connect(): Promise<void>;
   subscribe(symbols: string[], onTick: (t: Tick) => void): () => void;

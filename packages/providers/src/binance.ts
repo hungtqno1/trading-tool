@@ -4,6 +4,7 @@ import type {
   ObservableLike,
   ProviderStatus,
   Tick,
+  VolumeKind,
 } from "@goldpulse/core";
 import {
   createStatusSubject,
@@ -34,6 +35,12 @@ const KLINES_LIMIT = 1000;
  */
 export class BinanceProvider implements IMarketDataProvider {
   readonly id = "binance";
+  /**
+   * V11-1 (A3): volume Binance Spot la khoi luong khop lenh that
+   * ("exchange"). Tick @trade khong co bid/ask nen them stream
+   * @bookTicker de lay bid/ask that cho crypto (spread = ask-bid).
+   */
+  readonly volumeKind: VolumeKind = "exchange";
   private readonly subject = createStatusSubject();
   private readonly configuredSymbols: string[];
   private readonly restBase: string;
@@ -47,6 +54,8 @@ export class BinanceProvider implements IMarketDataProvider {
   private unsubscribed = false;
   private currentSymbols: string[] = [];
   private currentOnTick: ((t: Tick) => void) | null = null;
+  /** V11-1: bid/ask tot nhat gan nhat theo symbol (tu @bookTicker). */
+  private readonly lastBidAsk = new Map<string, { bid: number; ask: number }>();
 
   private lastLatencyMsValue = 0;
   private lastTickAtValue = 0;
@@ -129,6 +138,8 @@ export class BinanceProvider implements IMarketDataProvider {
           c: parseFloat(String(r[4])),
           v: parseFloat(String(r[5])),
           closed: true,
+          // V11-1 (A3): klines Binance cho khoi luong khop lenh that.
+          volumeKind: "exchange",
         } satisfies Candle;
       });
       out.push(...candles);
@@ -151,7 +162,11 @@ export class BinanceProvider implements IMarketDataProvider {
   }
 
   private openSocket(): void {
-    const streams = this.currentSymbols.map((s) => `${s.toLowerCase()}@trade`).join("/");
+    // V11-1: them @bookTicker moi symbol de lay bid/ask that cho
+    // crypto — @trade chi co gia + khoi luong, khong co bid/ask.
+    const streams = this.currentSymbols
+      .flatMap((s) => [`${s.toLowerCase()}@trade`, `${s.toLowerCase()}@bookTicker`])
+      .join("/");
     const url = `${this.wsBase}/stream?streams=${streams}`;
     const ws = this.webSocketFactory(url);
     this.socket = ws;
@@ -163,18 +178,45 @@ export class BinanceProvider implements IMarketDataProvider {
       try {
         const parsed = JSON.parse(String(event.data)) as unknown;
         const data = (parsed as { data?: unknown })?.data ?? parsed;
-        const trade = data as { e?: unknown; s?: unknown; E?: unknown; p?: unknown; q?: unknown };
-        if (trade.e !== "trade") return;
-        const ts = Number(trade.E);
+        const msg = data as {
+          e?: unknown;
+          s?: unknown;
+          E?: unknown;
+          p?: unknown;
+          q?: unknown;
+          b?: unknown;
+          a?: unknown;
+        };
+        // V11-1: @bookTicker chi cap nhat bid/ask luu tru, KHONG phat
+        // tick (tranh lam nhieu dem on dinh cua AlertEngine + gia
+        // khong doi); bid/ask gan kem vao tick @trade ke tiep.
+        if (msg.e === "bookTicker") {
+          const symbol = String(msg.s ?? "");
+          const bid = parseFloat(String(msg.b ?? "NaN"));
+          const ask = parseFloat(String(msg.a ?? "NaN"));
+          if (symbol !== "" && Number.isFinite(bid) && Number.isFinite(ask)) {
+            this.lastBidAsk.set(symbol, { bid, ask });
+          }
+          return;
+        }
+        if (msg.e !== "trade") return;
+        const ts = Number(msg.E);
         if (!Number.isFinite(ts)) return;
         this.lastTickAtValue = ts;
         this.lastLatencyMsValue = Math.max(0, Date.now() - ts);
-        this.currentOnTick?.({
-          symbol: String(trade.s),
+        const symbol = String(msg.s);
+        const tick: Tick = {
+          symbol,
           ts,
-          last: parseFloat(String(trade.p)),
-          volume: parseFloat(String(trade.q)),
-        });
+          last: parseFloat(String(msg.p)),
+          volume: parseFloat(String(msg.q)),
+        };
+        const ba = this.lastBidAsk.get(symbol);
+        if (ba !== undefined) {
+          tick.bid = ba.bid;
+          tick.ask = ba.ask;
+        }
+        this.currentOnTick?.(tick);
       } catch {
         // JSON loi hoac event khac: bo qua, khong crash.
       }
