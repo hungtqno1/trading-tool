@@ -291,3 +291,67 @@ describe("testProviderConnection — duong Rust khi chay trong Tauri (HOTFIX #2,
     }
   });
 });
+
+describe("testProviderConnection — HOTFIX #3 (AllTick GOLD + 604)", () => {
+  it("check AllTick gui ma GOLD trong body /v1/quote, khong phai XAUUSD", async () => {
+    const store = await configuredStore();
+    const seen: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      seen.push({ url, init });
+      return jsonResponse(200, {
+        ret: 200,
+        data: { tick_list: [{ code: "GOLD", tick_time: NOW_MS, price: 3652, volume: 0 }] },
+      });
+    }) as unknown as typeof fetch;
+    const result = await testProviderConnection("AllTick", store, { fetchImpl, nowMs: NOW_MS });
+    expect(result).toMatchObject({ ok: true });
+    const body = JSON.parse(String(seen[0]?.init?.body ?? "{}")) as {
+      data?: { symbol_list?: Array<{ code?: string }> };
+    };
+    expect(body.data?.symbol_list).toEqual([{ code: "GOLD" }]);
+  });
+
+  it("AllTick tra ret 604 -> bao ma chua duoc phep, KHONG bao loi may chu", async () => {
+    const store = await configuredStore();
+    const { fetchImpl } = mockFetch((url) => {
+      if (url.includes("/v1/quote")) {
+        return { status: 200, body: { ret: 604, msg: "code unauthorized" } };
+      }
+      return okPayload(url);
+    });
+    const result = await testProviderConnection("AllTick", store, { fetchImpl, nowMs: NOW_MS });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toContain("604");
+      expect(result.reason).toContain("chưa được phép");
+      expect(result.reason).not.toContain("Máy chủ nhà cung cấp lỗi");
+    }
+  });
+
+  it("HTTP 500 that -> van bao loi may chu (nhanh >= 500 khong doi)", async () => {
+    const store = await configuredStore();
+    const { fetchImpl } = mockFetch((url) => {
+      if (url.includes("/series/observations")) return { status: 500, body: {} };
+      return okPayload(url);
+    });
+    const result = await testProviderConnection("FRED", store, { fetchImpl });
+    expect(result).toEqual({
+      ok: false,
+      reason: "Máy chủ nhà cung cấp lỗi (HTTP 500) — thử lại sau",
+    });
+  });
+});
+
+describe("testProviderConnection — HOTFIX #3 addendum (FRED check limit=1)", () => {
+  it("check FRED chi xin 1 quan sat moi nhat: limit=1 + sort_order=desc (khong xin toan bo lich su DGS10)", async () => {
+    const store = await configuredStore();
+    const { fetchImpl, urls } = mockFetch(okPayload);
+    const result = await testProviderConnection("FRED", store, { fetchImpl });
+    expect(result).toMatchObject({ ok: true });
+    expect(urls).toHaveLength(1);
+    const url = new URL(urls[0] ?? "");
+    expect(url.searchParams.get("series_id")).toBe("DGS10");
+    expect(url.searchParams.get("limit")).toBe("1");
+    expect(url.searchParams.get("sort_order")).toBe("desc");
+  });
+});
