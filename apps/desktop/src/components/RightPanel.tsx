@@ -17,7 +17,9 @@ import {
 } from "@goldpulse/alerts";
 import { downloadJsonFile, pickJsonFile } from "../json-file.js";
 import { deleteRulePreset, loadRulePresets, saveRulePreset } from "../rule-presets.js";
-import { computeAlertStats, UNKNOWN_GROUP } from "@goldpulse/alerts";
+import { computeAlertStats, UNKNOWN_GROUP, planPresetApply } from "@goldpulse/alerts";
+import { checkTelegramConfigured } from "./AlertDialog.js";
+import { getCredentialStore } from "../credentials/tauriCredentialStore.js";
 
 /**
  * Nhan qua useT(); key chua co trong dictionary cua nhom A thi dung
@@ -196,6 +198,17 @@ const ALERT_TIME = new Intl.DateTimeFormat("vi-VN", {
   hour12: false,
 });
 
+/**
+ * Hotfix #4 (01/12/2026) — key i18n cho ghi chu Telegram o tab Canh bao
+ * theo trang thai cau hinh that (doc tu CredentialStore qua
+ * checkTelegramConfigured, nhu AlertDialog): da cau hinh thi hien
+ * "Telegram: da cau hinh", chua thi hien cau nhac nhap. Ham thuan de
+ * test duoc (vitest chay node, khong render React).
+ */
+export function telegramNoteKey(configured: boolean): string {
+  return configured ? "alert.telegramOn" : "alert.telegramOff";
+}
+
 function alertStateLabel(t: (key: string) => string, st: AlertState | undefined): string {
   switch (st) {
     case "ARMED":
@@ -215,8 +228,9 @@ function alertStateLabel(t: (key: string) => string, st: AlertState | undefined)
 
 /**
  * Tab canh bao GD4 (nhom D): danh sach rule dang chay that (tu store +
- * may trang thai do engine cap nhat) + nhat ky kich hoat. Telegram hien
- * trang thai tat vi chua co cau hinh (GD5).
+ * may trang thai do engine cap nhat) + nhat ky kich hoat. Ghi chu Telegram
+ * o cuoi tab theo trang thai cau hinh that (hotfix #4): doc
+ * CredentialStore moi lan mo tab, da cau hinh thi bao "da cau hinh".
  */
 function AlertsTab() {
   const t = useT();
@@ -237,6 +251,18 @@ function AlertsTab() {
   const running = countRunningAlerts({ rules, alertStates });
   const [presets, setPresets] = useState<RulePreset[]>(() => loadRulePresets());
   const [presetName, setPresetName] = useState("");
+  // Hotfix #4: trang thai Telegram that (bot token + chatId trong store).
+  // AlertsTab unmount khi doi tab nen effect chay lai moi lan mo tab.
+  const [telegramConfigured, setTelegramConfigured] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void checkTelegramConfigured(getCredentialStore()).then((ok) => {
+      if (!cancelled) setTelegramConfigured(ok);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const activeCell = cells.find((c) => c.id === activeCellId) ?? cells[0];
   // Preset mẫu mặc định theo mã/khung của cell đang active (FR-11).
   const defaultPreset = createDefaultRulePreset(
@@ -244,22 +270,23 @@ function AlertsTab() {
     activeCell?.timeframe ?? "M9",
   );
 
-  /** Áp dụng preset: thêm các rule; rule trùng id thì cấp id mới (không ghi đè). */
+  /**
+   * Ap dung preset: chi them rule moi that su. Rule trung noi dung voi
+   * rule da co thi bo qua (hotfix #4 — ap preset 2 lan khong tao the
+   * trung); rule trung id nhung khac noi dung thi cap id moi.
+   */
   function handleApplyPreset(preset: RulePreset): void {
-    const existingIds = new Set(rules.map((r) => r.id));
-    let added = 0;
-    let renamed = 0;
-    for (const rule of preset.rules) {
-      if (existingIds.has(rule.id)) {
-        addAlertRule({ ...rule, id: nextAlertRuleId() });
-        renamed += 1;
-      } else {
-        addAlertRule(rule);
-      }
-      added += 1;
+    const plan = planPresetApply(rules, preset.rules, nextAlertRuleId);
+    for (const rule of plan.toAdd) addAlertRule(rule);
+    const details: string[] = [];
+    if (plan.renamed > 0) {
+      details.push(`${plan.renamed} ${tx(t, "preset.renamed", "đổi id tránh trùng")}`);
+    }
+    if (plan.skipped > 0) {
+      details.push(`${plan.skipped} ${tx(t, "preset.skipped", "trùng nội dung đã bỏ qua")}`);
     }
     setNotice(
-      `${tx(t, "preset.applied", "Đã áp dụng preset")} "${preset.name}" — ${added} ${tx(t, "preset.rules", "quy tắc")}${renamed > 0 ? ` (${renamed} ${tx(t, "preset.renamed", "đổi id tránh trùng")})` : ""}`,
+      `${tx(t, "preset.applied", "Đã áp dụng preset")} "${preset.name}" — ${plan.toAdd.length} ${tx(t, "preset.rules", "quy tắc")}${details.length > 0 ? ` (${details.join(", ")})` : ""}`,
     );
   }
 
@@ -470,7 +497,13 @@ function AlertsTab() {
       <div className="gp-alert-section">{tx(t, "alert.stats", "Thống kê cảnh báo")}</div>
       <AlertStatsView entries={alertLog} rules={rules} />
       <p className="gp-alert-note">
-        {tx(t, "alert.telegramOff", "Chưa cấu hình Telegram — nhập ở Cài đặt (GĐ5)")}
+        {tx(
+          t,
+          telegramNoteKey(telegramConfigured),
+          telegramConfigured
+            ? "Telegram: đã cấu hình"
+            : "Chưa cấu hình Telegram — nhập ở Cài đặt (GĐ5)",
+        )}
       </p>
       <p className="gp-disclaimer">{tx(t, "disclaimer", "Không phải khuyến nghị đầu tư.")}</p>
     </div>
