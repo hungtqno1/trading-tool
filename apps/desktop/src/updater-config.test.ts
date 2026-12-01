@@ -10,14 +10,16 @@ import { describe, expect, it } from "vitest";
  * vo luong cap nhat truoc khi CI Windows chay. Test chi doc file cau
  * hinh, khong import React/Tauri, chay duoc tren VM.
  *
- * Pubkey that DA CO (01/12/2026, ban dau tien v0.1.0): khoa cong khai
- * minisign key ID 7D8CE626DA906747. Pubkey trong config la dang base64
- * cua toan bo noi dung file .pub (bat dau "dW50cnVzdGVk...") — Tauri
- * base64-decode pubkey truoc khi dung, nen van ban tho 2 dong se loi
- * "failed to decode pubkey: Invalid symbol 32, offset 9" (release job
- * #46619241943, 01/12/2026). Mat khoa
- * rieng tu = cac ban da cai khong bao gio nhan duoc cap nhat ky boi
- * khoa moi nua — giu nhu chung thu code signing (xem
+ * Pubkey that hien tai (cap khoa THU HAI, 01/12/2026): khoa cong khai
+ * minisign key ID A6313D0EB70F5595. Cap khoa dau (key ID
+ * 7D8CE626DA906747) bi mat khoa rieng goc nen bo — ban da cai tu
+ * .msi cu mang pubkey cu khong bao gio nhan duoc cap nhat ky boi
+ * khoa moi nua, phai cai .msi moi bang tay. Pubkey trong config la
+ * dang base64 cua toan bo noi dung file .pub (bat dau
+ * "dW50cnVzdGVk...") — Tauri base64-decode pubkey truoc khi dung,
+ * nen van ban tho 2 dong se loi "failed to decode pubkey: Invalid
+ * symbol 32, offset 9" (release job #46619241943, 01/12/2026).
+ * Giu khoa rieng nhu chung thu code signing (xem
  * docs/release-flow.md muc 1).
  */
 
@@ -79,8 +81,8 @@ describe("cau hinh updater (FR-21)", () => {
     const decoded = Buffer.from(pubkey, "base64").toString("utf-8");
     // Ghim key ID (follow-up Low tu QC PR #6): khoa sai nhung dung dinh
     // dang se khong qua duoc test nay.
-    expect(decoded).toContain("untrusted comment: minisign public key: 7D8CE626DA906747");
-    expect(decoded).toContain("RWRX5dJuafMfU1+JQBQl1Vxg9C05KE6v0mCUWr0zhFyYZJUtT8onGt8C");
+    expect(decoded).toContain("untrusted comment: minisign public key: A6313D0EB70F5595");
+    expect(decoded).toContain("RWSVVQ+3Dj0xpnBgrmNZyAUmu3Q6q2eWIknhUHtmJxwL1kG3L6hMmRLC");
   });
 
   it("endpoint trong updater.ts khop tauri.conf.json (mot nguon su that)", () => {
