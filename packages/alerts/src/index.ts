@@ -15,6 +15,7 @@ export * from "./rules.js";
 export * from "./evaluator.js";
 export * from "./presets.js";
 export * from "./preset-io.js";
+export * from "./preset-apply.js";
 export * from "./sltp.js";
 export * from "./engine.js";
 export * from "./log.js";
