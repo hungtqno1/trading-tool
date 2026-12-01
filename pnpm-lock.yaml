@@ -128,6 +128,15 @@ importers:
         specifier: 1.4.9
         version: 1.4.9
 
+  packages/decision:
+    dependencies:
+      '@goldpulse/core':
+        specifier: workspace:*
+        version: link:../core
+      '@goldpulse/regime':
+        specifier: workspace:*
+        version: link:../regime
+
   packages/indicators:
     dependencies:
       '@goldpulse/core':
@@ -145,11 +154,15 @@ importers:
         specifier: workspace:*
         version: link:../providers
 
+  packages/mtf: {}
+
   packages/providers:
     dependencies:
       '@goldpulse/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/regime: {}
 
   packages/updater: {}
 

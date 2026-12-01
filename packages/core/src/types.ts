@@ -3,6 +3,8 @@
  * va muc 7 (IndicatorDef, IndicatorState). TypeScript strict, khong dung any.
  */
 
+import type { VolumeKind } from "./data-quality.js";
+
 export interface Tick {
   symbol: string;
   ts: number; // epoch ms
@@ -24,6 +26,12 @@ export interface Candle {
   missing?: boolean;
   /** Nen placeholder da duoc va bang du lieu that tu history (TC-10). */
   gapFilled?: boolean;
+  /**
+   * Loai volume (A3, v1.1): "tick" | "exchange" | "unknown".
+   * Du lieu cu (truoc v1.1) khong co truong nay -> coi nhu
+   * "unknown" (xem candleVolumeKind) — KHONG suy doan.
+   */
+  volumeKind?: VolumeKind;
 }
 
 export type ProviderStatus = "connected" | "reconnecting" | "down";
