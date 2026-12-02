@@ -94,7 +94,7 @@ Tự động hóa bằng test được 7 mục; 6 mục còn lại cần kiểm 
 
 ## 6. Điểm mở còn tồn (làm sau merge, không làm trong lát này)
 
-- **O-V11-3b-1 (R6 quyết):** D-41 mở rộng có giữ không, hay thu hẹp về chỉ Demo toàn cục (đổi 1 dòng gate — xem ADR-0046 §2).
+- **O-V11-3b-1 ĐÃ ĐÓNG (D-46, R6 02/12):** giữ D-41 mở rộng, không thu hẹp, không đổi dòng gate (xem ADR-0046 §2).
 - **O-V11-3-2:** từ ngữ R5 là bản nháp — chờ Founder phê duyệt; nếu Founder sửa, cập nhật ở V11-4a.
 - **O-V11-3-1 / D-5** vẫn mở (xác minh live /quote ở M7, cần key live của Founder) — không thuộc lát này.
 - **K-U vòng 1** do R7 làm trên bản V11-3 (K-U1 / một phần K-U2 / K-U7).

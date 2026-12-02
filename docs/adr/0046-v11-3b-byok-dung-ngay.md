@@ -30,7 +30,7 @@ V11-3b là lát P1, nằm sau V11-3, trước V11-4a, thuộc bản phát hành 
 - **Một luật duy nhất theo nguồn từng mã, không theo mode:** gate `paused` trong `syncAlertEngines` = `killSwitchOn || sourceFor(s) === "demo" || hub.alertsPaused(s, nowMs(s))`. Áp cho **CẢ mã demo trong mode ready VÀ chế độ Demo toàn cục**. Rule trên mã demo ở trạng thái IDLE, không PRE/CONFIRM, không gửi kênh nào (kể cả Telegram).
 - `nowMs(symbol?)` / `demoFinished(symbol?)` / `replayDemo(symbol?)` theo từng mã: mã demo dùng giờ giả lập của replay, mã live dùng đồng hồ thật. `isReliable` cũng dùng `nowMs(s)`.
 - StatusBar ghi "Cảnh báo tạm dừng (dữ liệu demo)" ở cả hai trường hợp (note demo = `DEMO_NOTE + " · " + alertPausedText()`, song ngữ vi/en theo ngôn ngữ hiện tại).
-- **Ghi rõ để R6 quyết:** D-41 mở rộng D-36 (trước đây chỉ tắt cảnh báo ở chế độ Demo toàn cục). Nếu R6 không đồng ý mở rộng, thu hẹp lại thành chỉ tắt ở Demo toàn cục — thay 1 dòng gate (`sourceFor(s) === "demo"` → `this.mode === "demo"`).
+- **D-46 (R6 chốt 02/12, O-V11-3b-1 ĐÓNG): GIỮ D-41 MỞ RỘNG, không thu hẹp, không đổi dòng gate.** Lý do: D-41 đã chốt từ rà soát R3 (R6 chấp nhận, không thu hẹp) — lập luận an toàn là về dữ liệu demo, không phải mode. Ở mode ready, vàng/bạc chưa key là dữ liệu demo (fixture 27/11/2026); nếu chỉ tạm dừng cảnh báo ở Demo toàn cục thì cảnh báo vẫn đánh giá trên giá demo và có thể gửi Telegram từ giá giả — đúng mối nguy D-41 chặn.
 
 ### 3. Lệnh Paper trên mã demo chỉ thêm nhãn "DEMO" — D-37 (§2.6)
 
@@ -70,7 +70,7 @@ V11-3b là lát P1, nằm sau V11-3, trước V11-4a, thuộc bản phát hành 
 
 ## Điểm mở còn tồn
 
-- **O-V11-3b-1 (R6 quyết):** D-41 mở rộng có giữ không, hay thu hẹp về chỉ Demo toàn cục (xem §2 trên).
+- **O-V11-3b-1 ĐÃ ĐÓNG (D-46, R6 02/12):** giữ D-41 mở rộng, không thu hẹp, không đổi dòng gate (xem §2 trên).
 - **O-V11-3-2:** từ ngữ R5 là bản nháp — chờ Founder phê duyệt.
 - **O-V11-3-1 / D-5** vẫn mở (xác minh live /quote ở M7, cần key live của Founder) — không thuộc lát này.
 - **M4 đo lại sau V11-3** đã xong (20 lần/giờ, khớp kỳ vọng — xem `Do-lai-M4_V11-3_2026-12-02.md`); **K-U vòng 1** do R7 làm trên bản V11-3.
