@@ -314,6 +314,7 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "drawings.deleteThis": "Xóa hình vẽ này",
     "drawings.deleteAllConfirm": "Xóa tất cả hình vẽ trên biểu đồ này?",
     "drawings.deleteAllGo": "Xóa hết",
+    "execution.demoFill": "DEMO — dữ liệu mẫu",
     disclaimer: "Không phải khuyến nghị đầu tư.",
   },
   en: {
@@ -626,6 +627,7 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "drawings.deleteThis": "Delete this drawing",
     "drawings.deleteAllConfirm": "Delete all drawings on this chart?",
     "drawings.deleteAllGo": "Delete all",
+    "execution.demoFill": "DEMO — sample data",
     disclaimer: "Not investment advice.",
   },
 };

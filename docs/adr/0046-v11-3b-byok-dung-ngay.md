@@ -75,9 +75,9 @@ V11-3b là lát P1, nằm sau V11-3, trước V11-4a, thuộc bản phát hành 
 - **O-V11-3-1 / D-5** vẫn mở (xác minh live /quote ở M7, cần key live của Founder) — không thuộc lát này.
 - **M4 đo lại sau V11-3** đã xong (20 lần/giờ, khớp kỳ vọng — xem `Do-lai-M4_V11-3_2026-12-02.md`); **K-U vòng 1** do R7 làm trên bản V11-3.
 
-## File thay đổi (26 file, +916/−229 so với 3c065fb; chưa tính file ADR này + biên bản + 2 guide đã sửa trong cùng commit docs)
+## File thay đổi (27 file code, +1067/−287 so với 3c065fb; chưa tính file ADR này + biên bản + 2 guide đã sửa trong cùng commit docs)
 
-- Mới: `apps/desktop/src/engine/engine-v11-3b-ready.test.ts`.
+- Mới: `apps/desktop/src/engine/engine-v11-3b-ready.test.ts`, `apps/desktop/src/components/confirm-order-dialog.test.ts` (sửa R5: nhãn DEMO song ngữ).
 - Sửa: `apps/desktop/src/store.ts`, `apps/desktop/src/i18n.ts`, `apps/desktop/src/chrome.css`; `apps/desktop/src/engine/engine.ts`, `demo-data.ts`, `execution-service.ts`, `executionStore.ts`; `apps/desktop/src/settings/settingsLogic.ts`, `connectionCheck.ts`; `apps/desktop/src/components/SettingsModal.tsx`, `FirstRunModal.tsx`, `TopBar.tsx`, `StatusBar.tsx`, `LeftToolbar.tsx`, `ChartCell.tsx`, `RightPanel.tsx`, `ConfirmOrderDialog.tsx`, `JournalTab.tsx`; `apps/desktop/src/security/csp.test.ts` (EXCLUDED_HOSTS, xem §3.11).
 - Test sửa theo hành vi đổi có chủ ý: `apps/desktop/src/engine/alert-runtime.test.ts` (D-41), `execution-service.test.ts` (D-37), `engine.test.ts` (+1 assert web mặc định demo), `apps/desktop/src/components/execution-ui.test.ts` (cột note CSV), `apps/desktop/src/settings/settingsLogic.test.ts` + `connectionCheck.test.ts` (D-38).
-- Test mới: 9 test (6 ready/resync/D-41/mode + 2 D-37 + 1 CSV note). Tổng test: 1287 → **1296** (xem biên bản bàn giao).
+- Test mới: 12 test (6 ready/resync/D-41/mode + 2 D-37 + 1 CSV note + 3 nhãn DEMO song ngữ ConfirmOrderDialog — sửa R5). Tổng test: 1287 → **1299** (xem biên bản bàn giao).

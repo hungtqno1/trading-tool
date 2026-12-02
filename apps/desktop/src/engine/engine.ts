@@ -1202,8 +1202,8 @@ class Engine implements EngineHandle {
           // da co, khong xoa rule); tat thi tro lai binh thuong.
           // V11-3b (D-41): tam dung them ma dang o nguon demo — ap cho CA
           // ma demo trong mode ready VA che do Demo toan cuc (1 luat duy
-          // nhat theo nguon tung ma, khong theo mode). R6 co the thu hep
-          // lai neu khong dong y (xem ADR-0046).
+          // nhat theo nguon tung ma, khong theo mode). D-46 (R6 02/12):
+          // GIU mo rong, khong thu hep.
           paused: (s) =>
             this.killSwitchOn ||
             this.sourceFor(s) === "demo" ||

@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { GOLD_PULSE_MAGIC } from "@goldpulse/execution";
 import { useExecutionStore } from "../engine/executionStore.js";
+import { useT } from "../i18n.js";
 import {
   formatDateTime,
   formatPrice,
@@ -19,7 +20,17 @@ import {
   sideLabel,
 } from "./execution-format.js";
 
+/**
+ * Nhan qua useT(); key chua co trong dictionary cua nhom A thi dung
+ * tieng Viet truc tiep (fallback) — danh sach key xem bao cao nhom D.
+ */
+function tx(t: (key: string) => string, key: string, fallback: string): string {
+  const v = t(key);
+  return v === key ? fallback : v;
+}
+
 export function ConfirmOrderDialog() {
+  const t = useT();
   const pendingConfirm = useExecutionStore((s) => s.pendingConfirm);
   const confirmPending = useExecutionStore((s) => s.confirmPending);
   const cancelPending = useExecutionStore((s) => s.cancelPending);
@@ -116,8 +127,10 @@ export function ConfirmOrderDialog() {
         <p>
           <strong>PAPER — GIẢ LẬP</strong>
           {/* V11-3b (D-37): gia khop tu du lieu demo — ghi nhan DEMO (spec §2.6). */}
-          {pendingConfirm.demo && <strong> • DEMO — dữ liệu mẫu</strong>} • Còn{" "}
-          <strong>{remaining}s</strong> để xác nhận
+          {pendingConfirm.demo && (
+            <strong> • {tx(t, "execution.demoFill", "DEMO — dữ liệu mẫu")}</strong>
+          )}{" "}
+          • Còn <strong>{remaining}s</strong> để xác nhận
         </p>
         <div className="gp-alert-row">
           <span>

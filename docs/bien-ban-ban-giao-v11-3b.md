@@ -41,11 +41,12 @@
 | Prettier (file đổi)                                    | 8 file cần `--write` rồi sạch                                                                                                                                                                                                                                                      |
 | Vite build (trong `apps/desktop`)                      | Pass, 4,71s (cảnh báo chunk > 500 kB có từ trước)                                                                                                                                                                                                                                  |
 
-## 3. Test mới (9 test)
+## 3. Test mới (12 test)
 
 - `apps/desktop/src/engine/engine-v11-3b-ready.test.ts` (6): desktop lần đầu chưa key → mode ready, vàng demo / coin live Binance, `creditUsage.used === 0`, không fetch tới twelvedata; nhãn demo chứa ngày fixture từ CSV (27/11/2026, không hard-code); lưu key → vàng live, coin giữ nguyên nến + `lastTickAt`; xóa key → vàng về demo, coin không gián đoạn; tick vàng demo chảy thật nhưng rule không PRE/CONFIRM, không Telegram, ở IDLE; chuyển mode demo ↔ ready không mất rule.
 - `apps/desktop/src/engine/execution-service.test.ts` (+2): mã demo → `pendingConfirm.demo = true` + journal trade `note = "DEMO"`; mã live → `demo = false` + `note = null`.
 - `apps/desktop/src/components/execution-ui.test.ts` (+1): cột `note` CSV ở index 18 (cuối cùng), DEMO cho lệnh demo, trống cho lệnh live, cột cũ `is_paper` index 15 không đổi.
+- `apps/desktop/src/components/confirm-order-dialog.test.ts` (+3, sửa R5): render hộp xác nhận lệnh — vi demo hiện "DEMO — dữ liệu mẫu", en demo hiện "DEMO — sample data" (key `execution.demoFill`), lệnh live không hiện nhãn DEMO.
 
 **Test cũ sửa theo hành vi đổi có chủ ý (liệt kê đủ):**
 
@@ -88,7 +89,7 @@ Tự động hóa bằng test được 7 mục; 6 mục còn lại cần kiểm 
 | 8   | Lệnh Paper trên vàng demo → nhật ký ghi "DEMO"                                                                                      | **Test** (journal + CSV)                                                        |
 | 9   | Demo chạy hết fixture (~69s): đèn vàng, nút ▶ phát lại từ đầu                                                                       | Kiểm tay (luồng replay có sẵn; gate replay theo nguồn demo đã đổi)              |
 | 10  | Chuyển mode Dùng ngay → Demo → Live → Dùng ngay: không mất rule/preset/template, đúng nguồn từng mã                                 | **Test** (rule giữ nguyên qua demo ↔ ready) + kiểm tay (preset/template + Live) |
-| 11  | i18n: chuỗi mới đủ vi + en                                                                                                          | Code có đủ vi+en (R5 rà từ ngữ trước merge)                                     |
+| 11  | i18n: chuỗi mới đủ vi + en                                                                                                          | Code có đủ vi+en (R5 rà từ ngữ trước merge; sửa R5: thêm key execution.demoFill + test render 3 case)                                     |
 | 12  | Hướng dẫn sử dụng cập nhật "Dùng ngay" + bảng key                                                                                   | **Xong** (`docs/huong-dan-su-dung.md` + `docs/user-guide.md`)                   |
 | 13  | Không key/bí mật trong code, log, file build                                                                                        | Test dùng `FAKE-*`; R7 kiểm ở QC                                                |
 
@@ -102,7 +103,7 @@ Tự động hóa bằng test được 7 mục; 6 mục còn lại cần kiểm 
 
 ## 7. Ghi chú cho R5 / R7 QC / R6
 
-- File đổi: 30 file (+1247/−353 so với 3c065fb, gồm ADR-0046 + biên bản này + 2 guide) + prettier. `git diff --stat 3c065fb HEAD` để xem đủ.
+- File đổi: 31 file (+1364/−353 so với 3c065fb, gồm ADR-0046 + biên bản này + 2 guide) + prettier. `git diff --stat 3c065fb HEAD` để xem đủ.
 - Rủi ro cần soi: `resyncGoldSymbols()` (chỉ vàng/bạc, coin không gián đoạn — test §3.3 bắt buộc đã có), gate D-41 (`sourceFor(s) === "demo"`), `createProvider` suy ra nguồn theo từng mã, `PendingConfirmView.demo` + `note = "DEMO"` lúc đóng lệnh, `EXCLUDED_HOSTS` của CSP test (không mở rộng allowlist thật).
 - Không có thay đổi nào về hành vi cũ ngoài: mode mặc định desktop lần đầu thành "ready" (web vẫn demo), cảnh báo demo bị tạm dừng (trước đây vẫn đánh giá — D-41 cố ý), OANDA biến mất khỏi Cài đặt, tab "Quyết định" không đổi.
 - Từ ngữ user-visible mới chờ R5 rà trước merge: "Dùng ngay", "DEMO — dữ liệu mẫu ngày 27/11/2026, không phải giá live", "Cảnh báo tạm dừng (dữ liệu demo)", "dự phòng (chưa dùng cho biểu đồ)", "Vàng live — bắt buộc", "Lấy key miễn phí ↗", "Nhập key vàng live".
