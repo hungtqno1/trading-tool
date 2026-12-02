@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { evaluateRule } from "./evaluator.js";
 import type { EvalContext } from "./evaluator.js";
-import { createPriceRule, createTrendMomentumRules } from "./presets.js";
+import {
+  DEFAULT_ADX_THRESHOLD,
+  createPriceRule,
+  createTrendMomentumRules,
+  normalizeAdxThreshold,
+} from "./presets.js";
 import { validateRule } from "./rules.js";
 
 function trendCtx(overrides: Partial<EvalContext> = {}): EvalContext {
@@ -98,6 +103,43 @@ describe("createTrendMomentumRules", () => {
       },
     });
     expect(evaluateRule(sell!, c).met).toBe(true);
+  });
+
+  it("B39: adxThreshold tuy chinh duoc ca BUY lan SELL", () => {
+    const [buy, sell] = createTrendMomentumRules("XAUUSD", "M9", 25);
+    expect(buy!.conditions[3]).toEqual({ left: "adx.adx", op: ">", right: 25 });
+    expect(sell!.conditions[3]).toEqual({ left: "adx.adx", op: ">", right: 25 });
+    expect(() => validateRule(buy!)).not.toThrow();
+    expect(() => validateRule(sell!)).not.toThrow();
+    // Nguong 25: ADX 26 met, ADX 24 khong met (cac dieu kien khac du).
+    const strongAdx = trendCtx({
+      indicators: { ...trendCtx().indicators, adx: { adx: 26, plusDi: 20, minusDi: 10 } },
+    });
+    expect(evaluateRule(buy!, strongAdx).met).toBe(true);
+    const weakAdx = trendCtx({
+      indicators: { ...trendCtx().indicators, adx: { adx: 24, plusDi: 20, minusDi: 10 } },
+    });
+    expect(evaluateRule(buy!, weakAdx).met).toBe(false);
+  });
+
+  it("B39: khong truyen adxThreshold thi mac dinh 20 (hanh vi cu)", () => {
+    const [buy, sell] = createTrendMomentumRules("XAUUSD", "M9");
+    expect(buy!.conditions[3]).toEqual({ left: "adx.adx", op: ">", right: 20 });
+    expect(sell!.conditions[3]).toEqual({ left: "adx.adx", op: ">", right: 20 });
+    expect(DEFAULT_ADX_THRESHOLD).toBe(20);
+  });
+});
+
+describe("normalizeAdxThreshold (B39)", () => {
+  it("so > 0 giu nguyen; undefined/NaN/0/am thi ve 20", () => {
+    expect(normalizeAdxThreshold(25)).toBe(25);
+    expect(normalizeAdxThreshold(20)).toBe(20);
+    expect(normalizeAdxThreshold(0.5)).toBe(0.5);
+    expect(normalizeAdxThreshold(undefined)).toBe(20);
+    expect(normalizeAdxThreshold(Number.NaN)).toBe(20);
+    expect(normalizeAdxThreshold(0)).toBe(20);
+    expect(normalizeAdxThreshold(-5)).toBe(20);
+    expect(normalizeAdxThreshold(Number.POSITIVE_INFINITY)).toBe(20);
   });
 });
 

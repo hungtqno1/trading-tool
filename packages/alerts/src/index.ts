@@ -14,6 +14,7 @@ export * from "./state-machine.js";
 export * from "./rules.js";
 export * from "./evaluator.js";
 export * from "./presets.js";
+export * from "./rule-edit.js";
 export * from "./preset-io.js";
 export * from "./preset-apply.js";
 export * from "./sltp.js";

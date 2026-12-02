@@ -19,7 +19,12 @@ import {
 } from "@goldpulse/alerts";
 import { downloadJsonFile, pickJsonFile } from "../json-file.js";
 import { deleteRulePreset, loadRulePresets, saveRulePreset } from "../rule-presets.js";
-import { computeAlertStats, UNKNOWN_GROUP, planPresetApply } from "@goldpulse/alerts";
+import {
+  computeAlertStats,
+  UNKNOWN_GROUP,
+  draftRuleEdit,
+  planPresetApply,
+} from "@goldpulse/alerts";
 import { checkTelegramConfigured } from "./AlertDialog.js";
 import { getCredentialStore } from "../credentials/tauriCredentialStore.js";
 
@@ -248,6 +253,7 @@ function AlertsTab() {
     cells,
     activeCellId,
     addAlertRule,
+    openAlertDialog,
     setNotice,
   } = useAppStore();
   const running = countRunningAlerts({ rules, alertStates });
@@ -424,6 +430,9 @@ function AlertsTab() {
         const enabled = rule.enabled;
         const st = alertStates[rule.id];
         const active = activeAlerts.find((a) => a.ruleId === rule.id);
+        // B39: chi hien nut "Sua" khi quy tac sua duoc trong dialog
+        // (draftRuleEdit tra ban nhap); dang khac thi khong hien.
+        const editDraft = draftRuleEdit(rule);
         return (
           <div key={rule.id} className="gp-alert-row-card">
             <div className="gp-alert-rule-line">
@@ -459,6 +468,13 @@ function AlertsTab() {
                 />
                 {enabled ? tx(t, "alert.stateArmed", "Theo dõi") : tx(t, "alert.stateIdle", "Chờ")}
               </label>
+              {editDraft && (
+                <button
+                  onClick={() => openAlertDialog({ preset: editDraft.preset, editRule: rule })}
+                >
+                  {tx(t, "alert.editRule", "Sửa")}
+                </button>
+              )}
               <button onClick={() => removeAlertRule(rule.id)}>
                 {tx(t, "alert.deleteRule", "Xóa cảnh báo")}
               </button>

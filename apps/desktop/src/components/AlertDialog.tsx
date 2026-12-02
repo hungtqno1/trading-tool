@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
 import {
   AlertStateMachine,
+  DEFAULT_ADX_THRESHOLD,
   DEFAULT_COOLDOWN_BARS,
   DEFAULT_LEAD_TIME_SEC,
   DEFAULT_STABILITY_SEC,
+  EDITABLE_CUSTOM_LEFTS,
   createPriceRule as createPresetPriceRule,
   createTrendMomentumRules,
+  draftRuleEdit,
+  normalizeAdxThreshold,
   suggestSlTp,
   suggestSlTpForRule,
 } from "@goldpulse/alerts";
@@ -87,17 +91,21 @@ export interface TrendRuleInput {
   leadTimeSec: number;
   cooldownBars: number;
   channels: AlertChannel[];
+  /** B39: nguong ADX (mac dinh 20) — dialog cho doi luc tao rule xu huong. */
+  adxThreshold?: number;
 }
 
 /**
  * Preset "Xu huong + Dong luong" cua nhom A (4 dieu kien: EMA nhanh cat
- * EMA cham + SuperTrend + RSI cat MA + ADX > 20), ghi de id/kênh/lead/
+ * EMA cham + SuperTrend + RSI cat MA + ADX > nguong), ghi de id/kênh/lead/
  * cooldown theo lua chon cua nguoi dung trong dialog.
  */
 export function buildTrendMomentumRule(input: TrendRuleInput): AlertRule {
-  const preset = createTrendMomentumRules(input.symbol, input.timeframe).find(
-    (r) => r.side === input.side,
-  );
+  const preset = createTrendMomentumRules(
+    input.symbol,
+    input.timeframe,
+    normalizeAdxThreshold(input.adxThreshold),
+  ).find((r) => r.side === input.side);
   if (!preset) throw new Error(`Khong co preset xu huong cho ${input.side}`);
   return {
     ...preset,
@@ -105,6 +113,24 @@ export function buildTrendMomentumRule(input: TrendRuleInput): AlertRule {
     leadTimeSec: input.leadTimeSec,
     cooldownBars: input.cooldownBars,
     channels: [...input.channels],
+  };
+}
+
+/**
+ * B39: ghep patch sua quy tac tu rule vua build o dialog — chi lay cac
+ * truong dialog duoc sua (ten/huong/dieu kien/lead/cooldown/kenh).
+ * id, ma, khung, trang thai bat/tat, riskHint, proximity/projected giu
+ * nguyen theo quy tac cu (updateAlertRule merge patch len rule cu,
+ * luon giu id).
+ */
+export function editRulePatch(built: AlertRule): Partial<AlertRule> {
+  return {
+    name: built.name,
+    side: built.side,
+    conditions: built.conditions,
+    leadTimeSec: built.leadTimeSec,
+    cooldownBars: built.cooldownBars,
+    channels: [...built.channels],
   };
 }
 
@@ -213,16 +239,27 @@ function currentAtr14(symbol: string, timeframeMinutes: number): number | null {
   }
 }
 
-const CUSTOM_LEFTS: readonly { value: string; label: string }[] = [
-  { value: "price", label: "Giá" },
-  { value: "ema-cloud.fast", label: "EMA nhanh (ema-cloud.fast)" },
-  { value: "ema-cloud.slow", label: "EMA chậm (ema-cloud.slow)" },
-  { value: "rsi.value", label: "RSI (rsi.value)" },
-  { value: "macd.macd", label: "MACD (macd.macd)" },
-  { value: "atr.value", label: "ATR(14) (atr.value)" },
-];
+/** Nhan tieng Viet cho ve trai tuy chinh (gia tri lay tu EDITABLE_CUSTOM_LEFTS). */
+const CUSTOM_LEFT_LABELS: Record<string, string> = {
+  price: "Giá",
+  "ema-cloud.fast": "EMA nhanh (ema-cloud.fast)",
+  "ema-cloud.slow": "EMA chậm (ema-cloud.slow)",
+  "rsi.value": "RSI (rsi.value)",
+  "macd.macd": "MACD (macd.macd)",
+  "atr.value": "ATR(14) (atr.value)",
+};
+
+const CUSTOM_LEFTS: readonly { value: string; label: string }[] = EDITABLE_CUSTOM_LEFTS.map(
+  (value) => ({
+    value,
+    label: CUSTOM_LEFT_LABELS[value] ?? value,
+  }),
+);
 
 const CUSTOM_OPS: readonly AlertOperator[] = [">", "<", ">=", "<=", "crossAbove", "crossBelow"];
+
+/** Xuat de test khoa: danh sach tuy chinh cua dialog phai khop package. */
+export { CUSTOM_LEFTS, CUSTOM_OPS };
 
 export function AlertDialog() {
   const t = useT();
@@ -234,15 +271,27 @@ export function AlertDialog() {
     activeCellId,
     watchlist,
     addAlertRule,
+    updateAlertRule,
     setRightTab,
     setRightOpen,
     setNotice,
   } = useAppStore();
   const activeCell = cells.find((c) => c.id === activeCellId) ?? cells[0];
 
+  // B39: che do sua — quy tac dang sua (neu prefill mang editRule va
+  // rule do sua duoc). Ma/khung lay tu quy tac cu, khong lay tu cell
+  // dang mo (rule co the thuoc ma/khung khac).
+  const pre = alertDialogPrefill;
+  const editDraft = pre?.editRule ? draftRuleEdit(pre.editRule) : null;
+  const editing = editDraft && pre?.editRule ? pre.editRule : null;
+  const editSymbol = editing?.symbol ?? activeCell?.symbol ?? "";
+  const editTimeframe = editing?.timeframe ?? activeCell?.timeframe ?? "";
+
   const [preset, setPreset] = useState<AlertPreset>("trend-buy");
   const [side, setSide] = useState<AlertSide>("BUY");
   const [targetPrice, setTargetPrice] = useState("");
+  /** B39: nguong ADX nhap o dialog (mau xu huong), mac dinh 20. */
+  const [adxInput, setAdxInput] = useState(String(DEFAULT_ADX_THRESHOLD));
   const [customLeft, setCustomLeft] = useState("rsi.value");
   const [customOp, setCustomOp] = useState<AlertOperator>(">");
   const [customRight, setCustomRight] = useState("50");
@@ -257,22 +306,46 @@ export function AlertDialog() {
   const [error, setError] = useState<string | null>(null);
 
   // Nap lai form moi khi dialog mo (prefill tu Alt+A / nut chuong).
+  // B39: che do sua dien san tu ban nhap cua quy tac cu (draftRuleEdit);
+  // khong sua duoc thi roi ve gia tri mac dinh nhu tao moi.
   useEffect(() => {
     if (!alertDialogOpen) return;
-    const pre = alertDialogPrefill;
-    const p: AlertPreset = pre?.preset ?? "trend-buy";
-    setPreset(p);
-    setSide(p === "trend-sell" ? "SELL" : "BUY");
-    setTargetPrice(pre?.price !== undefined ? String(pre.price) : "");
-    setCustomLeft("rsi.value");
-    setCustomOp(">");
-    setCustomRight("50");
-    setLeadTime(String(DEFAULT_LEAD_TIME_SEC));
-    setCooldown(String(DEFAULT_COOLDOWN_BARS));
-    setChPopup(true);
-    setChSound(true);
-    setChToast(false);
-    setChTelegram(false);
+    const prefill = alertDialogPrefill;
+    const draft = prefill?.editRule ? draftRuleEdit(prefill.editRule) : null;
+    if (draft) {
+      setPreset(draft.preset);
+      setSide(draft.side);
+      setTargetPrice(draft.targetPrice !== undefined ? String(draft.targetPrice) : "");
+      setAdxInput(
+        draft.adxThreshold !== undefined
+          ? String(draft.adxThreshold)
+          : String(DEFAULT_ADX_THRESHOLD),
+      );
+      setCustomLeft(draft.customLeft ?? "rsi.value");
+      setCustomOp(draft.customOp ?? ">");
+      setCustomRight(draft.customRight !== undefined ? String(draft.customRight) : "50");
+      setLeadTime(String(draft.leadTimeSec));
+      setCooldown(String(draft.cooldownBars));
+      setChPopup(draft.channels.includes("popup"));
+      setChSound(draft.channels.includes("sound"));
+      setChToast(draft.channels.includes("toast"));
+      setChTelegram(draft.channels.includes("telegram"));
+    } else {
+      const p: AlertPreset = prefill?.preset ?? "trend-buy";
+      setPreset(p);
+      setSide(p === "trend-sell" ? "SELL" : "BUY");
+      setTargetPrice(prefill?.price !== undefined ? String(prefill.price) : "");
+      setAdxInput(String(DEFAULT_ADX_THRESHOLD));
+      setCustomLeft("rsi.value");
+      setCustomOp(">");
+      setCustomRight("50");
+      setLeadTime(String(DEFAULT_LEAD_TIME_SEC));
+      setCooldown(String(DEFAULT_COOLDOWN_BARS));
+      setChPopup(true);
+      setChSound(true);
+      setChToast(false);
+      setChTelegram(false);
+    }
     setError(null);
     // Kiem tra lai Telegram moi lan mo dialog (nguoi dung co the vua nhap
     // key o Cai dat roi quay lai) — loi doc thi giu khoa nhu chua cau hinh.
@@ -288,10 +361,15 @@ export function AlertDialog() {
   if (!alertDialogOpen || !activeCell) return null;
 
   const requestedLead = Number(leadTime);
-  const effectiveLead = new AlertStateMachine(activeCell.timeframe).effectiveLeadTimeSec(
+  const effectiveLead = new AlertStateMachine(editTimeframe).effectiveLeadTimeSec(
     Number.isFinite(requestedLead) && requestedLead > 0 ? requestedLead : DEFAULT_LEAD_TIME_SEC,
   );
   const leadReduced = effectiveLead < (Number.isFinite(requestedLead) ? requestedLead : 0);
+
+  // B39: nguong ADX dang hien trong o nhap (hop le thi dung so do,
+  // khong hop le thi hien 20) — ghi chu + goi y SL/TP dung so nay.
+  const adxNum = Number(adxInput);
+  const adxDisplay = Number.isFinite(adxNum) && adxNum > 0 ? adxNum : DEFAULT_ADX_THRESHOLD;
 
   // Goi y SL/TP theo ATR(14) — FR-17: preset xu huong lay he so tu
   // rule.riskHint (1,5/3,0); preset gia dung he so mac dinh. Gia vao:
@@ -299,16 +377,16 @@ export function AlertDialog() {
   // Chi la goi y tham khao; chua co ATR thi hien ghi chu thay vi dua so.
   const atr14 =
     alertDialogOpen && activeCell
-      ? currentAtr14(activeCell.symbol, timeframeToMinutes(activeCell.timeframe))
+      ? currentAtr14(editSymbol, timeframeToMinutes(editTimeframe))
       : null;
-  const tickPrice = activeCell ? watchlist[activeCell.symbol]?.price : undefined;
+  const tickPrice = activeCell ? watchlist[editSymbol]?.price : undefined;
   let sltpEntry: number | undefined;
   let sltpRule: AlertRule | null = null;
   let sltpSide: AlertSide = side;
   if (preset === "trend-buy" || preset === "trend-sell") {
     const wantSide: AlertSide = preset === "trend-buy" ? "BUY" : "SELL";
     sltpRule =
-      createTrendMomentumRules(activeCell.symbol, activeCell.timeframe).find(
+      createTrendMomentumRules(editSymbol, editTimeframe, adxDisplay).find(
         (r) => r.side === wantSide,
       ) ?? null;
     sltpEntry = tickPrice;
@@ -359,15 +437,24 @@ export function AlertDialog() {
       return;
     }
     const base = {
-      symbol: activeCell.symbol,
-      timeframe: activeCell.timeframe,
+      symbol: editSymbol,
+      timeframe: editTimeframe,
       leadTimeSec,
       cooldownBars,
       channels,
     };
     let rule: AlertRule | null = null;
     if (preset === "trend-buy" || preset === "trend-sell") {
-      rule = buildTrendMomentumRule({ ...base, side: preset === "trend-buy" ? "BUY" : "SELL" });
+      // B39: nguong ADX nhap sai thi bao loi, khong lang le ve 20.
+      if (!Number.isFinite(adxNum) || adxNum <= 0) {
+        setError(tx(t, "alert.invalidAdx", "Nhập ngưỡng ADX là số > 0"));
+        return;
+      }
+      rule = buildTrendMomentumRule({
+        ...base,
+        side: preset === "trend-buy" ? "BUY" : "SELL",
+        adxThreshold: adxNum,
+      });
     } else if (preset === "price") {
       const target = Number(targetPrice);
       if (!Number.isFinite(target) || target <= 0) {
@@ -382,6 +469,19 @@ export function AlertDialog() {
         return;
       }
       rule = buildCustomRule({ ...base, side, left: customLeft, op: customOp, right });
+    }
+    // B39: che do sua — ghi de cac truong dialog len quy tac cu, id giu
+    // nguyen (updateAlertRule luon giu id); trang thai bat/tat, nhat ky
+    // va trang thai may cua quy tac khong doi.
+    if (editing) {
+      updateAlertRule(editing.id, editRulePatch(rule));
+      closeAlertDialog();
+      setRightOpen(true);
+      setRightTab("alerts");
+      setNotice(
+        `${tx(t, "alert.updated", "Đã sửa cảnh báo")}: ${rule.symbol} ${rule.side} (${rule.timeframe})`,
+      );
+      return;
     }
     addAlertRule(rule);
     closeAlertDialog();
@@ -399,7 +499,6 @@ export function AlertDialog() {
     setError(null);
   }
 
-  const pre = alertDialogPrefill;
   const priceNoteKey =
     pre?.preset === "price"
       ? pre.priceSource === "crosshair"
@@ -412,13 +511,17 @@ export function AlertDialog() {
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Tạo cảnh báo">
       <div className="modal gp-alert-dialog">
-        <h2>{tx(t, "alert.dialogTitle", "Tạo cảnh báo")}</h2>
+        <h2>
+          {editing
+            ? tx(t, "alert.editTitle", "Sửa cảnh báo")
+            : tx(t, "alert.dialogTitle", "Tạo cảnh báo")}
+        </h2>
         <div className="gp-alert-row">
           <span>
-            {tx(t, "alert.symbol", "Mã")}: <strong>{activeCell.symbol}</strong>
+            {tx(t, "alert.symbol", "Mã")}: <strong>{editSymbol}</strong>
           </span>
           <span>
-            {tx(t, "alert.timeframe", "Khung")}: <strong>{activeCell.timeframe}</strong>
+            {tx(t, "alert.timeframe", "Khung")}: <strong>{editTimeframe}</strong>
           </span>
         </div>
 
@@ -440,12 +543,26 @@ export function AlertDialog() {
         </label>
 
         {(preset === "trend-buy" || preset === "trend-sell") && (
-          <p className="gp-alert-note">
-            EMA nhanh {preset === "trend-buy" ? ">" : "<"} EMA chậm + SuperTrend{" "}
-            {preset === "trend-buy" ? "tăng" : "giảm"} + RSI cắt{" "}
-            {preset === "trend-buy" ? "lên" : "xuống"} MA + ADX &gt; 20 —{" "}
-            {tx(t, "alert.riskHint", "Gợi ý SL 1.5×ATR, TP 3×ATR — chỉ tham khảo")}
-          </p>
+          <>
+            <p className="gp-alert-note">
+              EMA nhanh {preset === "trend-buy" ? ">" : "<"} EMA chậm + SuperTrend{" "}
+              {preset === "trend-buy" ? "tăng" : "giảm"} + RSI cắt{" "}
+              {preset === "trend-buy" ? "lên" : "xuống"} MA + ADX &gt; {adxDisplay} —{" "}
+              {tx(t, "alert.riskHint", "Gợi ý SL 1.5×ATR, TP 3×ATR — chỉ tham khảo")}
+            </p>
+            <div className="gp-alert-row">
+              <label className="gp-alert-field">
+                {tx(t, "alert.adxThreshold", "Ngưỡng ADX")}
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={1}
+                  value={adxInput}
+                  onChange={(e) => setAdxInput(e.target.value)}
+                />
+              </label>
+            </div>
+          </>
         )}
 
         {(preset === "price" || preset === "custom") && (
@@ -592,7 +709,9 @@ export function AlertDialog() {
         {error && <p className="gp-alert-error">{error}</p>}
         <p className="gp-disclaimer">{tx(t, "disclaimer", "Không phải khuyến nghị đầu tư.")}</p>
         <div className="gp-alert-actions">
-          <button onClick={handleCreate}>{tx(t, "alert.create", "Tạo cảnh báo")}</button>
+          <button onClick={handleCreate}>
+            {editing ? tx(t, "alert.save", "Lưu") : tx(t, "alert.create", "Tạo cảnh báo")}
+          </button>
           <button onClick={closeAlertDialog}>{tx(t, "alert.cancelBtn", "Hủy")}</button>
         </div>
       </div>
