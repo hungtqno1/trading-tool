@@ -21,12 +21,10 @@ function tx(t: (key: string) => string, key: string, fallback: string): string {
   return v === key ? fallback : v;
 }
 
-/** Id key du lieu live ma man chao mung theo doi (khop MISSING_KEY_GROUPS). */
+/** Id key du lieu live ma man chao mung theo doi (khop MISSING_KEY_GROUPS). V11-3b (D-38): bo OANDA. */
 const DATA_KEY_IDS: readonly CredentialId[] = [
   "twelvedata",
   "alltick",
-  "oanda",
-  "oanda-account",
   "marketaux",
   "fred",
   "goldapi",
@@ -108,6 +106,17 @@ export function FirstRunModal() {
             <input
               type="radio"
               name="gp-source"
+              value="ready"
+              checked={mode === "ready"}
+              onChange={() => setMode("ready")}
+            />
+            {tx(t, "top.sourceReady", "Dùng ngay")} —{" "}
+            {tx(t, "chrome.readyDesc", "Coin live ngay, vàng dùng dữ liệu mẫu tới khi nhập key")}
+          </label>
+          <label className="gp-radio-row">
+            <input
+              type="radio"
+              name="gp-source"
               value="demo"
               checked={mode === "demo"}
               onChange={() => setMode("demo")}
@@ -144,7 +153,11 @@ export function FirstRunModal() {
           <p className="gp-modal-note">
             {tx(t, "chrome.missingKeysNote", "Cài key ở màn Cài đặt (GĐ5) — không nhập key ở đây")}
           </p>
-          <button type="button" onClick={openSettings}>
+          {/* V11-3b (spec §3.1): mo Cai dat va cuon toi nhom Twelve Data. */}
+          <button type="button" onClick={() => openSettings("Twelve Data")}>
+            {tx(t, "settings.enterGoldKey", "Nhập key vàng live")}
+          </button>
+          <button type="button" onClick={() => openSettings()}>
             {tx(t, "settings.openSettings", "Mở Cài đặt")}
           </button>
         </div>

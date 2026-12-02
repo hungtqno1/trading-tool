@@ -763,6 +763,10 @@ export function RightPanel() {
                 <div key={sym} className="gp-watch-row" title={state?.note ?? ""}>
                   <span className={`gp-dot gp-dot--${state?.light ?? "grey"}`} />
                   <span className="gp-watch-symbol">{sym}</span>
+                  {/* V11-3b (spec §2.3): nhan nguon theo tung ma. */}
+                  <span className="gp-watch-source">
+                    {state?.source === "demo" ? "DEMO" : state?.source === "live" ? "LIVE" : "—"}
+                  </span>
                   <span className="gp-watch-price">{tick ? formatPrice(tick.price) : "—"}</span>
                 </div>
               );

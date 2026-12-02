@@ -11,7 +11,7 @@
 1. [Cài đặt](#1-cài-đặt)
 2. [Lần đầu mở app](#2-lần-đầu-mở-app)
 3. [Nhập API key (màn Cài đặt)](#3-nhập-api-key-màn-cài-đặt)
-4. [Chọn nguồn dữ liệu Demo / Live](#4-chọn-nguồn-dữ-liệu-demo--live)
+4. [Chọn nguồn dữ liệu Demo / Dùng ngay / Live](#4-chọn-nguồn-dữ-liệu-demo--dùng-ngay--live)
 5. [Màn hình chính](#5-màn-hình-chính)
 6. [Xem biểu đồ và chỉ báo](#6-xem-biểu-đồ-và-chỉ-báo)
 7. [Vẽ lên biểu đồ](#7-vẽ-lên-biểu-đồ)
@@ -43,33 +43,41 @@ Lần đầu mở app, màn hình chào mừng hiện ra:
 - **Cảnh báo rủi ro:** đọc kỹ — giao dịch vàng/coin dùng đòn bẩy có rủi ro
   mất vốn cao.
 - **Chọn nguồn dữ liệu:**
+  - **Dùng ngay** — lựa chọn mặc định trên bản desktop: coin live ngay qua
+    Binance (không cần key), vàng dùng dữ liệu mẫu tới khi bạn nhập key
+    Twelve Data. Vàng chuyển sang giá live ngay khi lưu key, coin không
+    gián đoạn.
   - **Demo** — dữ liệu mẫu (không phải giá thật), dùng để làm quen với app.
-    Đây là lựa chọn mặc định an toàn.
   - **Live** — giá thật từ nhà cung cấp (cần nhập key, xem mục 3).
 - **Key còn thiếu:** màn hình liệt kê key nào chưa có để lấy dữ liệu live.
-  Bạn vẫn có thể tiếp tục ở chế độ Demo và nhập key sau.
+  Bạn vẫn có thể tiếp tục ở chế độ Dùng ngay hoặc Demo và nhập key sau
+  (nút **"Nhập key vàng live"** mở thẳng nhóm Twelve Data trong Cài đặt).
 - **Áp dụng preset mẫu:** mặc định bật — thêm bộ chỉ báo "Xu hướng + Động
   lượng" vào ô biểu đồ đầu tiên.
 - Bấm **"Tôi đã hiểu — tiếp tục"** để vào app. Màn hình này chỉ hiện một
-  lần; muốn đổi nguồn dữ liệu sau đó thì dùng nút **Demo/Live** trên thanh
+  lần; muốn đổi nguồn dữ liệu sau đó thì dùng nút chọn nguồn trên thanh
   trên cùng.
 
 ## 3. Nhập API key (màn Cài đặt)
 
-Mở màn **Cài đặt** bằng nút **Cài đặt** trên thanh trên cùng.
+Mở màn **Cài đặt** bằng nút **Cài đặt** trên thanh trên cùng. Cài đặt chia
+2 mục: **"Vàng live — bắt buộc"** (chỉ 1 key: Twelve Data) và **"Tùy chọn"**
+(các key còn lại). Mỗi nhóm có link **"Lấy key miễn phí ↗"** tới trang đăng
+ký chính thức của nhà cung cấp đó.
 
 ### Key nào để làm gì
 
-| Nhóm                          | Dùng cho                        |
-| ----------------------------- | ------------------------------- |
-| Twelve Data                   | Giá vàng live (XAUUSD, XAGUSD)  |
-| AllTick                       | Nguồn vàng đối chiếu / dự phòng |
-| OANDA (+ accountID)           | Nguồn vàng đối chiếu / dự phòng |
-| MarketAux                     | Tin tức thị trường              |
-| FRED                          | Dữ liệu kinh tế vĩ mô           |
-| goldApi.dev                   | Giá vàng đối chiếu              |
-| CoinGecko Demo                | Giá coin đối chiếu              |
-| Telegram (bot token + chatId) | Gửi cảnh báo qua Telegram       |
+| Nhóm                          | Dùng cho                                                              |
+| ----------------------------- | --------------------------------------------------------------------- |
+| Twelve Data                   | Giá vàng live (XAUUSD, XAGUSD) — bắt buộc để có vàng live             |
+| AllTick                       | Dự phòng (chưa dùng cho biểu đồ) — hiện chỉ dùng ở "Kiểm tra kết nối" |
+| MarketAux                     | Tin tức thị trường (app hiện chưa gọi nguồn này)                      |
+| FRED                          | Dữ liệu kinh tế vĩ mô (app hiện chưa gọi nguồn này)                   |
+| goldApi.dev                   | Giá vàng đối chiếu — chỉ dùng ở "Kiểm tra kết nối"                    |
+| CoinGecko Demo                | Giá coin đối chiếu                                                    |
+| Telegram (bot token + chatId) | Gửi cảnh báo qua Telegram                                             |
+
+OANDA đã bỏ khỏi Cài đặt (không còn dùng làm nguồn dữ liệu từ 01/12/2026).
 
 Chỉ cần **Twelve Data** là đã có giá vàng live; coin live dùng Binance
 (không cần key riêng cho giá công khai). Các key còn lại là tùy chọn — app
@@ -78,8 +86,8 @@ vẫn chạy khi thiếu, chỉ mất nguồn đối chiếu hoặc kênh Telegr
 ### Cách nhập
 
 1. Dán key vào ô của nhóm tương ứng rồi bấm **Lưu**.
-2. Key đã lưu chỉ hiển thị dạng che (4 ký tự cuối); định danh như OANDA
-   accountID hay Telegram chatId hiển thị đủ để đối chiếu.
+2. Key đã lưu chỉ hiển thị dạng che (4 ký tự cuối); định danh như Telegram
+   chatId hiển thị đủ để đối chiếu.
 3. Bấm **Kiểm tra kết nối** để thử gọi nhà cung cấp. Nút này chỉ gọi mạng
    khi bạn đã nhập đủ key của nhóm đó.
 4. Muốn xóa key: bấm **Xóa** bên cạnh ô nhập.
@@ -95,29 +103,39 @@ vẫn chạy khi thiếu, chỉ mất nguồn đối chiếu hoặc kênh Telegr
 - Trên bản web demo (không phải bản desktop), ô nhập bị vô hiệu hóa và
   không cho nhập/lưu key thật.
 
-## 4. Chọn nguồn dữ liệu Demo / Live
+## 4. Chọn nguồn dữ liệu Demo / Dùng ngay / Live
 
-Nút **Demo/Live** nằm trên thanh trên cùng (và trong màn chào mừng lần đầu).
+Nút chọn nguồn (**Dùng ngay / Demo / Live**) nằm trên thanh trên cùng (và
+trong màn chào mừng lần đầu). Nguồn được quyết theo từng mã:
 
-- **Demo:** dữ liệu mẫu phát lại từ file (Replay). Mọi giá, tín hiệu và kết
-  quả backtest đều là mẫu — thanh trạng thái và panel Backtest ghi rõ
-  "Dữ liệu mẫu (demo)". Chức năng **Phát lại** (nút ▶ trên thanh công cụ
-  trái) chỉ có ở chế độ Demo.
+- **Dùng ngay** (mặc định trên desktop): coin live ngay qua Binance; vàng
+  live nếu đã nhập key Twelve Data, chưa có key thì vàng dùng dữ liệu mẫu
+  (ô vàng ghi "DEMO — dữ liệu mẫu ngày 27/11/2026, không phải giá live").
+  Nhập/xóa key chỉ đổi nguồn vàng, coin không gián đoạn.
+- **Demo:** mọi mã đều dùng dữ liệu mẫu phát lại từ file (Replay). Mọi giá,
+  tín hiệu và kết quả backtest đều là mẫu — thanh trạng thái và panel
+  Backtest ghi rõ "Dữ liệu mẫu (demo)". Chức năng **Phát lại** (nút ▶ trên
+  thanh công cụ trái) chỉ bật khi ô đang chọn ở nguồn demo.
 - **Live:** giá thật. Vàng lấy từ Twelve Data, coin lấy từ Binance. Nếu
   chưa nhập key Twelve Data mà chọn Live cho vàng, biểu đồ hiện
   "Chưa có dữ liệu" — nhập key theo mục 3 rồi thử lại.
+
+**Lưu ý:** cảnh báo tạm dừng đánh giá trên mã đang ở nguồn demo (thanh
+trạng thái ghi "Cảnh báo tạm dừng (dữ liệu demo)") — áp cho cả mã demo
+trong chế độ Dùng ngay lẫn chế độ Demo toàn cục. Lệnh Paper trên mã demo
+được ghi nhãn **DEMO** trong nhật ký và hộp xác nhận lệnh.
 
 Đổi nguồn không làm mất quy tắc, preset hay template đã lưu.
 
 ## 5. Màn hình chính
 
-| Vùng                       | Nội dung                                                                                                       |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Thanh trên cùng            | Mã, khung thời gian, kiểu nến, bố cục, chỉ báo, cảnh báo, template, nguồn Demo/Live, ngôn ngữ (vi/en), Cài đặt |
-| Thanh công cụ trái         | Công cụ vẽ, chuông (cảnh báo tại giá), chụp ảnh, phát lại                                                      |
-| Giữa                       | Lưới biểu đồ 1 / 2 / 4 ô                                                                                       |
-| Panel phải                 | 4 tab: Theo dõi · Luồng tín hiệu · Cảnh báo · Backtest                                                         |
-| Thanh trạng thái dưới cùng | Đèn nguồn, độ trễ, số cảnh báo đang chạy, giờ server (giờ Việt Nam), trạng thái thị trường đóng/mở, phiên bản  |
+| Vùng                       | Nội dung                                                                                                                   |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Thanh trên cùng            | Mã, khung thời gian, kiểu nến, bố cục, chỉ báo, cảnh báo, template, nguồn (Dùng ngay/Demo/Live), ngôn ngữ (vi/en), Cài đặt |
+| Thanh công cụ trái         | Công cụ vẽ, chuông (cảnh báo tại giá), chụp ảnh, phát lại                                                                  |
+| Giữa                       | Lưới biểu đồ 1 / 2 / 4 ô                                                                                                   |
+| Panel phải                 | 4 tab: Theo dõi · Luồng tín hiệu · Cảnh báo · Backtest                                                                     |
+| Thanh trạng thái dưới cùng | Đèn nguồn, độ trễ, số cảnh báo đang chạy, giờ server (giờ Việt Nam), trạng thái thị trường đóng/mở, phiên bản              |
 
 **Đèn nguồn** (góc trái thanh trạng thái):
 
@@ -151,7 +169,7 @@ Nút **Demo/Live** nằm trên thanh trên cùng (và trong màn chào mừng l�
   gỡ.
 - **Chụp ảnh biểu đồ:** nút máy ảnh trên thanh công cụ trái lưu ảnh PNG
   của ô đang active.
-- **Phát lại (Demo):** nút ▶ chỉ có ở chế độ Demo — phát lại dữ liệu mẫu
+- **Phát lại (Demo):** nút ▶ chỉ bật khi ô đang chọn ở nguồn demo — phát lại dữ liệu mẫu
   từ đầu để xem tín hiệu hình thành theo thời gian.
 
 ## 7. Vẽ lên biểu đồ
@@ -343,7 +361,7 @@ Phím tắt không hoạt động khi đang gõ trong ô nhập.
 
 **App báo "Chưa có dữ liệu"**
 
-- Chế độ Live + mã vàng + chưa có key Twelve Data → nhập key (mục 3).
+- Chế độ Live + mã vàng + chưa có key Twelve Data → nhập key (mục 3), hoặc chuyển tạm sang Dùng ngay (vàng dùng dữ liệu mẫu, coin vẫn live).
 - Chế độ Live + mã coin: kiểm tra mạng tới Binance.
 - Chế độ Demo mà vẫn trống: thử bấm Phát lại (▶) để nạp lại dữ liệu mẫu.
 

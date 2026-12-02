@@ -58,20 +58,6 @@ function okPayload(url: string): { status: number; body: unknown } {
       },
     };
   }
-  if (url.includes("/v3/instruments/")) {
-    return {
-      status: 200,
-      body: {
-        candles: [
-          {
-            time: "2026-11-29T00:01:00.000Z",
-            complete: true,
-            bid: { o: "2650", h: "2653", l: "2649", c: "2652" },
-          },
-        ],
-      },
-    };
-  }
   if (url.includes("/price/XAU/USD")) {
     return { status: 200, body: { price: 2652, timestamp: 1793000000 } };
   }
@@ -94,8 +80,6 @@ async function configuredStore(): Promise<InMemoryCredentialStore> {
   const store = new InMemoryCredentialStore();
   await store.set("twelvedata", FAKE_KEY);
   await store.set("alltick", FAKE_KEY);
-  await store.set("oanda", FAKE_KEY);
-  await store.set("oanda-account", "101-001-1234567-001");
   await store.set("marketaux", FAKE_KEY);
   await store.set("fred", FAKE_KEY);
   await store.set("goldapi", FAKE_KEY);
@@ -108,7 +92,6 @@ async function configuredStore(): Promise<InMemoryCredentialStore> {
 const GROUPS = [
   "Twelve Data",
   "AllTick",
-  "OANDA",
   "MarketAux",
   "FRED",
   "goldApi.dev",
@@ -128,11 +111,11 @@ describe("testProviderConnection — cổng chua nhap key thi KHONG goi mang", (
     }
   });
 
-  it("OANDA thieu accountID -> khong goi mang du token da co", async () => {
+  it("Telegram thieu chatId -> khong goi mang du token da co", async () => {
     const store = new InMemoryCredentialStore();
-    await store.set("oanda", FAKE_KEY);
+    await store.set("telegram-bot-token", FAKE_BOT_TOKEN);
     const { fetchImpl, urls } = mockFetch(okPayload);
-    const result = await testProviderConnection("OANDA", store, { fetchImpl, nowMs: NOW_MS });
+    const result = await testProviderConnection("Telegram", store, { fetchImpl, nowMs: NOW_MS });
     expect(result.ok).toBe(false);
     expect(urls).toHaveLength(0);
   });
@@ -148,7 +131,7 @@ describe("testProviderConnection — cổng chua nhap key thi KHONG goi mang", (
 });
 
 describe("testProviderConnection — da nhap key + mock 200 thi OK", () => {
-  it("ca 8 nhom deu ok:true, moi nhom goi dung 1 lan", async () => {
+  it("ca 7 nhom deu ok:true, moi nhom goi dung 1 lan", async () => {
     const store = await configuredStore();
     for (const provider of GROUPS) {
       const { fetchImpl, urls } = mockFetch(okPayload);
@@ -246,7 +229,7 @@ describe("testProviderConnection — duong Rust khi chay trong Tauri (HOTFIX #2,
     }
   });
 
-  it("ca 8 nhom deu di qua http_fetch khi isTauri:true", async () => {
+  it("ca 7 nhom deu di qua http_fetch khi isTauri:true", async () => {
     const store = await configuredStore();
     for (const provider of GROUPS) {
       const { invokeFn, calls } = mockInvoke();

@@ -30,7 +30,6 @@ import {
 } from "@goldpulse/providers/src/credentials.js";
 import { TwelveDataProvider } from "@goldpulse/providers/src/twelvedata.js";
 import { AllTickProvider } from "@goldpulse/providers/src/alltick.js";
-import { OandaProvider } from "@goldpulse/providers/src/oanda.js";
 import { GoldApiProvider } from "@goldpulse/providers/src/goldapi.js";
 import { CoinGeckoProvider } from "@goldpulse/providers/src/coingecko.js";
 import {
@@ -121,15 +120,6 @@ async function checkAllTick(
   const provider = new AllTickProvider({ apiKeyStore: apiKeys, fetchImpl });
   await provider.serverTime();
   return { ok: true, detail: "Kết nối OK — AllTick trả về báo giá mới nhất" };
-}
-
-async function checkOanda(
-  apiKeys: ReturnType<typeof createApiKeyStore>,
-  fetchImpl: typeof fetch,
-): Promise<ConnectionCheckResult> {
-  const provider = new OandaProvider({ apiKeyStore: apiKeys, fetchImpl });
-  await provider.serverTime();
-  return { ok: true, detail: "Kết nối OK — OANDA trả về nến M1 XAU_USD" };
 }
 
 async function checkGoldApi(
@@ -258,8 +248,6 @@ export async function testProviderConnection(
           return checkTwelveData(apiKeys, fetchImpl, nowMs);
         case "AllTick":
           return checkAllTick(apiKeys, fetchImpl);
-        case "OANDA":
-          return checkOanda(apiKeys, fetchImpl);
         case "MarketAux":
           return checkMarketAux(store, fetchImpl);
         case "FRED":

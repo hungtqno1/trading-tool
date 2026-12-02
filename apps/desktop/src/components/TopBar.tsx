@@ -235,7 +235,7 @@ export function TopBar() {
       </div>
       <span className="sep" />
       <button onClick={openLibrary}>{tx(t, "top.indicators", "Chỉ báo")}</button>
-      <button onClick={openSettings}>{tx(t, "top.settings", "Cài đặt")}</button>
+      <button onClick={() => openSettings()}>{tx(t, "top.settings", "Cài đặt")}</button>
       <button
         title={tx(t, "tools.bell", "Cảnh báo tại giá")}
         onClick={() => openAlertDialog({ preset: "trend-buy" })}
@@ -301,6 +301,13 @@ export function TopBar() {
       <span className="sep" />
       <div className="tabs" aria-label="Nguồn dữ liệu">
         <button
+          className={sourceMode === "ready" ? "active" : ""}
+          disabled={switching}
+          onClick={() => void switchSource("ready")}
+        >
+          {tx(t, "top.sourceReady", "Dùng ngay")}
+        </button>
+        <button
           className={sourceMode === "demo" ? "active" : ""}
           disabled={switching}
           onClick={() => void switchSource("demo")}
@@ -315,6 +322,11 @@ export function TopBar() {
           {tx(t, "top.sourceLive", "Live")}
         </button>
       </div>
+      {/* V11-3b (spec §2.2–§2.3): mode ready lan ca live + demo nen khong
+          dung badge demo toan cuc nua — badge theo mode. */}
+      {sourceMode === "ready" && (
+        <span className="gp-badge-ready">{tx(t, "top.sourceReady", "Dùng ngay")}</span>
+      )}
       {sourceMode === "demo" && (
         <span className="gp-badge-demo">{tx(t, "notice.demoBadge", "Dữ liệu mẫu (demo)")}</span>
       )}

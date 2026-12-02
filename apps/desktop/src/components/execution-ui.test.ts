@@ -196,4 +196,18 @@ describe("journalTradesToCsv", () => {
     expect(lines[2]?.split(",")[15]).toBe("0");
     expect(lines[2]).toContain("-50");
   });
+
+  it("V11-3b (D-37): cot note CUOI CUNG (index 18); lenh demo ghi DEMO, lenh live de trong", () => {
+    const csv = journalTradesToCsv([
+      makeTrade({ id: "t-demo", note: "DEMO" }),
+      makeTrade({ id: "t-live", note: null }),
+    ]);
+    const lines = csv.split("\n");
+    expect(lines[0]).toContain("note");
+    expect(lines[0]?.split(",")[18]).toBe("note");
+    // Cot cu (is_paper index 15) khong doi.
+    expect(lines[1]?.split(",")[15]).toBe("1");
+    expect(lines[1]?.split(",")[18]).toBe("DEMO");
+    expect(lines[2]?.split(",")[18]).toBe("");
+  });
 });

@@ -11,7 +11,7 @@
 1. [Install](#1-install)
 2. [First launch](#2-first-launch)
 3. [Entering API keys (Settings screen)](#3-entering-api-keys-settings-screen)
-4. [Choosing Demo / Live data source](#4-choosing-demo--live-data-source)
+4. [Choosing Demo / Ready / Live data source](#4-choosing-demo--ready--live-data-source)
 5. [Main screen](#5-main-screen)
 6. [Viewing charts and indicators](#6-viewing-charts-and-indicators)
 7. [Drawing on the chart](#7-drawing-on-the-chart)
@@ -43,33 +43,43 @@ On first launch a welcome screen appears:
 - **Risk warning:** read it — leveraged gold/crypto trading carries a high
   risk of losing capital.
 - **Choose a data source:**
+  - **Ready** — the default on desktop: crypto live right away via Binance
+    (no key needed), gold uses sample data until you enter the Twelve Data
+    key. Gold switches to live prices as soon as you save the key, without
+    interrupting crypto.
   - **Demo** — sample data (not real prices), for getting familiar with the
-    app. This is the safe default.
+    app.
   - **Live** — real prices from providers (requires keys, see section 3).
 - **Missing keys:** the screen lists which keys are still missing for live
-  data. You can continue in Demo mode and enter keys later.
+  data. You can continue in Ready or Demo mode and enter keys later (the
+  **"Enter live gold key"** button opens the Twelve Data group in
+  Settings).
 - **Apply sample preset:** on by default — adds the "Trend + Momentum"
   indicator set to the first chart cell.
 - Click **"Understood — continue"** to enter the app. This screen shows
-  only once; to change the data source later, use the **Demo/Live** button
-  in the top bar.
+  only once; to change the data source later, use the source selector in
+  the top bar.
 
 ## 3. Entering API keys (Settings screen)
 
-Open **Settings** with the **Settings** button in the top bar.
+Open **Settings** with the **Settings** button in the top bar. Settings is
+organised in two sections: **"Live gold — required"** (one key: Twelve
+Data) and **"Optional"** (the remaining keys). Each group has a
+**"Get a free key ↗"** link to the provider's official registration page.
 
 ### Which key is for what
 
-| Group                         | Used for                           |
-| ----------------------------- | ---------------------------------- |
-| Twelve Data                   | Live gold prices (XAUUSD, XAGUSD)  |
-| AllTick                       | Gold cross-check / fallback source |
-| OANDA (+ accountID)           | Gold cross-check / fallback source |
-| MarketAux                     | Market news                        |
-| FRED                          | Macro-economic data                |
-| goldApi.dev                   | Gold cross-check price             |
-| CoinGecko Demo                | Crypto cross-check price           |
-| Telegram (bot token + chatId) | Sending alerts via Telegram        |
+| Group                         | Used for                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------- |
+| Twelve Data                   | Live gold prices (XAUUSD, XAGUSD) — required for live gold                |
+| AllTick                       | Fallback (not used for charts) — currently only used by "Test connection" |
+| MarketAux                     | Market news (the app does not call this source yet)                       |
+| FRED                          | Macro-economic data (the app does not call this source yet)               |
+| goldApi.dev                   | Gold cross-check price — only used by "Test connection"                   |
+| CoinGecko Demo                | Crypto cross-check price                                                  |
+| Telegram (bot token + chatId) | Sending alerts via Telegram                                               |
+
+OANDA was removed from Settings (no longer used as a data source since 01/12/2026).
 
 Only **Twelve Data** is needed for live gold; live crypto uses Binance
 (no separate key needed for public prices). The rest are optional — the
@@ -80,8 +90,7 @@ Telegram channel.
 
 1. Paste the key into the matching group's field and click **Save**.
 2. A saved key is shown masked (last 4 characters only); identifiers such
-   as the OANDA accountID or Telegram chatId are shown in full so you can
-   verify them.
+   as the Telegram chatId are shown in full so you can verify them.
 3. Click **Test connection** to try the provider. This button only makes a
    network call once you have entered that group's keys.
 4. To remove a key, click **Delete** next to its field.
@@ -98,30 +107,42 @@ Telegram channel.
 - In the web demo build (not the desktop app), the input fields are
   disabled and no real key can be entered or saved.
 
-## 4. Choosing Demo / Live data source
+## 4. Choosing Demo / Ready / Live data source
 
-The **Demo/Live** button is in the top bar (and in the first-launch
-screen).
+The source selector (**Ready / Demo / Live**) is in the top bar (and in
+the first-launch screen). The source is decided per symbol:
 
-- **Demo:** sample data replayed from a file (Replay). All prices, signals
-  and backtest results are samples — the status bar and the Backtest panel
-  clearly say "Sample data (demo)". The **Replay** button (▶ in the left
-  toolbar) is only available in Demo mode.
+- **Ready** (default on desktop): crypto live right away via Binance; gold
+  is live if you have entered the Twelve Data key, otherwise gold uses
+  sample data (the gold cell reads "DEMO — sample data from 27/11/2026,
+  not live prices"). Saving or deleting the key only changes gold — crypto
+  is not interrupted.
+- **Demo:** every symbol uses sample data replayed from a file (Replay).
+  All prices, signals and backtest results are samples — the status bar and
+  the Backtest panel clearly say "Sample data (demo)". The **Replay**
+  button (▶ in the left toolbar) is only enabled when the selected cell is
+  on a demo source.
 - **Live:** real prices. Gold comes from Twelve Data, crypto from Binance.
   If you pick Live for gold without a Twelve Data key, the chart shows "No
   data yet" — enter the key (section 3) and try again.
+
+**Note:** alert evaluation is paused on symbols that are on a demo source
+(the status bar reads "Alerts paused (demo data)") — this applies both to
+demo symbols in Ready mode and to global Demo mode. Paper orders on demo
+symbols are labelled **DEMO** in the journal and in the confirmation
+dialog.
 
 Switching sources does not delete your rules, presets or templates.
 
 ## 5. Main screen
 
-| Area              | Contents                                                                                                           |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Top bar           | Symbol, timeframe, candle type, layout, indicators, alerts, template, Demo/Live source, language (vi/en), Settings |
-| Left toolbar      | Drawing tools, bell (alert at price), screenshot, replay                                                           |
-| Centre            | Chart grid with 1 / 2 / 4 cells                                                                                    |
-| Right panel       | 4 tabs: Watchlist · Signal stream · Alerts · Backtest                                                              |
-| Bottom status bar | Source light, latency, running alerts, server time (Vietnam time), market open/closed state, version               |
+| Area              | Contents                                                                                                                   |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Top bar           | Symbol, timeframe, candle type, layout, indicators, alerts, template, source (Ready/Demo/Live), language (vi/en), Settings |
+| Left toolbar      | Drawing tools, bell (alert at price), screenshot, replay                                                                   |
+| Centre            | Chart grid with 1 / 2 / 4 cells                                                                                            |
+| Right panel       | 4 tabs: Watchlist · Signal stream · Alerts · Backtest                                                                      |
+| Bottom status bar | Source light, latency, running alerts, server time (Vietnam time), market open/closed state, version                       |
 
 **Source light** (left of the status bar):
 

@@ -138,6 +138,8 @@ export function JournalTab() {
                 <td>
                   {trade.symbol}
                   {trade.isAdminTest && <span className="gp-alert-state"> (admin test)</span>}
+                  {/* V11-3b (D-37): lenh Paper tren ma demo ghi nhan DEMO. */}
+                  {trade.note === "DEMO" && <span className="gp-alert-state"> DEMO</span>}
                 </td>
                 <td>{sideLabel(trade.side)}</td>
                 <td>{formatPrice(trade.entryPrice)}</td>

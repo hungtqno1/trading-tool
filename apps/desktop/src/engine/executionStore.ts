@@ -156,6 +156,8 @@ export function journalTradesToCsv(trades: JournalTrade[]): string {
     "is_paper",
     "is_admin_test",
     "rule_id",
+    // V11-3b (D-37): cot note o CUOI de giu nguyen chi so cac cot cu (test dung index 15 = is_paper).
+    "note",
   ].join(",");
   const rows = trades.map((t) =>
     [
@@ -177,6 +179,7 @@ export function journalTradesToCsv(trades: JournalTrade[]): string {
       t.isPaper ? "1" : "0",
       t.isAdminTest ? "1" : "0",
       t.ruleId ?? "",
+      t.note ?? "",
     ].join(","),
   );
   return [header, ...rows].join("\n");

@@ -98,6 +98,7 @@ function makeService(
     newsPause?: NewsPauseProvider;
     atr?: number | null;
     store?: ExecutionStore;
+    isDemoSymbol?: (symbol: string) => boolean;
   } = {},
 ): Harness {
   const store = opts.store ?? new MemoryExecutionLog();
@@ -122,6 +123,7 @@ function makeService(
     getAtr14: () => atrRef.atr,
     isReliable: () => reliableRef.reliable,
     marketOpen: () => marketRef.open,
+    isDemoSymbol: opts.isDemoSymbol,
     flush: async () => {
       flushRef.count++;
     },
@@ -425,6 +427,36 @@ describe("onTick — TP/SL tu dong chot + daily loss", () => {
     expect(out.kind).toBe("rejected");
     if (out.kind !== "rejected") return;
     expect(out.code).toBe("DAILY_LOSS_LIMIT");
+  });
+});
+
+describe("V11-3b (D-37) — nhan DEMO cho lenh Paper tren ma demo", () => {
+  it("ma demo -> hop xac nhan demo=true, journal trade note DEMO", async () => {
+    const h = makeService({ isDemoSymbol: (s) => s === "XAUUSD" });
+    const out = await h.service.onAlertConfirm(confirmPayload(), xauRule(), "evt-1", NOW);
+    expect(out.kind).toBe("pending-confirm");
+    if (out.kind !== "pending-confirm") throw new Error("expected pending-confirm");
+    expect(h.service.getSnapshot().pendingConfirm?.demo).toBe(true);
+    const confirmed = await h.service.confirmIntent(out.intentId, undefined, NOW + 1000);
+    expect(confirmed.ok).toBe(true);
+    const closed = h.service.onTick("XAUUSD", 3680, NOW + 2000);
+    expect(closed).toHaveLength(1);
+    expect(closed[0]?.note).toBe("DEMO");
+    expect(h.store.listJournalTrades()[0]?.note).toBe("DEMO");
+  });
+
+  it("ma live -> demo=false, journal trade note null", async () => {
+    const h = makeService({ isDemoSymbol: () => false });
+    const out = await h.service.onAlertConfirm(confirmPayload(), xauRule(), "evt-1", NOW);
+    expect(out.kind).toBe("pending-confirm");
+    if (out.kind !== "pending-confirm") throw new Error("expected pending-confirm");
+    expect(h.service.getSnapshot().pendingConfirm?.demo).toBe(false);
+    const confirmed = await h.service.confirmIntent(out.intentId, undefined, NOW + 1000);
+    expect(confirmed.ok).toBe(true);
+    const closed = h.service.onTick("XAUUSD", 3680, NOW + 2000);
+    expect(closed).toHaveLength(1);
+    expect(closed[0]?.note).toBeNull();
+    expect(h.store.listJournalTrades()[0]?.note).toBeNull();
   });
 });
 

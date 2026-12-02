@@ -1,6 +1,7 @@
 import { useAppStore, countRunningAlerts } from "../store.js";
 import { useT } from "../i18n.js";
 import { useUpdateStore } from "../updater/updateStore.js";
+import { MISSING_TWELVE_DATA_KEY_NOTE } from "../engine/engine.js";
 
 /**
  * Nhan qua useT(); key chua co trong dictionary cua nhom A thi dung
@@ -19,16 +20,20 @@ const VN_TIME = new Intl.DateTimeFormat("vi-VN", {
   hour12: false,
 });
 
-/** Ten provider theo che do nguon (dac ta muc 2): demo = Replay, live theo ma. */
-function providerName(sourceMode: string, symbol: string): string {
-  if (sourceMode === "demo") return "Replay (demo)";
+/**
+ * Ten provider theo nguon cua tung ma (V11-3b, D-40): demo = Replay,
+ * live theo ma. Nhan "source" do engine set theo sourceFor — o mode
+ * ready, vang demo hien "Replay (demo)" chu khong phai "Twelve Data".
+ */
+function providerName(source: "demo" | "live" | undefined, symbol: string): string {
+  if (source === "demo") return "Replay (demo)";
   if (symbol === "XAUUSD" || symbol === "XAGUSD") return "Twelve Data";
   return "Binance";
 }
 
 export function StatusBar() {
   const t = useT();
-  const { sourceMode, cells, activeCellId, sourceStates, serverNowMs } = useAppStore();
+  const { cells, activeCellId, sourceStates, serverNowMs } = useAppStore();
   const openSettings = useAppStore((s) => s.openSettings);
   // Ban moi da tim thay o lan kiem tra khi mo app (FR-21, GĐ6 nhom B):
   // bam de mo man Cai dat — muc Cap nhat phan mem.
@@ -40,15 +45,29 @@ export function StatusBar() {
   const symbol = activeCell?.symbol ?? "XAUUSD";
   const state = sourceStates[symbol];
   const light = state?.light ?? "grey";
+  const isGold = symbol === "XAUUSD" || symbol === "XAGUSD";
+  // V11-3b (spec §3.1): ma vang dang demo / thieu key thi cho nut mo Cai
+  // dat dung nhom Twelve Data de nhap key live.
+  const showGoldKeyButton =
+    isGold && (state?.source === "demo" || state?.note === MISSING_TWELVE_DATA_KEY_NOTE);
   const serverTime = serverNowMs > 0 ? VN_TIME.format(new Date(serverNowMs)) : "—";
 
   return (
     <footer className="statusbar">
       <span>
         <span className={`gp-dot gp-dot--${light}`} />
-        {tx(t, "status.source", "Nguồn")}: {providerName(sourceMode, symbol)}
+        {tx(t, "status.source", "Nguồn")}: {providerName(state?.source, symbol)}
         {state?.note ? <span className="gp-status-note"> — {state.note}</span> : null}
       </span>
+      {showGoldKeyButton && (
+        <button
+          type="button"
+          className="gp-status-key-btn"
+          onClick={() => openSettings("Twelve Data")}
+        >
+          {tx(t, "settings.enterGoldKey", "Nhập key vàng live")}
+        </button>
+      )}
       <span>
         {tx(t, "status.latency", "Độ trễ")}:{" "}
         {state?.latencyMs != null ? `${state.latencyMs} ms` : "—"}
@@ -70,7 +89,7 @@ export function StatusBar() {
           role="button"
           tabIndex={0}
           style={{ cursor: "pointer", textDecoration: "underline" }}
-          onClick={openSettings}
+          onClick={() => openSettings()}
           onKeyDown={(e) => {
             if (e.key === "Enter") openSettings();
           }}
