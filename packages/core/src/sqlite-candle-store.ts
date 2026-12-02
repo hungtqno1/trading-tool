@@ -8,8 +8,13 @@ import type { HtfCandleStore, HtfTimeframe } from "./htf-store.js";
 import { isValidContractSpec } from "./contract-specs.js";
 import type { MarketSnapshotRow } from "./snapshot-fingerprint.js";
 import type { SqlJsDb, SqlRow, SqlValue } from "./sqlite-db.js";
-import { CANDLES_HTF_SCHEMA, CONTRACT_SPECS_SCHEMA } from "./sqlite-migrations.js";
+import {
+  CANDLES_HTF_SCHEMA,
+  CONTRACT_SPECS_SCHEMA,
+  CREDIT_USAGE_DAILY_SCHEMA,
+} from "./sqlite-migrations.js";
 import type { Candle } from "./types.js";
+import type { CreditUsageStore } from "./credit-ledger.js";
 
 /**
  * CandleStore ben bang SQLite (sql.js) — Giai doan 6, nhom C
@@ -94,6 +99,14 @@ export function ensureHtfSchema(db: SqlJsDb): void {
  */
 export function ensureContractSpecsSchema(db: SqlJsDb): void {
   db.exec(CONTRACT_SPECS_SCHEMA);
+}
+
+/**
+ * DDL bang credit_usage_daily (V11-3 §3.2, L-07) — import tu
+ * sqlite-migrations.ts (nguon that duy nhat), KHONG copy DDL lan nua.
+ */
+export function ensureCreditUsageSchema(db: SqlJsDb): void {
+  db.exec(CREDIT_USAGE_DAILY_SCHEMA);
 }
 
 /**
@@ -509,6 +522,49 @@ export class SqlJsCandleStore implements CandleStore {
       .map(toContractSpec)
       .filter((s) => isValidContractSpec(s));
   }
+
+  // ---- Credit usage theo ngay (V11-3 §3.2, L-07) ----
+
+  /**
+   * Doc so credit da dung cua provider trong ngay (khoa YYYY-MM-DD
+   * UTC); 0 khi chua co dong. Tu tao bang neu chua co.
+   */
+  loadCreditUsage(provider: string, day: string): number {
+    ensureCreditUsageSchema(this.db);
+    const row = this.db.get(`SELECT used FROM credit_usage_daily WHERE provider = ? AND day = ?`, [
+      provider,
+      day,
+    ]);
+    return row === null ? 0 : num(row["used"]);
+  }
+
+  /**
+   * Ghi de so credit da dung cua provider trong ngay (INSERT OR
+   * REPLACE). Tu tao bang neu chua co.
+   */
+  saveCreditUsage(provider: string, day: string, used: number): void {
+    ensureCreditUsageSchema(this.db);
+    this.db.run(
+      `INSERT OR REPLACE INTO credit_usage_daily (provider, day, used) VALUES (?, ?, ?)`,
+      [provider, day, used],
+    );
+  }
+
+  /**
+   * Xoa cac ngay cu hon cutoffDayUtc (khoa YYYY-MM-DD, so sanh chuoi
+   * — dung vi dinh dang ngay co dinh). Tra ve so dong da xoa.
+   * V11-3: giu 30 ngay gan nhat (goi o openDesktopStorage).
+   */
+  pruneCreditUsage(cutoffDayUtc: string): number {
+    ensureCreditUsageSchema(this.db);
+    return this.db.run(`DELETE FROM credit_usage_daily WHERE day < ?`, [cutoffDayUtc]);
+  }
+
+  /** Xoa toan bo nhat ky credit (chi dung cho test / reset). */
+  clearCreditUsage(): void {
+    ensureCreditUsageSchema(this.db);
+    this.db.run(`DELETE FROM credit_usage_daily`);
+  }
 }
 
 /**
@@ -570,6 +626,29 @@ export class SqlJsContractSpecStore implements ContractSpecStore {
 
   list(): ContractSpec[] {
     return this.store.listContractSpecs();
+  }
+}
+
+/**
+ * Adapter CreditUsageStore tren SqlJsCandleStore (V11-3 §3.2, L-07)
+ * — ly do nhu SqlJsHtfStore: 1 class khong the implement ca
+ * CandleStore lan CreditUsageStore cung luc (ten method trung nhau
+ * nhung khac chu ky). Method that (load/save/pruneCreditUsage) van
+ * nam tren SqlJsCandleStore theo thiet ke; adapter chi chuyen tiep.
+ */
+export class SqlJsCreditUsageStore implements CreditUsageStore {
+  constructor(private readonly store: SqlJsCandleStore) {}
+
+  load(providerId: string, dayUtc: string): number {
+    return this.store.loadCreditUsage(providerId, dayUtc);
+  }
+
+  save(providerId: string, dayUtc: string, used: number): void {
+    this.store.saveCreditUsage(providerId, dayUtc, used);
+  }
+
+  clear(): void {
+    this.store.clearCreditUsage();
   }
 }
 

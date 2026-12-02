@@ -87,6 +87,19 @@ function toTwelveDataDatetime(ms: number): string {
   );
 }
 
+/**
+ * So huu han tu gia tri response (number hoac chuoi so — /quote tra
+ * so dang chuoi). Tra null khi khong phai so huu han (thieu / rac).
+ */
+function toFiniteNumber(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string") {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
 function throwIfErrorPayload(data: unknown): void {
   const obj = data as { code?: unknown; message?: unknown } | null;
   if (obj && typeof obj === "object" && typeof obj.code === "number") {
@@ -329,6 +342,69 @@ export class TwelveDataProvider implements IMarketDataProvider {
     const ms = typeof datetime === "string" ? parseTwelveDataDatetime(datetime) : Number.NaN;
     if (!Number.isFinite(ms)) {
       throw new Error("[twelvedata] Phuong thuc /quote tra ve khong hop le");
+    }
+    return ms;
+  }
+
+  /**
+   * Gia spot moi nhat qua /quote (V11-3, D-33 — poller bac XAGUSD).
+   * 1 credit/call. Parse theo tai lieu Twelve Data /quote: `close`
+   * (chuoi so) -> tick.last; `timestamp` (Unix giay) -> tick.ts,
+   * du phong `datetime` theo UTC nhu serverTime (ADR-0025).
+   * `bid`/`ask` chi co khi response mang (so huu han) — /quote cho
+   * vang thuong khong co bid/ask (giong WS price event, L2) nen
+   * tick co the chi co last; Hub giu bid/ask cu khi tick khong mang.
+   * Di qua fetchImpl da throttle cua engine (hang doi credit V11-1b).
+   *
+   * GHI CHU (O-V11-3-1): TEN TRUONG CHUA XAC MINH LIVE (chua co key
+   * khi code) — code theo tai lieu + interface QuoteResponse cua
+   * client chinh thuc (close/datetime/timestamp/volume); xac minh
+   * live o lan do M7 sau merge (can key live Founder cap nhu lan L2).
+   * Neu /quote khong tra `close` cho XAG/USD thi dung truong gia
+   * tuong duong ma tai lieu ghi ro — KHONG doan ten truong, KHONG
+   * parse mo. Tick khong mang volume (volume /quote la tich luy
+   * ngay, khong phai volume phut — poller khong cong vao nen).
+   */
+  async latestQuote(symbol: string): Promise<Tick> {
+    const key = await this.getKey();
+    const url =
+      `${this.restBase}/quote?symbol=${encodeURIComponent(toApiSymbol(symbol))}` +
+      `&interval=1min&timezone=UTC&apikey=${encodeURIComponent(key)}`;
+    const data = await fetchJson(this.fetchImpl, url);
+    throwIfErrorPayload(data);
+    const q = data as {
+      close?: unknown;
+      bid?: unknown;
+      ask?: unknown;
+      timestamp?: unknown;
+      datetime?: unknown;
+    };
+    const last = toFiniteNumber(q.close);
+    if (last === null) {
+      throw new Error("[twelvedata] Phuong thuc /quote tra ve khong hop le (thieu close)");
+    }
+    const ts = this.quoteTimestamp(q);
+    const tick: Tick = { symbol, ts, last };
+    const bid = toFiniteNumber(q.bid);
+    if (bid !== null) tick.bid = bid;
+    const ask = toFiniteNumber(q.ask);
+    if (ask !== null) tick.ask = ask;
+    return tick;
+  }
+
+  /**
+   * Moc thoi gian cua 1 response /quote (epoch ms) — cung cach sua
+   * mui gio cua serverTime (ADR-0025): uu tien `timestamp` (Unix
+   * giay), du phong `datetime` (da xin theo UTC). Throw khi ca 2
+   * deu khong dung duoc — khong doan gio.
+   */
+  private quoteTimestamp(q: { timestamp?: unknown; datetime?: unknown }): number {
+    const tsSeconds = toFiniteNumber(q.timestamp);
+    if (tsSeconds !== null) return tsSeconds * 1000;
+    const datetime = q.datetime;
+    const ms = typeof datetime === "string" ? parseTwelveDataDatetime(datetime) : Number.NaN;
+    if (!Number.isFinite(ms)) {
+      throw new Error("[twelvedata] Phuong thuc /quote tra ve khong hop le (thieu timestamp)");
     }
     return ms;
   }

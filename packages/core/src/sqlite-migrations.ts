@@ -32,11 +32,16 @@ import type { SqlJsDb } from "./sqlite-db.js";
  * IF NOT EXISTS) roi toi V2. Du lieu M1 cu giu nguyen.
  *
  * KHONG luu API key/secret/token trong SQLite (quy tac 9, NFR-08):
- * khong cot nao trong 7 bang G1 + 2 bang V2 chua key.
+ * khong cot nao trong 7 bang G1 + 2 bang V2 + 1 bang V3 chua key.
+ *
+ * V11-3 (ADR-0045 §3): them migration v3 — bang credit_usage_daily
+ * (L-07/D-43). DB nguoi dung hien tai co user_version = 2 (sau
+ * V11-1b); migrateToLatest len 3 chi them bang moi, giu nguyen
+ * du lieu cu (M1, HTF, contract specs).
  */
 
-/** Version schema moi nhat ma code nay biet (V11-1b: G1 + V2). */
-export const LATEST_SCHEMA_VERSION = 2;
+/** Version schema moi nhat ma code nay biet (V11-3: G1 + V2 + V3). */
+export const LATEST_SCHEMA_VERSION = 3;
 
 /** Version cua migration G1 (7 bang §G1). */
 export const G1_SCHEMA_VERSION = 1;
@@ -44,8 +49,14 @@ export const G1_SCHEMA_VERSION = 1;
 /** Version cua migration V2 (2 bang V11-1b §1.2–§1.3). */
 export const V2_SCHEMA_VERSION = 2;
 
+/** Version cua migration V3 (1 bang V11-3 §3.2 — L-07). */
+export const V3_SCHEMA_VERSION = 3;
+
 /** Ten 2 bang V2 — dung de kiem tra su ton tai sau migration (R7). */
 export const V2_TABLES: readonly string[] = ["candles_htf", "contract_specs"];
+
+/** Ten bang V3 — dung de kiem tra su ton tai sau migration (R7). */
+export const V3_TABLES: readonly string[] = ["credit_usage_daily"];
 
 /** Ten 7 bang G1 — dung de kiem tra su ton tai sau migration (R7 M-01). */
 export const G1_TABLES: readonly string[] = [
@@ -254,8 +265,42 @@ DROP TABLE IF EXISTS candles_htf;
 `,
 };
 
-/** Danh sach migration theo thu tu version tang dan (G1 roi V2). */
-export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [G1_MIGRATION, V2_MIGRATION];
+/**
+ * DDL bang credit_usage_daily (V11-3 §3.2, L-07/D-43) — NGUON THAT
+ * DUY NHAT. sqlite-candle-store.ts import hang nay cho
+ * ensureCreditUsageSchema(), KHONG copy DDL lan nua (§1.4 V11-1b).
+ * Khoa chinh (provider, day): 1 dong / provider / ngay UTC (khop
+ * day key cua CreditLedger). Khong cot nao chua key/secret/token.
+ */
+export const CREDIT_USAGE_DAILY_SCHEMA = `
+CREATE TABLE IF NOT EXISTS credit_usage_daily (
+  provider TEXT NOT NULL,
+  day TEXT NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (provider, day)
+);
+`;
+
+/**
+ * Migration v3 — 1 bang V11-3 (thiet ke R3 V11-3 §3.2).
+ * down chi drop bang moi — khong dong vao bang cu (G1/V2,
+ * candles_m1, alert_events, bang GD8).
+ */
+export const V3_MIGRATION: SchemaMigration = {
+  version: 3,
+  name: "v11-3-credit-usage-daily",
+  up: CREDIT_USAGE_DAILY_SCHEMA,
+  down: `
+DROP TABLE IF EXISTS credit_usage_daily;
+`,
+};
+
+/** Danh sach migration theo thu tu version tang dan (G1 roi V2 roi V3). */
+export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
+  G1_MIGRATION,
+  V2_MIGRATION,
+  V3_MIGRATION,
+];
 
 export interface MigrationResult {
   /** Version truoc khi chay. */

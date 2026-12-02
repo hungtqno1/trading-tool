@@ -196,6 +196,108 @@
   text-overflow: ellipsis;
 }
 
+/* V11-3 §4.4 (R3 quyet): phan biet 2 loai thong bao bang mau popup
+   trong app — PRE thiet lap dat chuan = vang, canh bao dieu kien =
+   xanh. Class vang duoc dinh nghia ngay o V11-3 nhung moi ap dung
+   o V11-4a cung PRE (o V11-3 chi co canh bao dieu kien). Toast he
+   dieu hanh + Telegram khong co mau nen chi phan biet bang chu. */
+.gp-notif--decision {
+  border-color: #d4a017;
+  background: #3a2f10;
+  color: #ffe9a8;
+}
+
+.gp-notif--condition {
+  border-color: #3b82f6;
+  background: #12233d;
+  color: #cfe4ff;
+}
+
+/* Decision Panel V11-3 (tab Quyet dinh) — chi WAIT + du lieu that. */
+.gp-decision {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+
+.gp-decision-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gp-decision-symbol {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.gp-decision-tf {
+  color: var(--text-muted);
+}
+
+.gp-decision-price {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.gp-decision-source,
+.gp-decision-market {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.gp-decision-wait {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.gp-decision-wait-title {
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+
+.gp-decision-wait-explain {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.gp-decision-section-title {
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+
+.gp-decision-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: 13px;
+}
+
+.gp-decision-label {
+  color: var(--text-muted);
+}
+
+.gp-decision-value {
+  color: var(--text);
+  text-align: right;
+}
+
+.gp-decision-note {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 2px 0;
+}
+
 /* Watchlist + luong tin hieu (RightPanel). */
 .gp-watchlist {
   display: flex;

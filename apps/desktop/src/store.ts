@@ -4,6 +4,10 @@ import type { AlertEvent, AlertRule, AlertState } from "@goldpulse/alerts";
 import { RuleStore } from "@goldpulse/alerts";
 import type { AlertLogEntry } from "@goldpulse/alerts";
 import { getIndicator, MAX_INDICATORS_PER_CHART } from "@goldpulse/indicators";
+import type { DecisionPanelView } from "./engine/decision-panel-view.js";
+
+/** Loai thong bao popup trong app (V11-3 §4.4, R3 quyet): PRE thiet lap dat chuan = vang, canh bao dieu kien = xanh. */
+export type NoticeKind = "info" | "condition" | "decision";
 
 export type CandleType = "candles" | "heikin-ashi" | "line";
 export type LayoutMode = 1 | 2 | 4;
@@ -137,6 +141,10 @@ interface AppState {
   libraryOpen: boolean;
   settingsInstanceId: string | null; // instanceId dang sua, null = dong
   notice: string | null;
+  /** Loai popup hien tai (mau): "info" mac dinh, "condition" xanh, "decision" vang. */
+  noticeKind: NoticeKind;
+  /** View-model Decision Panel theo symbol (V11-3 §4.2) — engine cap nhat 1 lan/giay. */
+  decisionPanels: Record<string, DecisionPanelView>;
   rightOpen: boolean;
   rightTab: RightTab;
   firstRunAck: boolean;
@@ -181,7 +189,9 @@ interface AppState {
   closeLibrary(): void;
   openIndicatorSettings(instanceId: string): void;
   closeIndicatorSettings(): void;
-  setNotice(msg: string | null): void;
+  setNotice(msg: string | null, kind?: NoticeKind): void;
+  /** Dat/xoa view Decision Panel cua 1 ma (null = xoa khi dung ma). */
+  setDecisionPanel(symbol: string, view: DecisionPanelView | null): void;
   setRightOpen(open: boolean): void;
   setRightTab(t: RightTab): void;
   ackFirstRun(): void;
@@ -246,6 +256,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
   libraryOpen: false,
   settingsInstanceId: null,
   notice: null,
+  noticeKind: "info",
+  decisionPanels: {},
   rightOpen: true,
   rightTab: "watchlist",
   firstRunAck: readAck(),
@@ -400,7 +412,15 @@ export const useAppStore = create<AppState>()((set, get) => ({
   closeLibrary: () => set({ libraryOpen: false }),
   openIndicatorSettings: (settingsInstanceId) => set({ settingsInstanceId }),
   closeIndicatorSettings: () => set({ settingsInstanceId: null }),
-  setNotice: (notice) => set({ notice }),
+  setNotice: (notice, kind) =>
+    set({ notice, noticeKind: notice === null ? "info" : (kind ?? "info") }),
+  setDecisionPanel: (symbol, view) =>
+    set((s) => {
+      const next = { ...s.decisionPanels };
+      if (view === null) delete next[symbol];
+      else next[symbol] = view;
+      return { decisionPanels: next };
+    }),
   setRightOpen: (rightOpen) => set({ rightOpen }),
   setRightTab: (rightTab) => set({ rightTab }),
   ackFirstRun: () => {

@@ -6,6 +6,7 @@ import { getEngine } from "../engine/engine.js";
 import { BacktestPanel } from "./BacktestPanel.js";
 import { OrdersTab } from "./OrdersTab.js";
 import { JournalTab } from "./JournalTab.js";
+import { DecisionPanel } from "./DecisionPanel.js";
 import { createIndicatorEngine, getDef, getIndicator } from "@goldpulse/indicators";
 import type { IndicatorEngine } from "@goldpulse/indicators";
 import type { IndicatorDef } from "@goldpulse/core";
@@ -722,7 +723,7 @@ export function RightPanel() {
           className={rightTab === "signals" ? "active" : ""}
           onClick={() => setRightTab("signals")}
         >
-          {tx(t, "panel.signals", "Luồng tín hiệu")}
+          {tx(t, "panel.decision", "Quyết định")}
         </button>
         <button
           className={rightTab === "alerts" ? "active" : ""}
@@ -770,7 +771,11 @@ export function RightPanel() {
         )}
         {rightTab === "signals" &&
           (activeCell ? (
-            <SignalsTable cell={activeCell} />
+            <>
+              {/* V11-3 §4.1: Decision Panel la muc tren cung cua tab (khong them tab thu 7); duoi la SignalsTable hien co. */}
+              <DecisionPanel symbol={activeCell.symbol} />
+              <SignalsTable cell={activeCell} />
+            </>
           ) : (
             <p>{tx(t, "chrome.noIndicators", "Chưa thêm chỉ báo")}</p>
           ))}

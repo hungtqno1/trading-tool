@@ -2,16 +2,20 @@ import {
   HTF_RETENTION_DAYS,
   InMemoryCandleStore,
   InMemoryContractSpecStore,
+  InMemoryCreditUsageStore,
   InMemoryHtfStore,
   SqlJsCandleStore,
   SqlJsContractSpecStore,
+  SqlJsCreditUsageStore,
   SqlJsHtfStore,
   createSqlJsDb,
   loadSqlJs,
   migrateToLatest,
   retentionCutoff,
+  utcDayKey,
   type CandleStore,
   type ContractSpecStore,
+  type CreditUsageStore,
   type HtfCandleStore,
   type HtfTimeframe,
   type LoadSqlJsOptions,
@@ -125,6 +129,8 @@ export interface DesktopStorage {
   htf: HtfCandleStore;
   /** Kho thong so hop dong (V11-1b §7.3) — SQLite hoac bo nho. */
   contractSpecs: ContractSpecStore;
+  /** Kho nhat ky credit theo ngay (V11-3 §3.2, L-07) — SQLite hoac bo nho. */
+  creditUsage: CreditUsageStore;
   alertLog: AlertLog;
   /** Kho lenh/vi the/journal/risk (GD8) — SQLite hoac bo nho. */
   execution: ExecutionStore;
@@ -164,6 +170,7 @@ function memoryStorage(note: string): DesktopStorage {
     candles: new InMemoryCandleStore(),
     htf: new InMemoryHtfStore(),
     contractSpecs: new InMemoryContractSpecStore(),
+    creditUsage: new InMemoryCreditUsageStore(),
     alertLog: new AlertLog(),
     execution: new MemoryExecutionLog(),
     killSwitchStore: new MemoryKillSwitchStore(),
@@ -204,9 +211,12 @@ export async function openDesktopStorage(
     // Loi migration -> roi vao catch -> fallback bo nho (khong throw).
     migrateToLatest(db);
     const candles = new SqlJsCandleStore(db);
-    const pruned = candles.prune(retentionCutoff(opts.nowMs ?? Date.now()));
-    // V11-1b §3.3: prune HTF theo tung khung (H1 1 nam / H4 2 nam / D1 5 nam).
     const nowMs = opts.nowMs ?? Date.now();
+    const pruned = candles.prune(retentionCutoff(nowMs));
+    // V11-3 §3.2 (L-07): prune nhat ky credit — giu 30 ngay gan nhat
+    // (hom nay + 29 ngay truoc); du cho doi chieu M7 + chan doan.
+    candles.pruneCreditUsage(utcDayKey(nowMs - 29 * 86_400_000));
+    // V11-1b §3.3: prune HTF theo tung khung (H1 1 nam / H4 2 nam / D1 5 nam).
     const htfTfs: HtfTimeframe[] = ["H1", "H4", "D1"];
     for (const tf of htfTfs) {
       candles.pruneHtf(tf, retentionCutoff(nowMs, HTF_RETENTION_DAYS[tf]));
@@ -221,6 +231,7 @@ export async function openDesktopStorage(
       candles,
       htf: new SqlJsHtfStore(candles),
       contractSpecs: new SqlJsContractSpecStore(candles),
+      creditUsage: new SqlJsCreditUsageStore(candles),
       alertLog,
       execution: new SqlJsExecutionLog(db),
       killSwitchStore: new SqlKillSwitchStore(db),

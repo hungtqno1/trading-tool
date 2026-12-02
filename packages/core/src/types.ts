@@ -61,6 +61,15 @@ export interface IMarketDataProvider {
   history(symbol: string, tf: HistoryTimeframe, from: number, to: number): Promise<Candle[]>;
   /** Gio server — dung de dong bo dong ho dem nguoc (NFR-07, lech <= 1s). */
   serverTime(): Promise<number>;
+  /**
+   * V11-3 (D-33): gia spot moi nhat cua 1 ma qua REST (Twelve Data
+   * /quote — 1 credit/call). TUY CHON: chi provider nao can poll
+   * moi cai dat (o V11-3 chi Twelve Data, cho poller bac XAGUSD).
+   * Tra Tick co last = gia dong, bid/ask neu co, ts = gio server
+   * luc quote (epoch ms). Throw khi khong co key / loi mang /
+   * response khong hop le (khong tra gia doan).
+   */
+  latestQuote?(symbol: string): Promise<Tick>;
   status$: ObservableLike<ProviderStatus>;
 }
 
