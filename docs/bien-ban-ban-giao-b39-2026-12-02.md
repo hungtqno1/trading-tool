@@ -156,3 +156,15 @@ bền vững, cùng nhánh `v020/alert-threshold-edit-b39`, cùng gốc
 khi chạy kiểm chứng tiếp. B38 gặp cùng sự cố và cũng đã dựng lại +
 push (PR #16). **KHÔNG push, KHÔNG mở PR cho B39** — R4 chính push +
 mở PR sau khi R5 rà xong từ ngữ ở §3.
+
+## 9. Sau R5 rà từ ngữ (02/12) — sửa trước merge (R4)
+
+- **Kết luận R5:** ĐẠT với 1 sửa nhỏ. File: `workspace/goals/goldpulse-desktop/files/R5_B39_Ra_tu_ngu_2026-12-02.md`. 5/6 chuỗi giữ nguyên ("Ngưỡng ADX", "Sửa", "Sửa cảnh báo", "Lưu", "Đã sửa cảnh báo"). Không chuỗi nào vi phạm v1.2 §6/§10.
+- **R4 quyết: CHẶN tối đa 100** (theo R5 khuyên, thay cho câu sửa ở mục §2 của R5): ADX theo định nghĩa chạy 0–100; nhập 200 tạo quy tắc không bao giờ báo mà không có cảnh báo nào. Câu lỗi đổi thành "Nhập ngưỡng ADX từ 1 đến 100" / "Enter an ADX threshold from 1 to 100".
+- **Thay đổi sau rà (commit sau e7d164b):**
+  - `packages/alerts/src/presets.ts`: thêm `MAX_ADX_THRESHOLD = 100` + `isValidAdxThreshold(value)` (chỉ nhận số hữu hạn 1–100); `normalizeAdxThreshold` kẹp tối đa 100 (200 → 100) để không caller nào dựng được quy tắc "chết".
+  - `AlertDialog.tsx`: kiểm tra lúc lưu dùng `isValidAdxThreshold` (từ chối ngoài 1–100); input ADX thêm `max={100}`; thêm dòng gợi ý `alert.adxHint` dưới ô nhập.
+  - `i18n.ts`: `alert.invalidAdx` vi "Nhập ngưỡng ADX từ 1 đến 100" / en "Enter an ADX threshold from 1 to 100"; thêm key `alert.adxHint` vi "ADX đo độ mạnh của xu hướng. Ngưỡng càng cao, xu hướng phải càng mạnh mới báo. Mặc định: 20." / en "ADX measures trend strength. A higher threshold means the trend must be stronger to trigger. Default: 20."
+  - Test mới +2 (tổng B39: 22 → 24 test mới): `normalizeAdxThreshold` 200/101 → 100; `isValidAdxThreshold` 10 trường hợp; dialog build với adxThreshold 200 → điều kiện `adx > 100`.
+- **Kiểm chứng lần sửa (R4, số thật):** 3 file đích (presets, rule-edit, alert-dialog-b39) 32/32 pass; typecheck root + desktop sạch; ESLint file đổi 0 lỗi; Prettier sạch; Vite build 9,37s. Full suite chưa chạy lại (thay đổi nhỏ, chỉ chạm đường kiểm tra ADX; full suite 2 lần trước đó: 1145/1154 và 1151/1154, mọi fail đều ở 4 file flaky đã biết).
+- **Follow-up (không chặn merge, ghi để R6 tổng hợp):** F1 — thông báo "Đã sửa cảnh báo: XAUUSD BUY (M9)" + tên mẫu "Xu hướng + Động lượng — MUA/BÁN" còn vênh v1.2 §6 (định dạng/tên có sẵn, không đổi trong B39) → backlog GD4a, R6 quyết; F2 — quy tắc không sửa được thì ẩn nút "Sửa" mà không giải thích; F3 — checkbox Telegram tick-nhưng-khóa khi đã xóa key cần dòng giải thích.

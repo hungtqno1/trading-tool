@@ -62,6 +62,15 @@ describe("buildTrendMomentumRule — nguong ADX (B39 A)", () => {
     });
     expect(rule.conditions[3]).toEqual({ left: "adx.adx", op: ">", right: 20 });
   });
+
+  it("adxThreshold 200 thi kep ve 100, khong tao quy tac 'chet' (R5 ra B39)", () => {
+    const rule = buildTrendMomentumRule({
+      ...BASE,
+      channels: [...BASE.channels],
+      adxThreshold: 200,
+    });
+    expect(rule.conditions[3]).toEqual({ left: "adx.adx", op: ">", right: 100 });
+  });
 });
 
 describe("editRulePatch (B39 B)", () => {

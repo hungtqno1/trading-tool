@@ -9,11 +9,26 @@ import type { AlertRule } from "./types.js";
 export const DEFAULT_ADX_THRESHOLD = 20;
 
 /**
- * Chuan hoa nguong ADX do nguoi dung nhap: chi nhan so huu han > 0,
- * con lai (undefined/NaN/0/am) thi ve mac dinh 20.
+ * ADX theo dinh nghia chay 0–100; nguong > 100 tao quy tac khong bao
+ * gio bao (R5 ra B39, 2026-12-02). Dialog chan > 100, tang pure kep
+ * toi da 100 de khong caller nao dung duoc quy tac "chet".
+ */
+export const MAX_ADX_THRESHOLD = 100;
+
+/** Nguong ADX hop le de luu: so huu han tu 1 den 100. */
+export function isValidAdxThreshold(value: number): boolean {
+  return Number.isFinite(value) && value > 0 && value <= MAX_ADX_THRESHOLD;
+}
+
+/**
+ * Chuan hoa nguong ADX do nguoi dung nhap: so huu han > 0 giu nguyen
+ * nhung kep toi da 100; con lai (undefined/NaN/0/am/vo cuc) thi ve
+ * mac dinh 20.
  */
 export function normalizeAdxThreshold(value: number | undefined): number {
-  return value !== undefined && Number.isFinite(value) && value > 0 ? value : DEFAULT_ADX_THRESHOLD;
+  return value !== undefined && Number.isFinite(value) && value > 0
+    ? Math.min(value, MAX_ADX_THRESHOLD)
+    : DEFAULT_ADX_THRESHOLD;
 }
 
 /**

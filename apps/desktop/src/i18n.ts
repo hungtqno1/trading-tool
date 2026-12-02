@@ -159,7 +159,9 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "alert.cancelBtn": "Hủy",
     "alert.created": "Đã tạo cảnh báo",
     "alert.adxThreshold": "Ngưỡng ADX",
-    "alert.invalidAdx": "Nhập ngưỡng ADX là số > 0",
+    "alert.adxHint":
+      "ADX đo độ mạnh của xu hướng. Ngưỡng càng cao, xu hướng phải càng mạnh mới báo. Mặc định: 20.",
+    "alert.invalidAdx": "Nhập ngưỡng ADX từ 1 đến 100",
     "alert.editRule": "Sửa",
     "alert.editTitle": "Sửa cảnh báo",
     "alert.save": "Lưu",
@@ -397,7 +399,9 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "alert.cancelBtn": "Cancel",
     "alert.created": "Alert created",
     "alert.adxThreshold": "ADX threshold",
-    "alert.invalidAdx": "Enter an ADX threshold greater than 0",
+    "alert.adxHint":
+      "ADX measures trend strength. A higher threshold means the trend must be stronger to trigger. Default: 20.",
+    "alert.invalidAdx": "Enter an ADX threshold from 1 to 100",
     "alert.editRule": "Edit",
     "alert.editTitle": "Edit alert",
     "alert.save": "Save",

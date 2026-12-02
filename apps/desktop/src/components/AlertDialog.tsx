@@ -9,6 +9,7 @@ import {
   createPriceRule as createPresetPriceRule,
   createTrendMomentumRules,
   draftRuleEdit,
+  isValidAdxThreshold,
   normalizeAdxThreshold,
   suggestSlTp,
   suggestSlTpForRule,
@@ -445,9 +446,10 @@ export function AlertDialog() {
     };
     let rule: AlertRule | null = null;
     if (preset === "trend-buy" || preset === "trend-sell") {
-      // B39: nguong ADX nhap sai thi bao loi, khong lang le ve 20.
-      if (!Number.isFinite(adxNum) || adxNum <= 0) {
-        setError(tx(t, "alert.invalidAdx", "Nhập ngưỡng ADX là số > 0"));
+      // B39 + R5: ngưỡng ADX chỉ nhận 1–100 (ADX chạy 0–100); nhập sai
+      // thì báo lỗi, không lặng lẽ về 20, không tạo quy tắc "chết".
+      if (!isValidAdxThreshold(adxNum)) {
+        setError(tx(t, "alert.invalidAdx", "Nhập ngưỡng ADX từ 1 đến 100"));
         return;
       }
       rule = buildTrendMomentumRule({
@@ -557,11 +559,19 @@ export function AlertDialog() {
                   type="number"
                   inputMode="decimal"
                   min={1}
+                  max={100}
                   value={adxInput}
                   onChange={(e) => setAdxInput(e.target.value)}
                 />
               </label>
             </div>
+            <p className="gp-alert-note">
+              {tx(
+                t,
+                "alert.adxHint",
+                "ADX đo độ mạnh của xu hướng. Ngưỡng càng cao, xu hướng phải càng mạnh mới báo. Mặc định: 20.",
+              )}
+            </p>
           </>
         )}
 

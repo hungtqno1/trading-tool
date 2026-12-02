@@ -2,7 +2,9 @@
 
 Ngày: 2026-12-02. Trạng thái: đã triển khai trên nhánh
 `v020/alert-threshold-edit-b39` (từ main `e3db981`, commit 90136e1),
-chưa push, chưa mở PR, chờ R5 rà từ ngữ + R7 QC + CI Windows.
+đã push (remote 0672c03 + bổ sung sau R5 rà), draft PR #18 đã mở;
+R5 rà xong (ĐẠT, đã sửa theo — chặn ADX tối đa 100 + gợi ý ADX),
+R7 QC ĐẠT 98/100 — chờ CI xanh, R6 quyết merge.
 Lệnh: Founder quyết D-31 (02/12, vào bản v0.2.0 ngày 04/12, làm CẢ A+B
 theo R4 khuyên). Cơ sở: chẩn đoán B39 của R4 (02/12).
 
@@ -183,3 +185,8 @@ bền vững, cùng nhánh `v020/alert-threshold-edit-b39`, cùng gốc
 90136e1), làm lại toàn bộ thay đổi và commit ngay (`7ada0bd`) trước
 khi chạy kiểm chứng tiếp. B38 gặp cùng sự cố và cũng đã dựng lại +
 push (PR #16).
+
+## 7. Bổ sung sau R5 rà từ ngữ (02/12, trước merge)
+
+- R5 kết luận ĐẠT với 1 sửa nhỏ (5/6 chuỗi giữ nguyên). R4 quyết chặn ADX tối đa 100 theo R5 khuyên: thêm `MAX_ADX_THRESHOLD = 100` + `isValidAdxThreshold` (1–100), `normalizeAdxThreshold` kẹp tối đa 100; `alert.invalidAdx` thành "Nhập ngưỡng ADX từ 1 đến 100" / "Enter an ADX threshold from 1 to 100"; input `max={100}`; thêm dòng gợi ý `alert.adxHint` (vi/en theo R5).
+- Follow-up không chặn merge (ghi ở biên bản §9): F1 (BUY trong thông báo + tên mẫu MUA/BÁN vênh §6 — backlog GD4a), F2 (nút "Sửa" ẩn không giải thích), F3 (checkbox Telegram tick-nhưng-khóa cần dòng giải thích).

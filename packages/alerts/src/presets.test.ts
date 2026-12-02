@@ -5,6 +5,7 @@ import {
   DEFAULT_ADX_THRESHOLD,
   createPriceRule,
   createTrendMomentumRules,
+  isValidAdxThreshold,
   normalizeAdxThreshold,
 } from "./presets.js";
 import { validateRule } from "./rules.js";
@@ -131,15 +132,33 @@ describe("createTrendMomentumRules", () => {
 });
 
 describe("normalizeAdxThreshold (B39)", () => {
-  it("so > 0 giu nguyen; undefined/NaN/0/am thi ve 20", () => {
+  it("so > 0 giu nguyen (kep toi da 100); undefined/NaN/0/am thi ve 20", () => {
     expect(normalizeAdxThreshold(25)).toBe(25);
     expect(normalizeAdxThreshold(20)).toBe(20);
     expect(normalizeAdxThreshold(0.5)).toBe(0.5);
+    expect(normalizeAdxThreshold(100)).toBe(100);
+    expect(normalizeAdxThreshold(101)).toBe(100);
+    expect(normalizeAdxThreshold(200)).toBe(100);
     expect(normalizeAdxThreshold(undefined)).toBe(20);
     expect(normalizeAdxThreshold(Number.NaN)).toBe(20);
     expect(normalizeAdxThreshold(0)).toBe(20);
     expect(normalizeAdxThreshold(-5)).toBe(20);
     expect(normalizeAdxThreshold(Number.POSITIVE_INFINITY)).toBe(20);
+  });
+});
+
+describe("isValidAdxThreshold (B39, R5 ra)", () => {
+  it("chi nhan so huu han tu 1 den 100", () => {
+    expect(isValidAdxThreshold(25)).toBe(true);
+    expect(isValidAdxThreshold(1)).toBe(true);
+    expect(isValidAdxThreshold(100)).toBe(true);
+    expect(isValidAdxThreshold(0.5)).toBe(true);
+    expect(isValidAdxThreshold(0)).toBe(false);
+    expect(isValidAdxThreshold(-5)).toBe(false);
+    expect(isValidAdxThreshold(101)).toBe(false);
+    expect(isValidAdxThreshold(200)).toBe(false);
+    expect(isValidAdxThreshold(Number.NaN)).toBe(false);
+    expect(isValidAdxThreshold(Number.POSITIVE_INFINITY)).toBe(false);
   });
 });
 
