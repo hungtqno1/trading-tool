@@ -53,12 +53,26 @@ export function formatDayMonthYear(ts: number): string {
 /**
  * Nhan demo co ngay fixture (V11-3b, spec §2.2 + R3 §3.1): ngay lay tu
  * timestamp nen dau tien trong CSV, KHONG hard-code — fixture doi ngay
- * thi nhan doi theo. Dinh dang ngay dd/MM/yyyy ca hai ngon ngu.
+ * thi nhan doi theo.
+ *
+ * V11-4a (N1): nhanh en dung dinh dang "27 Nov 2026" (Intl en-GB, UTC)
+ * thay vi dd/MM/yyyy — ngay <= 12 khong doc nguoc duoc (vd. 05/06/2026
+ * -> "5 Jun 2026"). Nhanh vi giu nguyen dd/MM/yyyy.
  */
 export function formatDemoDateLabel(candles: readonly Candle[], language: "vi" | "en"): string {
   const firstTs = candles[0]?.ts;
+  if (language === "en") {
+    const date =
+      firstTs !== undefined
+        ? new Intl.DateTimeFormat("en-GB", {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+            timeZone: "UTC",
+          }).format(new Date(firstTs))
+        : "—";
+    return `DEMO — sample data from ${date}, not live prices`;
+  }
   const date = firstTs !== undefined ? formatDayMonthYear(firstTs) : "—";
-  return language === "en"
-    ? `DEMO — sample data from ${date}, not live prices`
-    : `DEMO — dữ liệu mẫu ngày ${date}, không phải giá live`;
+  return `DEMO — dữ liệu mẫu ngày ${date}, không phải giá live`;
 }

@@ -106,6 +106,14 @@ describe("createTrendMomentumRules", () => {
     expect(evaluateRule(sell!, c).met).toBe(true);
   });
 
+  it("V11-4a (D-51): ten preset dung Tăng/Giảm, khong MUA/BÁN", () => {
+    const [buy, sell] = createTrendMomentumRules("XAUUSD", "M9");
+    expect(buy!.name).toBe("Xu hướng + Động lượng — Tăng — XAUUSD M9");
+    expect(sell!.name).toBe("Xu hướng + Động lượng — Giảm — XAUUSD M9");
+    expect(buy!.name).not.toMatch(/MUA|BÁN|BUY|SELL/);
+    expect(sell!.name).not.toMatch(/MUA|BÁN|BUY|SELL/);
+  });
+
   it("B39: adxThreshold tuy chinh duoc ca BUY lan SELL", () => {
     const [buy, sell] = createTrendMomentumRules("XAUUSD", "M9", 25);
     expect(buy!.conditions[3]).toEqual({ left: "adx.adx", op: ">", right: 25 });

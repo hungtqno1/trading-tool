@@ -26,14 +26,13 @@ export class AlertStateMachine {
   }
 
   /**
-   * Lead time hieu dung (muc 8, TC-07): khong the canh bao truoc 60 giay
-   * tren khung M1 (ca nen chi dai 60 giay) nen voi khung <= M2 app tu giam
-   * lead time ve 50% do dai nen va bao ro cho nguoi dung.
+   * Lead time hieu dung (muc 8, TC-07; D-19 — V11-4a): min(requested,
+   * 50% do dai nen) KHONG DIEU KIEN. Doi hanh vi so voi code cu o ca
+   * requested < candleSec/2 (vd. M1 + requested 20: cu tra 30, nay tra 20).
    */
   effectiveLeadTimeSec(requestedSec: number = DEFAULT_LEAD_TIME_SEC): number {
     const candleSec = timeframeToMs(this.timeframe) / 1000;
-    if (candleSec <= 120) return Math.floor(candleSec / 2);
-    return requestedSec;
+    return Math.min(requestedSec, candleSec / 2);
   }
 
   transition(event: AlertMachineEvent): AlertStateType {

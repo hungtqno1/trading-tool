@@ -203,6 +203,11 @@ export function executeBacktest(config: BacktestConfig): BacktestResult {
 
   const bus = new EventBus();
   const values = new BacktestValuesProvider(rule);
+  // V11-4a (D-22): dong ho wall-clock cua engine phai theo gio mo phong
+  // cua backtest (tick lich su). De Date.now mac dinh thi moi tick lich
+  // su deu bi coi la stale (tuoi ~ngay) va khong bao gio co PRE — hoi quy
+  // ve 0 giao dich. Chi noi dong ho, khong doi hanh vi backtest.
+  let lastTickTs = bars[0]?.ts ?? 0;
   const engine = new AlertEngine({
     rules: new RuleStore([rule]),
     bus,
@@ -214,6 +219,7 @@ export function executeBacktest(config: BacktestConfig): BacktestResult {
       paused: () => false,
       hasRealData: () => true,
     },
+    now: () => lastTickTs,
   });
 
   const trades: BacktestTrade[] = [];
@@ -300,6 +306,7 @@ export function executeBacktest(config: BacktestConfig): BacktestResult {
         h = Math.max(h, price);
         l = Math.min(l, price);
         const tickTs = bar.ts + (k * barMs) / 4;
+        lastTickTs = tickTs;
         const tick: Tick = {
           symbol: rule.symbol,
           ts: tickTs,

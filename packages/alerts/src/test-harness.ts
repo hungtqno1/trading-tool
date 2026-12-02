@@ -213,7 +213,18 @@ export class ReplayHarness {
     this.store = new RuleStore(opts.rules);
     this.values = new TestValuesProvider(opts.valuesOptions ?? {});
     const gate = new HubDataGate(this.hub, () => this.simulatedNow());
-    this.engine = new AlertEngine({ rules: this.store, bus: this.bus, values: this.values, gate });
+    this.engine = new AlertEngine({
+      rules: this.store,
+      bus: this.bus,
+      values: this.values,
+      gate,
+      // V11-4a (D-22): noi dong ho wall-clock cua engine vao dong ho mo
+      // phong cua harness (mac dinh = lastTickTs) — neu de Date.now mac
+      // dinh, tick fixture o qua khu luon bi coi la stale (tuoi ~ngay)
+      // va khong bao gio co PRE. setSimulatedNow() dung de gia lap
+      // thoi gian troi qua ma khong co tick moi (test PRE stale).
+      now: () => this.simulatedNow() ?? Date.now(),
+    });
     this.replay = new MemoryReplayProvider(opts.fixture, this.symbol, opts.speedMs ?? 0);
     this.bus.on("alert:pre", (p) => this.pre.push(p));
     this.bus.on("alert:confirm", (p) => this.confirm.push(p));

@@ -1,4 +1,10 @@
-import { DEFAULT_COOLDOWN_BARS, DEFAULT_LEAD_TIME_SEC, DEFAULT_STABILITY_SEC } from "./types.js";
+import {
+  DEFAULT_COOLDOWN_BARS,
+  DEFAULT_LEAD_TIME_SEC,
+  DEFAULT_MIN_REACTION_SEC,
+  DEFAULT_PRE_MODE,
+  DEFAULT_STABILITY_SEC,
+} from "./types.js";
 import type {
   AlertChannel,
   AlertCondition,
@@ -6,6 +12,7 @@ import type {
   AlertOperator,
   AlertRule,
   AlertSide,
+  PreMode,
 } from "./types.js";
 
 const OPERATORS: readonly AlertOperator[] = [
@@ -76,7 +83,8 @@ function validateCondition(v: unknown, i: number): AlertCondition {
 /**
  * Kiem tra va chuan hoa mot rule (chua biet shape) thanh AlertRule hop le.
  * Cac truong co gia tri mac dinh duoc dien khi thieu: enabled=true,
- * leadTimeSec=60, stabilitySec=3, cooldownBars=1, projected.withinSec=60.
+ * leadTimeSec=60, stabilitySec=3, cooldownBars=1, projected.withinSec=60,
+ * preMode="window", minReactionSec=10 (V11-4a).
  * Throw Error mo ta ro truong sai khi shape khong hop le.
  */
 export function validateRule(rule: unknown): AlertRule {
@@ -131,6 +139,22 @@ export function validateRule(rule: unknown): AlertRule {
     rule.cooldownBars === undefined
       ? DEFAULT_COOLDOWN_BARS
       : reqNonNegativeInt(rule.cooldownBars, "cooldownBars");
+  // V11-4a (v1.2 §2): rule cu thieu 2 field -> dien mac dinh (tuong thich
+  // nguoc, khong migration); preMode la thi reject; minReactionSec phai
+  // la so nguyen >= 0 (khong gioi han tren — lon hon effLead chi co nghia
+  // la khong bao gio co PRE o che do window, do la hanh vi da ghi ro).
+  const preMode: PreMode =
+    rule.preMode === undefined
+      ? DEFAULT_PRE_MODE
+      : rule.preMode === "window" || rule.preMode === "earliest"
+        ? rule.preMode
+        : fail(
+            `truong "preMode" phai la "window" hoac "earliest" (nhan duoc ${JSON.stringify(rule.preMode)})`,
+          );
+  const minReactionSec =
+    rule.minReactionSec === undefined
+      ? DEFAULT_MIN_REACTION_SEC
+      : reqNonNegativeInt(rule.minReactionSec, "minReactionSec");
 
   const out: AlertRule = {
     id,
@@ -141,6 +165,8 @@ export function validateRule(rule: unknown): AlertRule {
     side,
     leadTimeSec,
     stabilitySec,
+    preMode,
+    minReactionSec,
     logic,
     conditions,
     channels,

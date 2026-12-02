@@ -66,6 +66,9 @@ describe("serializeRulePreset / parseRulePreset — round-trip", () => {
       leadTimeSec: 60,
       stabilitySec: 3,
       cooldownBars: 1,
+      // V11-4a: mac dinh moi cung duoc dien khi parse.
+      preMode: "window",
+      minReactionSec: 10,
     });
   });
 

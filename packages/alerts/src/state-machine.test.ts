@@ -44,6 +44,16 @@ describe("AlertStateMachine — may trang thai muc 8", () => {
     expect(new AlertStateMachine("M9").effectiveLeadTimeSec(60)).toBe(60);
   });
 
+  it("V11-4a (D-19): effectiveLead = min(requested, tfSec/2) khong dieu kien", () => {
+    // M1 + requested 20: code cu tra 30 — day la thay doi hanh vi (ghi ADR-0047).
+    expect(new AlertStateMachine("M1").effectiveLeadTimeSec(20)).toBe(20);
+    expect(new AlertStateMachine("M1").effectiveLeadTimeSec(60)).toBe(30);
+    expect(new AlertStateMachine("M2").effectiveLeadTimeSec(60)).toBe(60);
+    expect(new AlertStateMachine("M5").effectiveLeadTimeSec(60)).toBe(60);
+    expect(new AlertStateMachine("H1").effectiveLeadTimeSec(90)).toBe(90);
+    expect(new AlertStateMachine("H1").effectiveLeadTimeSec(3600)).toBe(1800);
+  });
+
   it("hang so mac dinh theo muc 8", () => {
     expect(DEFAULT_LEAD_TIME_SEC).toBe(60);
     expect(DEFAULT_STABILITY_SEC).toBe(3);
