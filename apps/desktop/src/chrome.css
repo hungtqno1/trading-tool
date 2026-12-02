@@ -168,11 +168,8 @@
 }
 
 .gp-preset-name {
-  flex: 1;
+  flex: 1 1 100%;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .gp-preset-meta {

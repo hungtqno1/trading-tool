@@ -159,9 +159,14 @@ select {
 }
 .right-panel .rp-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   padding: 6px;
   border-bottom: 1px solid var(--border);
+}
+.right-panel .rp-tabs button {
+  flex: none;
+  white-space: nowrap;
 }
 .right-panel .rp-body {
   flex: 1;
