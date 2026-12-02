@@ -4,11 +4,14 @@ import {
   HTF_TIMEFRAMES,
   InMemoryCandleStore,
   MarketDataHub,
+  SILVER_POLL_INTERVAL_MS,
   ServerClock,
+  SwitchableCreditUsageStore,
   htfTimeframeMinutes,
   htfTimeframeMs,
   isValidContractSpec,
   migrateCandleStore,
+  parseMarketSnapshotQuality,
   timeframeToMs,
   type AlertBusPayload,
   type Candle,
@@ -47,7 +50,7 @@ import type { IndicatorEngine } from "@goldpulse/indicators";
 import { BinanceProvider } from "@goldpulse/providers/src/binance.js";
 import { TwelveDataProvider } from "@goldpulse/providers/src/twelvedata.js";
 import { MemoryReplayProvider } from "@goldpulse/providers/src/memory-replay.js";
-import { createThrottledFetch } from "@goldpulse/providers/src/base.js";
+import { HttpError, createThrottledFetch } from "@goldpulse/providers/src/base.js";
 import {
   createApiKeyStore,
   createTelegramCredentialStore,
@@ -56,6 +59,7 @@ import { getCredentialStore, isTauriRuntime } from "../credentials/tauriCredenti
 import { useAppStore, type SourceMode } from "../store.js";
 import { loadDemoCandles } from "./demo-data.js";
 import { openDesktopStorage, type DesktopStorage } from "./sqlite-store.js";
+import type { DecisionPanelView } from "./decision-panel-view.js";
 import { createFxMacroNewsPause, ExecutionService } from "./execution-service.js";
 import { bindExecutionService, useExecutionStore } from "./executionStore.js";
 import { loadLicenseState, loadSessionState } from "../licensing/licenseStore.js";
@@ -95,6 +99,16 @@ const GOLD_SYMBOLS = new Set(["XAUUSD", "XAGUSD"]);
  * truoc day; phat het fixture 1440 nen het ~69s (test GD3 cho 72s).
  */
 const DEMO_SPEED_MS_PER_TICK = 12;
+
+/**
+ * Cooldown sau loi poll bac tam thoi (V11-3 §1.4): 429 / loi mang /
+ * tick khong hop le → thu lai sau 30s, khong spam moi giay.
+ */
+const SILVER_POLL_COOLDOWN_MS = 30_000;
+/** So nen dong gan nhat dung de tinh ti le volume = 0 (R5 §2.3: >= 20% -> khong kha dung). */
+const PANEL_VOLUME_WINDOW = 100;
+/** Nguong ti le nen volume = 0 de nhom Volume "Khong kha dung" (R5 §2.3). */
+const PANEL_VOLUME_ZERO_SHARE = 0.2;
 
 /**
  * Snapshot gia tri phuc vu danh gia rule (GD4, nhom D).
@@ -137,6 +151,8 @@ export interface EngineHandle {
   indicatorSnapshot(symbol: string, timeframeMinutes: number): AlertIndicatorSnapshot | null;
   /** Trang thai may canh bao cua 1 rule (undefined neu chua co rule). */
   alertStateOf(ruleId: string): AlertStateType | undefined;
+  /** View-model Decision Panel cho 1 ma (V11-3 §4.2) — luon tra view (co the rong), khong null. */
+  buildDecisionPanelView(symbol: string): DecisionPanelView;
   /** Kho luu tru dang dung: ben (SQLite) hay tam (bo nho) + ghi chu. */
   storageInfo(): { durable: boolean; note: string };
   /** Service lenh Paper GD8 (null truoc khi storage mo xong). */
@@ -170,6 +186,14 @@ function timeframeLabel(minutes: number): string {
   if (minutes === 240) return "H4";
   if (minutes === 1440) return "D1";
   return `M${minutes}`;
+}
+
+/** Nhan nguon hien thi cho Decision Panel (V11-3 §4.3 muc 1 + K-U7). */
+function providerDisplayLabel(providerId: string | null, mode: SourceMode): string {
+  if (providerId === "twelvedata") return "Twelve Data";
+  if (providerId === "binance") return "Binance";
+  if (mode === "demo") return "Demo";
+  return providerId ?? "—";
 }
 
 /** Cac defId can tinh cho 1 tap rule (tu ref "<defId>.<output>" + ATR). */
@@ -311,6 +335,18 @@ class Engine implements EngineHandle {
   private readonly lastSavedHtfTs = new Map<string, number>();
   /** Hang doi credit dung chung cho Twelve Data (V11-1b §5.1, D-29: 8/phut). */
   private creditQueue: CreditQueue | null = null;
+  /** Kho credit chuyen doi duoc (V11-3 §3.2, L-07): bo nho -> SQLite khi storage mo xong. */
+  private readonly creditUsageStore = new SwitchableCreditUsageStore();
+  /** Moc poll bac thanh cong gan nhat (ms, null = chua poll bao gio). */
+  private lastSilverPollAt: number | null = null;
+  /** Poll bac dang chay (chong 2 call chong nhau, §1.4 dieu kien 6). */
+  private silverPollInFlight = false;
+  /** 401/403: key loi — dung poll han toi khi key doi (§1.4). */
+  private silverPollKeyError = false;
+  /** Moc som nhat duoc poll lai sau loi tam thoi (cooldown 30s). */
+  private nextSilverPollNotBefore = 0;
+  /** Engine chi bao volume (OBV/MFI) cho Decision Panel — cache theo `${symbol}|${defId}` (tang dan). */
+  private readonly panelVolumeEngines = new Map<string, IndicatorEngine>();
   /** Kenh Telegram — lay token/chatId tu CredentialStore (GD5, ADR-0020).
    * Chua nhap thi store tra null -> kenh tat, khong goi mang (ADR-0014). */
   private readonly telegramChannel: TelegramChannel;
@@ -330,7 +366,16 @@ class Engine implements EngineHandle {
     // khong khoa cung o constructor nua. Truoc day Hub duoc tao voi
     // preloadHistory: false nen chart live chi co nen dang chay.
     // (this.mode duoc gan ngay sau day; startSymbol doc mode luc goi.)
-    this.hub = new MarketDataHub(this.bus, this.clock);
+    this.hub = new MarketDataHub(this.bus, this.clock, {
+      // V11-3 §1.5: bac chi co tick moi 180s — dat ro nguong stale
+      // 540s (3x180s) de tranh cua so stale gia ~9 phut luc cold
+      // start (nguong mac dinh 10s khi chua du 3 mau tick).
+      staleThresholdFor: (symbol) =>
+        symbol === "XAGUSD" ? 3 * SILVER_POLL_INTERVAL_MS : undefined,
+      // V11-3 §3.2 (L-07): ledger ghi qua store chuyen doi duoc
+      // (bo nho -> SQLite khi storage mo xong).
+      creditUsageStore: this.creditUsageStore,
+    });
     this.mode = isTauri() ? "live" : "demo";
     if (useAppStore.getState().sourceMode !== this.mode) {
       useAppStore.getState().setSourceMode(this.mode);
@@ -345,7 +390,8 @@ class Engine implements EngineHandle {
           const store = useAppStore.getState();
           const rule = store.rules.find((r) => r.id === e.ruleId);
           if (!rule) throw new Error("rule not found");
-          store.setNotice(formatAlertPopup(e, rule));
+          // V11-3 §4.4: popup canh bao dieu kien = xanh (kind "condition").
+          store.setNotice(formatAlertPopup(e, rule), "condition");
         },
         sound: (e) => {
           const store = useAppStore.getState();
@@ -386,6 +432,8 @@ class Engine implements EngineHandle {
       this.bus.on("candle:update", () => this.notifyCandlesChanged()),
       this.bus.on("candle:close", () => this.notifyCandlesChanged()),
       this.bus.on("candle:patched", () => this.notifyCandlesChanged()),
+      // V11-3 §4.2: nen dong -> lam moi Decision Panel (cung timer 1s).
+      this.bus.on("candle:close", () => this.refreshDecisionPanels()),
       // Canh bao GD6 (nhom C): luu nen M1 da dong vao kho ben (chi live).
       this.bus.on("candle:close", () => this.persistClosedCandles()),
       this.bus.on("candle:patched", () => this.persistClosedCandles()),
@@ -409,6 +457,10 @@ class Engine implements EngineHandle {
       if (this.disposed) return;
       useAppStore.getState().setServerNow(this.clock.now());
       for (const symbol of this.wantedSymbols()) this.refreshSourceState(symbol);
+      // V11-3 §1.4: poll bac tren timer 1s hien co (khong tao timer rieng).
+      void this.pollSilver();
+      // V11-3 §4.2: lam moi Decision Panel 1 lan/giay (khong can tick-by-tick).
+      this.refreshDecisionPanels();
     }, 1000);
 
     // GD6 (nhom C): mo kho ben SQLite (bat dong bo, fallback bo nho
@@ -440,6 +492,10 @@ class Engine implements EngineHandle {
     migrateCandleStore(this.candleStore, storage.candles);
     this.alertLog.switchTo(storage.alertLog);
     this.candleStore = storage.candles;
+    // V11-3 §3.2 (L-07): chuyen ledger sang SQLite ben — gia tri da
+    // ghi trong phien (bo nho) duoc migration sang; tu day ghi thang
+    // SQLite. Prune 30 ngay chay trong openDesktopStorage.
+    this.creditUsageStore.switchTo(storage.creditUsage);
     this.syncAlertStore();
   }
 
@@ -548,6 +604,255 @@ class Engine implements EngineHandle {
     return this.creditQueue;
   }
 
+  // ---- Poller bac V11-3 (D-33) + Decision Panel V11-3 (§4.2) ----
+
+  /**
+   * Poll gia bac XAG/USD qua REST /quote (V11-3 §1.4, D-33).
+   * Thu tu gate (dung o dieu kien dau tien khong thoa): live,
+   * XAGUSD dang chay + provider co latestQuote + co key, key khong
+   * loi, chua het cooldown 30s, thi truong mo, den ky 180s, credit
+   * chua vuot, khong co poll dang chay. Chi ghi ledger khi poll
+   * thanh cong. 401/403 dung han (key loi); 429/mang/tick loi
+   * cooldown 30s roi thu lai. Khong throw, khong spam log (1 dong/
+   * lan loi). Chay tren timer 1s hien co (khong await).
+   */
+  private async pollSilver(): Promise<void> {
+    if (this.disposed || this.mode !== "live") return;
+    const provider = this.running.get("XAGUSD");
+    if (provider === undefined || typeof provider.latestQuote !== "function") return;
+    if (!this.hasTwelveDataKey) return;
+    if (this.silverPollKeyError) return;
+    const now = this.clock.now();
+    if (now < this.nextSilverPollNotBefore) return;
+    if (this.hub.marketStatus("XAGUSD", now) !== "open") return;
+    if (!this.hub.silverPollDue(this.lastSilverPollAt, now)) return;
+    if (!this.hub.silverPollingAllowed(now)) return;
+    if (this.silverPollInFlight) return;
+    this.silverPollInFlight = true;
+    try {
+      const tick = await provider.latestQuote("XAGUSD");
+      if (this.disposed) return;
+      this.hub.ingestTick("XAGUSD", tick);
+      this.hub.recordCreditUse("twelvedata", "quote", "XAGUSD", now);
+      this.lastSilverPollAt = now;
+    } catch (err) {
+      if (err instanceof HttpError && (err.status === 401 || err.status === 403)) {
+        // Key sai/het han: dung poll han toi khi key doi (§1.4).
+        this.silverPollKeyError = true;
+        console.warn(`[V11-3] Poll bac dung han: key Twelve Data loi (HTTP ${err.status}).`);
+        this.refreshSourceState("XAGUSD");
+      } else {
+        // 429 / loi mang / tick khong hop le (latestQuote throw khi
+        // thieu close/timestamp): cooldown 30s roi thu lai. Khong
+        // cap nhat lastSilverPollAt (chua phai poll thanh cong).
+        this.nextSilverPollNotBefore = this.clock.now() + SILVER_POLL_COOLDOWN_MS;
+        console.warn("[V11-3] Poll bac loi, thu lai sau 30s:", err);
+      }
+    } finally {
+      this.silverPollInFlight = false;
+    }
+  }
+
+  /**
+   * View-model Decision Panel cho 1 ma (V11-3 §4.2) — caller dau tien
+   * cua snapshotFingerprint (L-03). Luon tra view (ke ca khi ma chua
+   * chay: cac muc phu thuoc du lieu ve null, hien trang thai trong);
+   * component chi doc store, khong cham Hub. V11-3 chi co WAIT —
+   * khong diem so, khong MUA/BAN, khong Trade Plan.
+   */
+  buildDecisionPanelView(symbol: string): DecisionPanelView {
+    const now = this.nowMs();
+    const store = useAppStore.getState();
+    const visible = store.cells.slice(0, store.layout);
+    const cell = visible.find((c) => c.symbol === symbol);
+    const entryTimeframe = cell?.timeframe ?? "M1";
+    const running = this.running.has(symbol);
+    const src = this.hub.getSourceState(symbol, now);
+    const quality = running ? this.hub.dataQuality(symbol, undefined, now) : null;
+    const snap = running ? this.hub.snapshotFingerprint(symbol, 1, now) : null;
+    const m1 = running ? this.hub.candles(symbol, 1) : [];
+    const lastCandle = m1[m1.length - 1] ?? null;
+    const price = this.lastTickPrice.get(symbol) ?? (lastCandle !== null ? lastCandle.c : null);
+    const warmup = (["H1", "H4", "D1"] as const).map((tf) => {
+      const w = running ? this.hub.warmupStatus(symbol, tf) : null;
+      return {
+        tf,
+        closedCount: w?.closedCount ?? 0,
+        required: w?.required ?? 600,
+        ready: w?.ready ?? false,
+        failed: w?.failed ?? false,
+      };
+    });
+    const usage = this.hub.creditUsage(now);
+    const execState = useExecutionStore.getState();
+    const paperPolicy = execState.policies?.PAPER ?? null;
+    const spec = this.hub.contractSpec(symbol);
+    const usableSpec = this.hub.usableContractSpec(symbol, now);
+    return {
+      symbol,
+      entryTimeframe,
+      running,
+      price,
+      light: src.light,
+      sourceLabel: providerDisplayLabel(this.running.get(symbol)?.id ?? null, this.mode),
+      marketClosed: src.marketClosed,
+      decision: "WAIT",
+      dataQuality:
+        quality === null
+          ? null
+          : {
+              provider: this.running.get(symbol)?.id ?? "",
+              dataAgeSec:
+                quality.dataAgeMs === 0 && src.lastTickAt === null
+                  ? null
+                  : Math.round(quality.dataAgeMs / 1000),
+              stale: quality.stale,
+              hasUnpatchedGap: quality.hasUnpatchedGap,
+              providerDown: quality.providerDown,
+              spread: quality.spread,
+              spreadAbnormal: quality.spreadAbnormal,
+              volumeKind: quality.volumeKind,
+              volumeUnusable: quality.volumeUnusable,
+            },
+      fingerprint:
+        snap === null
+          ? null
+          : (() => {
+              try {
+                const { fingerprint } = parseMarketSnapshotQuality(snap.qualityFlags);
+                return {
+                  dataSource: fingerprint.dataSource,
+                  fromTs: fingerprint.fromTs,
+                  toTs: fingerprint.toTs,
+                  candleCount: fingerprint.candleCount,
+                };
+              } catch {
+                // qualityFlags khong parse duoc — hien muc fingerprint trong, khong vo panel.
+                return null;
+              }
+            })(),
+      warmup,
+      volume: running ? this.buildPanelVolume(symbol, m1, quality) : null,
+      credit: {
+        hasKey: this.hasTwelveDataKey,
+        used: usage.used,
+        remaining: usage.remaining,
+        cap: usage.cap,
+        nearCap: usage.nearCap,
+        exceeded: usage.exceeded,
+        silverPoll: {
+          lastPollAtMs: this.lastSilverPollAt,
+          nextPollAtMs:
+            this.lastSilverPollAt === null
+              ? null
+              : Math.max(
+                  this.lastSilverPollAt + SILVER_POLL_INTERVAL_MS,
+                  this.nextSilverPollNotBefore,
+                ),
+          stoppedReason: this.silverPollStoppedReason(now),
+        },
+      },
+      risk:
+        paperPolicy === null
+          ? null
+          : {
+              riskPct: paperPolicy.riskPct,
+              dailyLossLimitPct: paperPolicy.dailyLossLimitPct,
+              maxOpenPositions: paperPolicy.maxOpenPositions,
+              newsPauseMin: paperPolicy.newsPauseMin,
+              killSwitchOn: execState.killSwitchOn,
+            },
+      contractSpec: {
+        present: usableSpec !== null,
+        source: spec?.source ?? null,
+        verifiedByUser: spec?.verifiedByUser ?? false,
+      },
+      conditionAlerts: store.rules
+        .filter((r) => r.symbol === symbol)
+        .map((r) => ({
+          ruleId: r.id,
+          ruleName: r.name,
+          state: store.alertStates[r.id] ?? "IDLE",
+          enabled: r.enabled,
+        })),
+    };
+  }
+
+  /** Ly do poll bac dang dung (de panel hien note dung) — "none" khi van poll binh thuong. */
+  private silverPollStoppedReason(
+    now: number,
+  ): DecisionPanelView["credit"]["silverPoll"]["stoppedReason"] {
+    if (this.silverPollKeyError) return "key-error";
+    if (this.hub.creditUsage(now).exceeded) return "exceeded";
+    if (now < this.nextSilverPollNotBefore) return "cooldown";
+    return "none";
+  }
+
+  /** Muc Volume cua panel (V11-3 §4.3 muc 4 + R5 §2.3). */
+  private buildPanelVolume(
+    symbol: string,
+    m1: readonly Candle[],
+    quality: ReturnType<MarketDataHub["dataQuality"]>,
+  ): NonNullable<DecisionPanelView["volume"]> {
+    const kind = quality?.volumeKind ?? "unknown";
+    const last = m1[m1.length - 1] ?? null;
+    // Ti le nen volume=0 trong 100 nen dong gan nhat (R5 §2.3).
+    const recentClosed = m1.filter((c) => c.closed === true).slice(-PANEL_VOLUME_WINDOW);
+    const zeroVolumeShare =
+      recentClosed.length > 0
+        ? recentClosed.filter((c) => c.v === 0).length / recentClosed.length
+        : null;
+    const unusable =
+      quality?.volumeUnusable === true ||
+      (zeroVolumeShare !== null && zeroVolumeShare >= PANEL_VOLUME_ZERO_SHARE);
+    let obv: number | null = null;
+    let mfi: number | null = null;
+    if (!unusable && m1.length > 0) {
+      obv = this.panelIndicatorLast(symbol, "obv", m1);
+      mfi = this.panelIndicatorLast(symbol, "mfi", m1);
+    }
+    return {
+      kind,
+      lastVolume: last?.v ?? null,
+      zeroVolumeShare,
+      unusable,
+      obv,
+      mfi,
+      // CMF luon "Không khả dụng" o V11-3 (chi hien thi, D-24).
+      cmf: null,
+    };
+  }
+
+  /** Gia tri "value" moi nhat cua 1 chi bao volume (tang dan, cache theo symbol). */
+  private panelIndicatorLast(
+    symbol: string,
+    defId: "obv" | "mfi",
+    candles: readonly Candle[],
+  ): number | null {
+    const def = getDef(defId) as IndicatorDef<Record<string, number | string>> | undefined;
+    if (!def) return null;
+    const key = `${symbol}|${defId}`;
+    let held = this.panelVolumeEngines.get(key);
+    if (!held) {
+      held = createIndicatorEngine(def, { ...def.defaults });
+      this.panelVolumeEngines.set(key, held);
+    }
+    const { points } = held.advance(candles);
+    const last = points[points.length - 1];
+    if (!last) return null;
+    const value = last.values["value"];
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  }
+
+  /** Lam moi Decision Panel cho ma cua o dang chon (timer 1s + nen dong). */
+  private refreshDecisionPanels(): void {
+    if (this.disposed) return;
+    const state = useAppStore.getState();
+    const activeCell = state.cells.find((c) => c.id === state.activeCellId);
+    if (!activeCell) return;
+    state.setDecisionPanel(activeCell.symbol, this.buildDecisionPanelView(activeCell.symbol));
+  }
+
   /**
    * Kiem tra lai key Twelve Data trong CredentialStore (GD5, nhom D).
    * Goi sau khi luu/xoa key o man Cai dat. Co key moi thi dong bo lai
@@ -559,6 +864,13 @@ class Engine implements EngineHandle {
       this.hasTwelveDataKey = (await getCredentialStore().get("twelvedata")) !== null;
     } catch {
       this.hasTwelveDataKey = false;
+    }
+    // V11-3 §1.4: key da duoc nhap lai o Cai dat (moi hoac giong cu)
+    // thi cho poll bac thu lai — lan 401/403 sau se dung nua neu key
+    // van sai. Khong co key thi gate 2 cua pollSilver chan san.
+    if (this.hasTwelveDataKey) {
+      this.silverPollKeyError = false;
+      this.nextSilverPollNotBefore = 0;
     }
     for (const symbol of this.wantedSymbols()) {
       if (GOLD_SYMBOLS.has(symbol)) this.refreshSourceState(symbol);
@@ -660,6 +972,11 @@ class Engine implements EngineHandle {
     this.hub.stop(symbol);
     this.running.delete(symbol);
     this.replays.delete(symbol);
+    // V11-3 §4.2: xoa view panel + engine volume cua ma (lam moi khi chay lai).
+    for (const key of [...this.panelVolumeEngines.keys()]) {
+      if (key.startsWith(`${symbol}|`)) this.panelVolumeEngines.delete(key);
+    }
+    useAppStore.getState().setDecisionPanel(symbol, null);
     // Huy engine canh bao cua ma nay (reset may ve IDLE khi chay lai).
     for (const key of [...this.alertEngines.keys()]) {
       if (!key.startsWith(`${symbol}|`)) continue;
@@ -1078,6 +1395,11 @@ class Engine implements EngineHandle {
     if (this.mode === "demo") return DEMO_NOTE;
     if (GOLD_SYMBOLS.has(symbol) && !this.hasTwelveDataKey) {
       return MISSING_TWELVE_DATA_KEY_NOTE;
+    }
+    // V11-3 §1.4: key loi (401/403) dung poll bac han — bao o cell bac
+    // ngay vi nguoi dung co the khong mo tab Quyet dinh.
+    if (symbol === "XAGUSD" && this.silverPollKeyError) {
+      return "Key Twelve Data lỗi — poll bạc đã dừng, kiểm tra key ở Cài đặt";
     }
     // HOTFIX #2 bo sung (ADR-0032): preload lich su that bai thi bao
     // ro cho nguoi dung thay vi im lang (hub van chay voi nen live).

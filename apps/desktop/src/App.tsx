@@ -17,6 +17,7 @@ import { useUpdateStore } from "./updater/updateStore.js";
 export default function App() {
   useShortcuts();
   const notice = useAppStore((s) => s.notice);
+  const noticeKind = useAppStore((s) => s.noticeKind);
   const setNotice = useAppStore((s) => s.setNotice);
   // GD8: banner do toan app khi kill switch bat.
   const killSwitchOn = useExecutionStore((s) => s.killSwitchOn);
@@ -76,7 +77,16 @@ export default function App() {
       <SettingsModal />
       <ConfirmOrderDialog />
       {notice && (
-        <div className="gp-toast" role="status">
+        <div
+          className={
+            noticeKind === "decision"
+              ? "gp-toast gp-notif--decision"
+              : noticeKind === "condition"
+                ? "gp-toast gp-notif--condition"
+                : "gp-toast"
+          }
+          role="status"
+        >
           {notice}
         </div>
       )}

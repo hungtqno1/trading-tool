@@ -7,6 +7,8 @@ import {
   LATEST_SCHEMA_VERSION,
   V2_SCHEMA_VERSION,
   V2_TABLES,
+  V3_SCHEMA_VERSION,
+  V3_TABLES,
   getSchemaVersion,
   migrateToLatest,
   migrateToVersion,
@@ -65,25 +67,27 @@ function indexNames(db: SqlJsDb): string[] {
 }
 
 describe("sqlite-migrations — V11-0 G1 (SQLite that)", () => {
-  it("DB moi co version 0; migrateToLatest len version 2, ap dung dung 2 migration", async () => {
+  it("DB moi co version 0; migrateToLatest len version 3, ap dung dung 3 migration", async () => {
     const db = await openDb();
-    expect(LATEST_SCHEMA_VERSION).toBe(2);
+    expect(LATEST_SCHEMA_VERSION).toBe(3);
     expect(G1_SCHEMA_VERSION).toBe(1);
     expect(V2_SCHEMA_VERSION).toBe(2);
+    expect(V3_SCHEMA_VERSION).toBe(3);
     expect(getSchemaVersion(db)).toBe(0);
     const result = migrateToLatest(db);
     expect(result).toEqual({
       fromVersion: 0,
-      toVersion: 2,
-      applied: ["v11-0-g1-tables", "v11-1b-htf-contract-specs"],
+      toVersion: 3,
+      applied: ["v11-0-g1-tables", "v11-1b-htf-contract-specs", "v11-3-credit-usage-daily"],
     });
-    expect(getSchemaVersion(db)).toBe(2);
+    expect(getSchemaVersion(db)).toBe(3);
   });
 
-  it("du 9 bang G1+V2, dung cot chinh theo §G1 + V11-1b §1", async () => {
+  it("du 10 bang G1+V2+V3, dung cot chinh theo §G1 + V11-1b §1 + V11-3 §3.2", async () => {
     const db = await openDb();
     migrateToLatest(db);
-    expect(tableNames(db)).toEqual([...G1_TABLES, ...V2_TABLES].sort());
+    expect(tableNames(db)).toEqual([...G1_TABLES, ...V2_TABLES, ...V3_TABLES].sort());
+    expect(tableColumns(db, "credit_usage_daily")).toEqual(["provider", "day", "used"]);
     expect(tableColumns(db, "market_snapshots")).toEqual([
       "id",
       "symbol",
@@ -186,7 +190,7 @@ describe("sqlite-migrations — V11-0 G1 (SQLite that)", () => {
   it("khong cot nao chua key/secret/token/password (quy tac 9)", async () => {
     const db = await openDb();
     migrateToLatest(db);
-    for (const table of [...G1_TABLES, ...V2_TABLES]) {
+    for (const table of [...G1_TABLES, ...V2_TABLES, ...V3_TABLES]) {
       for (const col of tableColumns(db, table)) {
         expect(col.toLowerCase()).not.toMatch(/key|secret|token|password/);
       }
@@ -209,31 +213,31 @@ describe("sqlite-migrations — V11-0 G1 (SQLite that)", () => {
       ],
     );
     const second = migrateToLatest(db);
-    expect(second).toEqual({ fromVersion: 2, toVersion: 2, applied: [] });
-    expect(getSchemaVersion(db)).toBe(2);
+    expect(second).toEqual({ fromVersion: 3, toVersion: 3, applied: [] });
+    expect(getSchemaVersion(db)).toBe(3);
     expect(db.scalar("SELECT COUNT(*) FROM strategy_configs")).toBe(1);
-    expect(tableNames(db)).toEqual([...G1_TABLES, ...V2_TABLES].sort());
+    expect(tableNames(db)).toEqual([...G1_TABLES, ...V2_TABLES, ...V3_TABLES].sort());
   });
 
-  it("len/xuong/len lai: down ve 0 go 9 bang, up lai ve dung trang thai", async () => {
+  it("len/xuong/len lai: down ve 0 go 10 bang, up lai ve dung trang thai", async () => {
     const db = await openDb();
     migrateToLatest(db);
     const down = migrateToVersion(db, 0);
     expect(down).toEqual({
-      fromVersion: 2,
+      fromVersion: 3,
       toVersion: 0,
-      applied: ["v11-1b-htf-contract-specs", "v11-0-g1-tables"],
+      applied: ["v11-3-credit-usage-daily", "v11-1b-htf-contract-specs", "v11-0-g1-tables"],
     });
     expect(getSchemaVersion(db)).toBe(0);
     expect(tableNames(db)).toEqual([]);
     const up = migrateToLatest(db);
     expect(up).toEqual({
       fromVersion: 0,
-      toVersion: 2,
-      applied: ["v11-0-g1-tables", "v11-1b-htf-contract-specs"],
+      toVersion: 3,
+      applied: ["v11-0-g1-tables", "v11-1b-htf-contract-specs", "v11-3-credit-usage-daily"],
     });
-    expect(getSchemaVersion(db)).toBe(2);
-    expect(tableNames(db)).toEqual([...G1_TABLES, ...V2_TABLES].sort());
+    expect(getSchemaVersion(db)).toBe(3);
+    expect(tableNames(db)).toEqual([...G1_TABLES, ...V2_TABLES, ...V3_TABLES].sort());
   });
 
   it("khong mat du lieu cu: nen M1 + alert_events + bang legacy con nguyen sau migrate", async () => {
@@ -272,13 +276,13 @@ describe("sqlite-migrations — V11-0 G1 (SQLite that)", () => {
     expect(db.scalar("SELECT COUNT(*) FROM alert_events")).toBe(1);
     expect(db.scalar("SELECT price FROM alert_events WHERE id = 'evt-1'")).toBe(4000.5);
     expect(db.scalar("SELECT note FROM legacy_notes WHERE id = 'n-1'")).toBe("ghi chu cu");
-    expect(getSchemaVersion(db)).toBe(2);
+    expect(getSchemaVersion(db)).toBe(3);
   });
 
   it("version dich khong hop le thi nem loi (am, vuot LATEST, khong nguyen)", async () => {
     const db = await openDb();
     expect(() => migrateToVersion(db, -1)).toThrow();
-    expect(() => migrateToVersion(db, 3)).toThrow();
+    expect(() => migrateToVersion(db, 4)).toThrow();
     expect(() => migrateToVersion(db, 1.5)).toThrow();
     expect(getSchemaVersion(db)).toBe(0);
   });
@@ -358,7 +362,7 @@ describe("sqlite-migrations — V11-1b V2 (SQLite that)", () => {
     ).toThrow();
   });
 
-  it("down 2 -> 1 chi mat 2 bang moi; 7 bang G1 + du lieu cu con nguyen", async () => {
+  it("down 3 -> 1 chi mat 3 bang moi; 7 bang G1 + du lieu cu con nguyen", async () => {
     const db = await openDb();
     ensureCandlesSchema(db);
     db.run("INSERT INTO candles_m1 (symbol, ts, o, h, l, c, v) VALUES (?, ?, ?, ?, ?, ?, ?)", [
@@ -377,9 +381,9 @@ describe("sqlite-migrations — V11-1b V2 (SQLite that)", () => {
     );
     const down = migrateToVersion(db, 1);
     expect(down).toEqual({
-      fromVersion: 2,
+      fromVersion: 3,
       toVersion: 1,
-      applied: ["v11-1b-htf-contract-specs"],
+      applied: ["v11-3-credit-usage-daily", "v11-1b-htf-contract-specs"],
     });
     expect(getSchemaVersion(db)).toBe(1);
     expect(tableNames(db)).toEqual([...G1_TABLES, "candles_m1"].sort());
@@ -387,7 +391,7 @@ describe("sqlite-migrations — V11-1b V2 (SQLite that)", () => {
     expect(db.scalar("SELECT c FROM candles_m1 WHERE ts = 1700000000000")).toBe(4000.5);
   });
 
-  it("DB mo phong v0.1.0 (user_version 0, chi co candles_m1 + alert_events): migrate xong version 2, du lieu M1 cu con nguyen", async () => {
+  it("DB mo phong v0.1.0 (user_version 0, chi co candles_m1 + alert_events): migrate xong version 3, du lieu M1 cu con nguyen", async () => {
     const db = await openDb();
     // Mo phong DB v0.1.0: bang duoc tao rai rac bang CREATE TABLE IF NOT
     // EXISTS, KHONG qua migration nen user_version van 0.
@@ -421,19 +425,19 @@ describe("sqlite-migrations — V11-1b V2 (SQLite that)", () => {
 
     expect(result).toEqual({
       fromVersion: 0,
-      toVersion: 2,
-      applied: ["v11-0-g1-tables", "v11-1b-htf-contract-specs"],
+      toVersion: 3,
+      applied: ["v11-0-g1-tables", "v11-1b-htf-contract-specs", "v11-3-credit-usage-daily"],
     });
-    expect(getSchemaVersion(db)).toBe(2);
+    expect(getSchemaVersion(db)).toBe(3);
     expect(tableNames(db)).toEqual(
-      [...G1_TABLES, ...V2_TABLES, "candles_m1", "alert_events"].sort(),
+      [...G1_TABLES, ...V2_TABLES, ...V3_TABLES, "candles_m1", "alert_events"].sort(),
     );
     expect(db.scalar("SELECT COUNT(*) FROM candles_m1")).toBe(2);
     expect(db.scalar("SELECT c FROM candles_m1 WHERE ts = 1700000060000")).toBe(4001.5);
     expect(db.scalar("SELECT COUNT(*) FROM alert_events")).toBe(1);
   });
 
-  it("len tung nac: 0 -> 1 chi co 7 bang G1; 1 -> 2 them dung 2 bang V2", async () => {
+  it("len tung nac: 0 -> 1 chi co 7 bang G1; 1 -> 2 them dung 2 bang V2; 2 -> 3 them dung bang V3", async () => {
     const db = await openDb();
     const first = migrateToVersion(db, 1);
     expect(first).toEqual({ fromVersion: 0, toVersion: 1, applied: ["v11-0-g1-tables"] });
@@ -445,5 +449,72 @@ describe("sqlite-migrations — V11-1b V2 (SQLite that)", () => {
       applied: ["v11-1b-htf-contract-specs"],
     });
     expect(tableNames(db)).toEqual([...G1_TABLES, ...V2_TABLES].sort());
+    const third = migrateToVersion(db, 3);
+    expect(third).toEqual({
+      fromVersion: 2,
+      toVersion: 3,
+      applied: ["v11-3-credit-usage-daily"],
+    });
+    expect(tableNames(db)).toEqual([...G1_TABLES, ...V2_TABLES, ...V3_TABLES].sort());
+  });
+});
+
+describe("sqlite-migrations — V11-3 V3 credit_usage_daily (SQLite that)", () => {
+  it("khoa chinh (provider, day); INSERT trung khoa nem loi", async () => {
+    const db = await openDb();
+    migrateToLatest(db);
+    db.run("INSERT INTO credit_usage_daily (provider, day, used) VALUES (?, ?, ?)", [
+      "twelvedata",
+      "2026-12-02",
+      42,
+    ]);
+    expect(() =>
+      db.run("INSERT INTO credit_usage_daily (provider, day, used) VALUES (?, ?, ?)", [
+        "twelvedata",
+        "2026-12-02",
+        43,
+      ]),
+    ).toThrow();
+    // INSERT OR REPLACE (duong ghi cua SqlJsCandleStore) cap nhat dung dong.
+    db.run("INSERT OR REPLACE INTO credit_usage_daily (provider, day, used) VALUES (?, ?, ?)", [
+      "twelvedata",
+      "2026-12-02",
+      43,
+    ]);
+    expect(
+      db.scalar(
+        "SELECT used FROM credit_usage_daily WHERE provider = 'twelvedata' AND day = '2026-12-02'",
+      ),
+    ).toBe(43);
+    expect(db.scalar("SELECT COUNT(*) FROM credit_usage_daily")).toBe(1);
+  });
+
+  it("down 3 -> 2 chi mat bang credit_usage_daily; 9 bang cu + du lieu con nguyen", async () => {
+    const db = await openDb();
+    ensureCandlesSchema(db);
+    db.run("INSERT INTO candles_m1 (symbol, ts, o, h, l, c, v) VALUES (?, ?, ?, ?, ?, ?, ?)", [
+      "XAUUSD",
+      1_700_000_000_000,
+      4000,
+      4001,
+      3999,
+      4000.5,
+      10,
+    ]);
+    migrateToLatest(db);
+    db.run("INSERT INTO credit_usage_daily (provider, day, used) VALUES (?, ?, ?)", [
+      "twelvedata",
+      "2026-12-02",
+      42,
+    ]);
+    const down = migrateToVersion(db, 2);
+    expect(down).toEqual({
+      fromVersion: 3,
+      toVersion: 2,
+      applied: ["v11-3-credit-usage-daily"],
+    });
+    expect(getSchemaVersion(db)).toBe(2);
+    expect(tableNames(db)).toEqual([...G1_TABLES, ...V2_TABLES, "candles_m1"].sort());
+    expect(db.scalar("SELECT COUNT(*) FROM candles_m1")).toBe(1);
   });
 });

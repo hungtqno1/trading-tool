@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadSqlJs } from "@goldpulse/core";
+import { loadSqlJs, utcDayKey } from "@goldpulse/core";
 import { computeAlertStats } from "@goldpulse/alerts";
 import type { AlertLogEntry } from "@goldpulse/alerts";
 import type { Candle } from "@goldpulse/core";
@@ -148,5 +148,28 @@ describe("openDesktopStorage — kho ben qua restart (gia lap Tauri)", () => {
     await storage.flush();
     expect(backend.hasFile()).toBe(true);
     storage.close();
+  });
+
+  it("mo lai prune nhat ky credit cu hon 30 ngay, giu ngay trong 30 ngay (V11-3 L-07)", async () => {
+    const backend = fakeTauriBackend();
+    const day = (daysAgo: number) => utcDayKey(T0 - daysAgo * 86_400_000);
+    const first = await openDesktopStorage(tauriOpts(backend, { nowMs: T0 }));
+    first.creditUsage.save("twelvedata", day(35), 10); // cu hon 30 ngay -> xoa
+    first.creditUsage.save("twelvedata", day(30), 11); // moc 30 ngay -> xoa
+    first.creditUsage.save("twelvedata", day(29), 12); // moc giu (hom nay + 29) -> giu
+    first.creditUsage.save("twelvedata", day(5), 20);
+    first.creditUsage.save("twelvedata", day(0), 30);
+    await first.flush();
+    first.close();
+
+    // Mo lai o thoi diem T0: prune chay o open, cutoff = ngay T0 - 29d.
+    const second = await openDesktopStorage(tauriOpts(backend, { nowMs: T0 }));
+    expect(second.creditUsage.load("twelvedata", day(35))).toBe(0);
+    expect(second.creditUsage.load("twelvedata", day(30))).toBe(0);
+    expect(second.creditUsage.load("twelvedata", day(29))).toBe(12);
+    expect(second.creditUsage.load("twelvedata", day(5))).toBe(20);
+    expect(second.creditUsage.load("twelvedata", day(0))).toBe(30);
+    await second.flush();
+    second.close();
   });
 });

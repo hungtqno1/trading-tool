@@ -8,6 +8,7 @@ import {
   creditCost,
   utcDayKey,
   type CreditUsage,
+  type CreditUsageStore,
 } from "./credit-ledger.js";
 import {
   DEFAULT_CONTRACT_SPEC_MAX_AGE_MS,
@@ -176,7 +177,10 @@ export class MarketDataHub {
   /** V11-1: nguong stale ghi de toan cuc (ms); uu tien hon tinh tu trung vi. */
   private readonly staleThresholdMsOpt?: number;
   /** V11-1: ham tinh nguong stale theo symbol/khung (uu tien sau staleThresholdMs). */
-  private readonly staleThresholdFor?: (symbol: string, timeframeMinutes: number) => number;
+  private readonly staleThresholdFor?: (
+    symbol: string,
+    timeframeMinutes: number,
+  ) => number | undefined;
   /** V11-1: han credit/ngay (mac dinh 800 — Twelve Data Basic Free). */
   private readonly creditDailyCap: number;
   /** V11-1: canh bao khi so du uoc tinh con <= so nay (mac dinh 100). */
@@ -184,7 +188,7 @@ export class MarketDataHub {
   /** V11-1: thoi han spec hop dong (mac dinh 7 ngay). */
   private readonly contractSpecMaxAgeMs: number;
   /** V11-1: nhat ky credit theo ngay (L3). */
-  private readonly creditLedger = new CreditLedger();
+  private readonly creditLedger: CreditLedger;
   /** V11-1: ngay (UTC) da phat canh bao / vuot han — moi muc chi phat 1 lan/ngay. */
   private readonly creditWarnedDays = new Set<string>();
   private readonly creditExceededDays = new Set<string>();
@@ -212,13 +216,19 @@ export class MarketDataHub {
        */
       staleThresholdMs?: number;
       /** V11-1: ham tinh nguong stale theo symbol/khung (sau staleThresholdMs). */
-      staleThresholdFor?: (symbol: string, timeframeMinutes: number) => number;
+      staleThresholdFor?: (symbol: string, timeframeMinutes: number) => number | undefined;
       /** V11-1: han credit/ngay (mac dinh TWELVE_DATA_DAILY_CAP = 800). */
       creditDailyCap?: number;
       /** V11-1: canh bao khi so du uoc tinh con <= so nay (mac dinh 100). */
       creditWarnRemaining?: number;
       /** V11-1: thoi han spec hop dong (mac dinh 7 ngay). */
       contractSpecMaxAgeMs?: number;
+      /**
+       * V11-3 (L-07, D-43): store ben cho ledger credit — khi co,
+       * so credit da dung song qua restart app (SQLite). Khong co
+       * thi ledger chi luu trong bo nho nhu cu (test, ban web).
+       */
+      creditUsageStore?: CreditUsageStore;
     },
   ) {
     this.priceModeFor = opts?.priceModeFor;
@@ -229,6 +239,7 @@ export class MarketDataHub {
     this.creditDailyCap = opts?.creditDailyCap ?? TWELVE_DATA_DAILY_CAP;
     this.creditWarnRemaining = opts?.creditWarnRemaining ?? CREDIT_WARN_REMAINING_DEFAULT;
     this.contractSpecMaxAgeMs = opts?.contractSpecMaxAgeMs ?? DEFAULT_CONTRACT_SPEC_MAX_AGE_MS;
+    this.creditLedger = new CreditLedger({ store: opts?.creditUsageStore });
   }
 
   /**
@@ -476,10 +487,15 @@ export class MarketDataHub {
    * Nguong stale hien tai cua symbol (ms) — uu tien: cau hinh ghi de
    * -> ham staleThresholdFor -> tinh tu khoang tick trung vi
    * (max(3 x trung vi, 10s), M1) -> mac dinh 10s.
+   * V11-3: ham staleThresholdFor duoc phep tra undefined (khong ghi
+   * de cho symbol nay) — roi xuong tinh tu trung vi nhu cu.
    */
   staleThresholdMs(symbol: string): number {
     if (this.staleThresholdMsOpt !== undefined) return this.staleThresholdMsOpt;
-    if (this.staleThresholdFor !== undefined) return this.staleThresholdFor(symbol, 1);
+    if (this.staleThresholdFor !== undefined) {
+      const override = this.staleThresholdFor(symbol, 1);
+      if (override !== undefined) return override;
+    }
     const state = this.symbols.get(symbol);
     if (state !== undefined && state.tickIntervals.length >= MIN_TICK_INTERVAL_SAMPLES) {
       return computeStaleThresholdMs(median(state.tickIntervals), 1);
@@ -1037,6 +1053,29 @@ export class MarketDataHub {
     });
   }
 
+  /**
+   * V11-3 (D-33): dua 1 tick tu nguon khong phai WS (poll bac REST)
+   * vao dung duong xu ly cua onTick — cap nhat latency, reset stale,
+   * cap nhat nen M1 dang chay, emit bus nhu tick WS. Khong co duong
+   * xu ly thu hai. Poll tick chi cap nhat GIA, khong cap nhat
+   * volume: volume /quote la tich luy ngay, KHONG phai volume phut
+   * — khong bao gio cong vao `candle.v`. Vi vay `volume` luon bi
+   * cat o day (du caller co truyen); onTick nhan vol = 0, nen poll
+   * giu volumeKind "unknown" cua TwelveDataProvider. Tick WS khong
+   * qua day (di thang subscribe -> onTick).
+   * Tick khong hop le (ts khong huu han hoac gia khong huu han) thi
+   * bo, khong crash, khong ghi ledger. GHI CHU: core khong co kenh
+   * log (ADR-0041 §3.6) nen tick bi bo chi duoc kiem chung qua test,
+   * nhu validateSeed — xem ADR-0045 §3.
+   */
+  ingestTick(symbol: string, tick: Tick): void {
+    const state = this.symbols.get(symbol);
+    if (!state) return;
+    if (!Number.isFinite(tick.ts)) return;
+    if (!Number.isFinite(this.priceForTick(tick, state.priceMode))) return;
+    this.onTick(symbol, { ...tick, volume: undefined });
+  }
+
   private onTick(symbol: string, tick: Tick): void {
     const state = this.symbols.get(symbol);
     if (!state) return;
@@ -1167,6 +1206,15 @@ export class MarketDataHub {
       this.emitSourceStatus(symbol, state);
     }
     if (status === "connected" && prevStatus !== "connected") {
+      // V11-3 (D-34, L-06): reconnect that ton 1 WS subscribe = 1
+      // credit (do M5). Connect dau co prevStatus === "down" nen
+      // khong ghi o day — start() da ghi 1 lan o subscribe, tong
+      // sau connect dau = 1, khong dem trung. Ap cho moi provider:
+      // recordCreditUse + creditCost chi tinh phi twelvedata (tra 0
+      // cho Binance/AllTick) nen reconnect cua Binance ghi 0.
+      if (prevStatus === "reconnecting") {
+        this.recordCreditUse(state.provider.id, "ws-subscribe", symbol);
+      }
       if (state.gaps.length > 0) await this.patchGaps(symbol, state);
       // V11-1b (§2.4): va gap HTF bang history(tf) dung khung.
       await this.patchHtfGaps(symbol, state);
