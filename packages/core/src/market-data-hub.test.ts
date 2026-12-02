@@ -910,7 +910,7 @@ describe("V11-1 — Data Quality Gate + stale detection (D-9, TC-16/TC-23/TC-26)
     await hub.stop("XAUUSD");
   });
 
-  it("credit (L3): start() ghi quote 1 + history 5 + ws 1 = 7; canh bao 800 + dung poll silver", async () => {
+  it("credit (L3): start() ghi quote 1 + history 1 + ws 1 = 3; canh bao 800 + dung poll silver", async () => {
     const { bus, hub } = makeV11Hub({ preloadHistory: true });
     const warnings: { used: number; remaining: number; cap: number }[] = [];
     const exceeded: { used: number; cap: number }[] = [];
@@ -918,28 +918,28 @@ describe("V11-1 — Data Quality Gate + stale detection (D-9, TC-16/TC-23/TC-26)
     bus.on("credit:exceeded", (p) => exceeded.push(p));
     const provider = new FakeTwelveProvider();
     await hub.start("XAUUSD", provider);
-    // start(): serverTime sync (quote 1) + preload history (5) + WS subscribe (1).
+    // start(): serverTime sync (quote 1) + preload history (1) + WS subscribe (1).
     const usage = hub.creditUsage();
-    expect(usage.used).toBe(7);
+    expect(usage.used).toBe(3);
     expect(usage.cap).toBe(800);
-    expect(usage.remaining).toBe(793);
+    expect(usage.remaining).toBe(797);
     expect(usage.nearCap).toBe(false);
     expect(usage.exceeded).toBe(false);
     expect(usage.silverPollingStopped).toBe(false);
     expect(hub.silverPollingAllowed()).toBe(true);
 
-    // Gan cap: +700 = 707 (con 93 <= 100) -> warning 1 lan, chua vuot.
-    // Warning ban o lan goi vuot nguong dau tien: used 702 (con 98).
-    for (let i = 0; i < 140; i++) hub.recordCreditUse("twelvedata", "history", "XAGUSD");
-    expect(hub.creditUsage().used).toBe(707);
+    // Gan cap: +697 = 700 (con 100 <= 100) -> warning 1 lan, chua vuot.
+    // Warning ban o lan goi vuot nguong dau tien: used 700 (con 100).
+    for (let i = 0; i < 697; i++) hub.recordCreditUse("twelvedata", "history", "XAGUSD");
+    expect(hub.creditUsage().used).toBe(700);
     expect(hub.creditUsage().nearCap).toBe(true);
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]?.remaining).toBe(98);
-    expect(warnings[0]?.used).toBe(702);
+    expect(warnings[0]?.remaining).toBe(100);
+    expect(warnings[0]?.used).toBe(700);
     expect(hub.silverPollingAllowed()).toBe(true);
-    // Vuot cap: +95 = 802 -> exceeded 1 lan, dung poll silver.
-    for (let i = 0; i < 19; i++) hub.recordCreditUse("twelvedata", "history", "XAGUSD");
-    expect(hub.creditUsage().used).toBe(802);
+    // Vuot cap: +100 = 800 -> exceeded 1 lan, dung poll silver.
+    for (let i = 0; i < 100; i++) hub.recordCreditUse("twelvedata", "history", "XAGUSD");
+    expect(hub.creditUsage().used).toBe(800);
     expect(hub.creditUsage().exceeded).toBe(true);
     expect(exceeded).toHaveLength(1);
     expect(exceeded[0]?.used).toBeGreaterThanOrEqual(800);

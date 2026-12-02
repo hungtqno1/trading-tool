@@ -260,7 +260,7 @@ export class MarketDataHub {
     if (preload) {
       try {
         const hist = await provider.history(symbol, "1m", now - this.historyCount * MIN_MS, now);
-        // V11-1 (L3): ghi nhan 5 credits/lan goi history (Twelve Data).
+        // V11-1 (L3): ghi nhan 1 credit/lan goi history (Twelve Data) — V12-04.
         this.recordCredit(provider.id, "history", symbol);
         // Loc nen filler cuoi tuan cua vang truoc khi dua vao chi bao
         // (GĐ6, ADR-0025 — weekend-filler.ts): nen filler trong lich su
@@ -816,7 +816,7 @@ export class MarketDataHub {
       let real: Candle[];
       try {
         const fetched = await state.provider.history(symbol, "1m", gap.from, gap.to);
-        // V11-1 (L3): ghi nhan 5 credits/lan goi history (Twelve Data).
+        // V11-1 (L3): ghi nhan 1 credit/lan goi history (Twelve Data) — V12-04.
         this.recordCredit(state.provider.id, "history", symbol);
         // Cung loc filler nhu luc preload (GĐ6, ADR-0025): nen filler
         // trong khoang va khong duoc tro thanh nen "that" da va.

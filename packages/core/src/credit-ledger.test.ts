@@ -29,10 +29,15 @@ describe("utcDayKey — ngay UTC", () => {
 });
 
 describe("creditCost — bang gia credit (thiet ke §1.4 / R7)", () => {
-  it("WS 1 credit/symbol; history 5/lan; quote 1/lan", () => {
+  it("WS 1 credit/symbol; history 1/lan; quote 1/lan", () => {
     expect(creditCost("twelvedata", "ws-subscribe")).toBe(WS_CREDITS_PER_SYMBOL);
     expect(creditCost("twelvedata", "history")).toBe(REST_HISTORY_CREDITS_PER_CALL);
     expect(creditCost("twelvedata", "quote")).toBe(REST_QUOTE_CREDITS_PER_CALL);
+  });
+
+  it("V12-04: history /time_series = 1 credit/symbol theo tai lieu chinh thuc Twelve Data (5 la cua /time_series/cross, provider khong dung)", () => {
+    expect(REST_HISTORY_CREDITS_PER_CALL).toBe(1);
+    expect(creditCost("twelvedata", "history")).toBe(1);
   });
 
   it("provider khac Twelve Data khong tinh credit", () => {

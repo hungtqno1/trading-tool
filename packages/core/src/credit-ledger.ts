@@ -9,7 +9,7 @@
  *
  * Chi phi (theo tai lieu R7 / thiet ke §1.4):
  * - WS: 1 credit/symbol (moi lan subscribe).
- * - REST history (cold start / va gap): 5 credits/lan goi.
+ * - REST history (cold start / va gap): 1 credit/lan goi (V12-04: 5 la cua /time_series/cross, khong dung).
  * - REST /quote (dong bo gio server): 1 credit/lan goi.
  * Provider khac (Binance mien phi, AllTick han rieng) co chi phi 0
  * doi voi han Twelve Data nay — ledger van ghi duoc neu goi record()
@@ -26,8 +26,8 @@ export const CREDIT_WARN_REMAINING_DEFAULT = 100;
 
 /** Chi phi WS: 1 credit/symbol. */
 export const WS_CREDITS_PER_SYMBOL = 1;
-/** Chi phi REST history (time_series): 5 credits/lan goi. */
-export const REST_HISTORY_CREDITS_PER_CALL = 5;
+/** Chi phi REST history (/time_series): 1 credit/symbol/lan goi — theo tai lieu chinh thuc Twelve Data (twelvedata.com/docs/market-data). So 5 la cua /time_series/cross, provider khong dung (V12-04). */
+export const REST_HISTORY_CREDITS_PER_CALL = 1;
 /** Chi phi REST /quote: 1 credit/lan goi. */
 export const REST_QUOTE_CREDITS_PER_CALL = 1;
 
