@@ -5,6 +5,9 @@
  * định nghĩa field nhập key, validate, tính key còn thiếu, cổng kiểm
  * tra kết nối. Giá trị key thật không bao giờ đi qua đây dưới dạng
  * log hay chuỗi hiển thị đầy đủ — secret chỉ hiển thị qua maskSecret.
+ *
+ * V11-3b (D-38): OANDA đã bị drop 01/12/2026, engine không dùng — bỏ
+ * field + check OANDA khỏi Cài đặt (giữ OandaProvider trong repo).
  */
 
 import {
@@ -29,13 +32,17 @@ export interface CredentialFieldDef {
  * Thứ tự hiển thị = thứ tự ưu tiên nguồn live (vàng trước, tin tức/
  * vĩ mô sau, Telegram cuối). Ghi chú lấy từ ADR-0005/0007 + tài liệu
  * thiết kế §6 (không bịa giới hạn gói).
+ *
+ * V11-3b (spec §3.2–§3.3): Twelve Data là key BẮT BUỘC duy nhất để có
+ * vàng live; các key còn lại là TÙY CHỌN và hint ghi rõ vai trò THẬT
+ * trong app (vd. AllTick "dự phòng (chưa dùng cho biểu đồ)" — D-42).
  */
 export const CREDENTIAL_FIELD_DEFS: readonly CredentialFieldDef[] = [
   {
     id: "twelvedata",
     provider: "Twelve Data",
     label: "API key Twelve Data",
-    hint: "Vàng live (XAUUSD/XAGUSD). Lấy ở tài khoản Twelve Data.",
+    hint: "Vàng live (XAUUSD/XAGUSD). Gói miễn phí Basic: 800 credit/ngày, không cần thẻ.",
     secret: true,
     placeholder: "Nhập API key Twelve Data…",
   },
@@ -43,31 +50,15 @@ export const CREDENTIAL_FIELD_DEFS: readonly CredentialFieldDef[] = [
     id: "alltick",
     provider: "AllTick",
     label: "API key AllTick",
-    hint: "Nguồn thay thế cho vàng/forex/coin (gói Free: chỉ giá mới nhất + K-line lịch sử).",
+    hint: "Dự phòng (chưa dùng cho biểu đồ) — hiện chỉ dùng ở “Kiểm tra kết nối”, engine chưa dùng.",
     secret: true,
     placeholder: "Nhập API key AllTick…",
-  },
-  {
-    id: "oanda",
-    provider: "OANDA",
-    label: "Token OANDA (practice)",
-    hint: "Token API OANDA v20, mặc định môi trường practice (miễn phí). Chỉ dùng endpoint dữ liệu thị trường.",
-    secret: true,
-    placeholder: "Nhập token OANDA…",
-  },
-  {
-    id: "oanda-account",
-    provider: "OANDA",
-    label: "AccountID OANDA",
-    hint: "Dạng XXX-XXX-XXXXXXX-XXX. Bắt buộc cho pricing stream; candles thì không cần.",
-    secret: false,
-    placeholder: "VD: 101-001-1234567-001",
   },
   {
     id: "marketaux",
     provider: "MarketAux",
     label: "API token MarketAux",
-    hint: "Tin tức + sentiment (gói Free: 100 request/ngày).",
+    hint: "Tin tức + sentiment (gói Free: 100 request/ngày). App hiện chưa gọi nguồn này.",
     secret: true,
     placeholder: "Nhập API token MarketAux…",
   },
@@ -75,7 +66,7 @@ export const CREDENTIAL_FIELD_DEFS: readonly CredentialFieldDef[] = [
     id: "fred",
     provider: "FRED",
     label: "API key FRED",
-    hint: "Dữ liệu vĩ mô (CPI, thất nghiệp, lãi suất). Cần ghi attribution khi hiển thị.",
+    hint: "Dữ liệu vĩ mô (CPI, thất nghiệp, lãi suất). App hiện chưa gọi nguồn này. Cần ghi attribution khi hiển thị.",
     secret: true,
     placeholder: "Nhập API key FRED…",
   },
@@ -83,7 +74,7 @@ export const CREDENTIAL_FIELD_DEFS: readonly CredentialFieldDef[] = [
     id: "goldapi",
     provider: "goldApi.dev",
     label: "API key goldApi.dev",
-    hint: "Giá spot vàng/bạc (gói Free: chỉ giá spot, không có lịch sử OHLC).",
+    hint: "Giá spot vàng/bạc đối chiếu — hiện chỉ dùng ở “Kiểm tra kết nối” (gói Free: 100 request/giờ).",
     secret: true,
     placeholder: "Nhập API key goldApi.dev…",
   },
@@ -91,7 +82,7 @@ export const CREDENTIAL_FIELD_DEFS: readonly CredentialFieldDef[] = [
     id: "coingecko",
     provider: "CoinGecko Demo",
     label: "API key CoinGecko (Demo)",
-    hint: "Key Demo là tùy chọn — không có key vẫn chạy keyless, nhưng giới hạn thấp hơn.",
+    hint: "Giá coin đối chiếu — hiện chỉ dùng ở “Kiểm tra kết nối”. Key Demo là tùy chọn — không có key vẫn chạy keyless, nhưng giới hạn thấp hơn.",
     secret: true,
     placeholder: "Nhập API key CoinGecko Demo…",
   },
@@ -117,17 +108,58 @@ export const CREDENTIAL_FIELD_DEFS: readonly CredentialFieldDef[] = [
 export interface CredentialGroup {
   provider: string;
   fieldIds: readonly CredentialId[];
+  /**
+   * V11-3b (spec §3.5): muc hien thi — "required" = bat buoc (chi Twelve
+   * Data), "optional" = tuy chon. registerUrl = trang dang ky key chinh
+   * thuc (spec §3.4); mo bang trinh duyet ngoai, app khong cham tai khoan.
+   */
+  section: "required" | "optional";
+  registerUrl?: string;
 }
 
 export const CREDENTIAL_GROUPS: readonly CredentialGroup[] = [
-  { provider: "Twelve Data", fieldIds: ["twelvedata"] },
-  { provider: "AllTick", fieldIds: ["alltick"] },
-  { provider: "OANDA", fieldIds: ["oanda", "oanda-account"] },
-  { provider: "MarketAux", fieldIds: ["marketaux"] },
-  { provider: "FRED", fieldIds: ["fred"] },
-  { provider: "goldApi.dev", fieldIds: ["goldapi"] },
-  { provider: "CoinGecko Demo", fieldIds: ["coingecko"] },
-  { provider: "Telegram", fieldIds: ["telegram-bot-token", "telegram-chat-id"] },
+  {
+    provider: "Twelve Data",
+    fieldIds: ["twelvedata"],
+    section: "required",
+    registerUrl: "https://twelvedata.com/register",
+  },
+  {
+    provider: "AllTick",
+    fieldIds: ["alltick"],
+    section: "optional",
+    registerUrl: "https://alltick.co",
+  },
+  {
+    provider: "MarketAux",
+    fieldIds: ["marketaux"],
+    section: "optional",
+    registerUrl: "https://marketaux.com",
+  },
+  {
+    provider: "FRED",
+    fieldIds: ["fred"],
+    section: "optional",
+    registerUrl: "https://fred.stlouisfed.org",
+  },
+  {
+    provider: "goldApi.dev",
+    fieldIds: ["goldapi"],
+    section: "optional",
+    registerUrl: "https://goldapi.dev/docs/quickstart",
+  },
+  {
+    provider: "CoinGecko Demo",
+    fieldIds: ["coingecko"],
+    section: "optional",
+    registerUrl: "https://www.coingecko.com",
+  },
+  {
+    provider: "Telegram",
+    fieldIds: ["telegram-bot-token", "telegram-chat-id"],
+    section: "optional",
+    registerUrl: "https://t.me/BotFather",
+  },
 ];
 
 export function fieldDef(id: CredentialId): CredentialFieldDef {
@@ -190,20 +222,10 @@ export function validateTelegramChatId(value: string): string | null {
   return null;
 }
 
-export function validateOandaAccountId(value: string): string | null {
-  const trimmed = value.trim();
-  if (trimmed === "") return "Chưa nhập accountID";
-  if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(trimmed) || trimmed.length > 64) {
-    return "AccountID chỉ gồm chữ, số và dấu - (dạng XXX-XXX-XXXXXXX-XXX)";
-  }
-  return null;
-}
-
 /** Validate theo từng field id. */
 export function validateFieldValue(id: CredentialId, value: string): string | null {
   if (id === "telegram-bot-token") return validateTelegramBotToken(value);
   if (id === "telegram-chat-id") return validateTelegramChatId(value);
-  if (id === "oanda-account") return validateOandaAccountId(value);
   return validateSecretValue(value);
 }
 
@@ -215,10 +237,10 @@ export interface MissingKeyRow {
 }
 
 /**
- * Các dòng "key còn thiếu" cho màn chào mừng — giữ đúng 4 dòng của GĐ3
- * (Telegram là kênh cảnh báo, không nằm trong danh sách key dữ liệu
- * live). Một dòng được tính là thiếu khi bất kỳ field bắt buộc nào của
- * dòng đó chưa cấu hình.
+ * Các dòng "key còn thiếu" cho màn chào mừng — giữ đúng 3 dòng (V11-3b
+ * bo dong OANDA theo D-38; Telegram là kênh cảnh báo, không nằm trong
+ * danh sách key dữ liệu live). Một dòng được tính là thiếu khi bất kỳ
+ * field bắt buộc nào của dòng đó chưa cấu hình.
  */
 export const MISSING_KEY_GROUPS: readonly {
   name: string;
@@ -231,11 +253,6 @@ export const MISSING_KEY_GROUPS: readonly {
     ids: ["twelvedata"],
   },
   { name: "AllTick", detail: "", ids: ["alltick"] },
-  {
-    name: "OANDA",
-    detail: "tài khoản + token + accountID",
-    ids: ["oanda", "oanda-account"],
-  },
   {
     name: "MarketAux / FRED / goldApi.dev / CoinGecko Demo",
     detail: "",

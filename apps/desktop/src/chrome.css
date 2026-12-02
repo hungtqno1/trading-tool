@@ -36,6 +36,60 @@
   white-space: nowrap;
 }
 
+/* V11-3b: badge "Dung ngay" (mode ready — lan ca live + demo). */
+.gp-badge-ready {
+  color: #2f7dd1;
+  border: 1px solid #2f7dd1;
+  background: rgba(47, 125, 209, 0.12);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* V11-3b: nhan nguon theo tung o bieu do (DEMO/LIVE) + tung dong watchlist. */
+.gp-source-label {
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.gp-source-label--demo {
+  color: var(--warn);
+  border: 1px solid var(--warn);
+}
+
+.gp-source-label--live {
+  color: #26a69a;
+  border: 1px solid #26a69a;
+}
+
+.gp-watch-source {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted, #787b86);
+  min-width: 34px;
+}
+
+/* V11-3b: nut "Nhap key vang live" o StatusBar + link dang ky key o Cai dat. */
+.gp-status-key-btn {
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.gp-settings-section-title {
+  margin: 10px 0 4px;
+}
+
+.gp-settings-register-link {
+  margin-left: 8px;
+  font-size: 12px;
+}
+
 /* GD8: badge PAPER (gia lap) + nut/banner DUNG KHAN. */
 .gp-badge-paper {
   color: #2f7dd1;

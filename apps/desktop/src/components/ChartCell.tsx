@@ -441,6 +441,8 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
   const removeIndicator = useAppStore((s) => s.removeIndicator);
   const toggleIndicatorVisible = useAppStore((s) => s.toggleIndicatorVisible);
   const openIndicatorSettings = useAppStore((s) => s.openIndicatorSettings);
+  // V11-3b (spec §2.2–§2.3): nhan nguon theo tung o (DEMO/LIVE).
+  const sourceState = useAppStore((s) => s.sourceStates[cell.symbol]);
 
   const mainWrapRef = useRef<HTMLDivElement | null>(null);
   const paneWrapRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -1229,11 +1231,11 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
         return;
       }
       const engine = safeEngine();
-      if (engine !== null && engine.demoFinished()) {
+      if (engine !== null && engine.demoFinished(cell.symbol)) {
         setCountdown(`Đã đóng lúc ${formatUtcHHMM(lc.ts + timeframeToMs(cell.timeframe))}`);
         return;
       }
-      const now = engine !== null ? engine.nowMs() : Date.now();
+      const now = engine !== null ? engine.nowMs(cell.symbol) : Date.now();
       const closeMs = lc.ts + timeframeToMs(cell.timeframe);
       const remainingSec = Math.max(0, (closeMs - now) / 1000);
       const longFormat = timeframeToMs(cell.timeframe) >= 3_600_000;
@@ -1291,6 +1293,21 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
         <span className="sym">
           {cell.symbol} · {cell.timeframe}
         </span>
+        {/* V11-3b (spec §2.2–§2.3): nhan nguon theo tung o. O vang/bac demo
+            hien nhan co ngay fixture; o coin demo hien DEMO; o live co du
+            lieu hien LIVE; o live chua co du lieu (vd. vang live thieu key)
+            khong hien nhan LIVE — note trang thai + "Chua co du lieu" da noi ro. */}
+        {sourceState?.source === "demo" &&
+          (cell.symbol === "XAUUSD" || cell.symbol === "XAGUSD" ? (
+            <span className="gp-source-label gp-source-label--demo">
+              {safeEngine()?.demoDateLabel() ?? "DEMO"}
+            </span>
+          ) : (
+            <span className="gp-source-label gp-source-label--demo">DEMO</span>
+          ))}
+        {sourceState?.source === "live" && candles.length > 0 && (
+          <span className="gp-source-label gp-source-label--live">LIVE</span>
+        )}
         <span className="price">
           {lastClose === null ? "giá: —" : `giá: ${formatNumber(lastClose)}`}
         </span>

@@ -114,7 +114,10 @@ export function ConfirmOrderDialog() {
       <div className="modal gp-alert-dialog">
         <h2>Xác nhận lệnh Paper</h2>
         <p>
-          <strong>PAPER — GIẢ LẬP</strong> • Còn <strong>{remaining}s</strong> để xác nhận
+          <strong>PAPER — GIẢ LẬP</strong>
+          {/* V11-3b (D-37): gia khop tu du lieu demo — ghi nhan DEMO (spec §2.6). */}
+          {pendingConfirm.demo && <strong> • DEMO — dữ liệu mẫu</strong>} • Còn{" "}
+          <strong>{remaining}s</strong> để xác nhận
         </p>
         <div className="gp-alert-row">
           <span>

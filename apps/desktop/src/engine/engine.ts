@@ -56,8 +56,8 @@ import {
   createTelegramCredentialStore,
 } from "@goldpulse/providers/src/credentials.js";
 import { getCredentialStore, isTauriRuntime } from "../credentials/tauriCredentialStore.js";
-import { useAppStore, type SourceMode } from "../store.js";
-import { loadDemoCandles } from "./demo-data.js";
+import { useAppStore, readPersistedSourceMode, type SourceMode } from "../store.js";
+import { formatDemoDateLabel, loadDemoCandles } from "./demo-data.js";
 import { openDesktopStorage, type DesktopStorage } from "./sqlite-store.js";
 import type { DecisionPanelView } from "./decision-panel-view.js";
 import { createFxMacroNewsPause, ExecutionService } from "./execution-service.js";
@@ -88,6 +88,12 @@ import { createTauriFetch } from "../settings/tauriHttp.js";
 export const MISSING_TWELVE_DATA_KEY_NOTE =
   "Chưa có key Twelve Data — vàng chưa lấy được dữ liệu live";
 export const DEMO_NOTE = "Dữ liệu mẫu (demo) — không phải giá thật";
+/**
+ * V11-3b (D-41): ghi chu tam dung canh bao cho ma demo — song ngu (moi
+ * theo spec §5 muc 11; cac note cu nhu DEMO_NOTE van chi co tieng Viet).
+ */
+export const ALERT_PAUSED_NOTE_VI = "Cảnh báo tạm dừng (dữ liệu demo)";
+export const ALERT_PAUSED_NOTE_EN = "Alerts paused (demo data)";
 /** HOTFIX #2 bo sung (ADR-0032): preload lich su live that bai — chart chi co nen live tu luc mo app. */
 export const HISTORY_LOAD_FAILED_NOTE =
   "Chưa tải được lịch sử — chart chỉ có nến live từ lúc mở app; kiểm tra mạng/key rồi mở lại mã này";
@@ -132,11 +138,21 @@ export interface EngineHandle {
   startSymbol(symbol: string): Promise<void>;
   stopSymbol(symbol: string): void;
   candles(symbol: string, timeframeMinutes: number): Candle[];
-  /** Gio hien tai de tinh dem nguoc: live = clock.now(), demo = gio mo phong cua replay. */
-  nowMs(): number;
-  /** Demo da phat het fixture chua (chi demo). */
-  demoFinished(): boolean;
-  replayDemo(): void; // phat lai demo tu dau
+  /**
+   * Gio hien tai de tinh dem nguoc: live = clock.now(), demo = gio mo phong
+   * cua replay. Co symbol thi tra theo nguon cua ma do (V11-3b: o vang demo
+   * trong mode ready van dung gio mo phong, o coin live dung clock).
+   */
+  nowMs(symbol?: string): number;
+  /**
+   * Demo da phat het fixture chua. Co symbol thi chi xet ma do (V11-3b:
+   * o vang demo trong mode ready); khong co thi xet moi ma demo dang chay.
+   */
+  demoFinished(symbol?: string): boolean;
+  /** Phat lai demo tu dau (V11-3b: chi phat lai ma demo; co symbol thi chi ma do). */
+  replayDemo(symbol?: string): void;
+  /** Nhan demo co ngay fixture (V11-3b, spec §2.2): "DEMO — du lieu mau ngay 27/11/2026, ...". */
+  demoDateLabel(): string;
   setSourceMode(mode: SourceMode): Promise<void>;
   /** Kiem tra lai key Twelve Data trong CredentialStore (GD5, nhom D):
    * goi sau khi luu/xoa key o man Cai dat — mo/dong nguon vang live. */
@@ -189,10 +205,10 @@ function timeframeLabel(minutes: number): string {
 }
 
 /** Nhan nguon hien thi cho Decision Panel (V11-3 §4.3 muc 1 + K-U7). */
-function providerDisplayLabel(providerId: string | null, mode: SourceMode): string {
+function providerDisplayLabel(providerId: string | null, source: "demo" | "live"): string {
+  if (source === "demo") return "Demo";
   if (providerId === "twelvedata") return "Twelve Data";
   if (providerId === "binance") return "Binance";
-  if (mode === "demo") return "Demo";
   return providerId ?? "—";
 }
 
@@ -376,7 +392,10 @@ class Engine implements EngineHandle {
       // (bo nho -> SQLite khi storage mo xong).
       creditUsageStore: this.creditUsageStore,
     });
-    this.mode = isTauri() ? "live" : "demo";
+    // V11-3b (D-40, R3 §3.4 + spec §2.7): lua chon mode da luu duoc giu
+    // nguyen; lan dau: desktop (Tauri) mac dinh "ready" ("Dung ngay"),
+    // web demo mac dinh "demo".
+    this.mode = readPersistedSourceMode() ?? (isTauri() ? "ready" : "demo");
     if (useAppStore.getState().sourceMode !== this.mode) {
       useAppStore.getState().setSourceMode(this.mode);
     }
@@ -518,8 +537,11 @@ class Engine implements EngineHandle {
       // V11-1 (D-9): truyen gio hien tai (live = clock, demo = gio mo phong)
       // de Hub danh gia stale — khong truyen thi Hub dung wall-clock,
       // du lieu demo (fixture qua khu) se luon bi coi la stale.
-      isReliable: (s, ts) => this.hub.isDataReliable(s, ts, this.nowMs()),
+      // V11-3b: gio theo tung ma (vang demo trong mode ready dung gio mo phong).
+      isReliable: (s, ts) => this.hub.isDataReliable(s, ts, this.nowMs(s)),
       marketOpen: (s, nowMs) => this.hub.marketStatus(s, nowMs) === "open",
+      // V11-3b (D-37): lenh Paper tren ma demo duoc ghi nhan DEMO o nhat ky.
+      isDemoSymbol: (s) => this.sourceFor(s) === "demo",
       flush: () => this.storage?.flush() ?? Promise.resolve(),
       notify: (msg) => useAppStore.getState().setNotice(msg),
       onSnapshot: (snap) => useExecutionStore.getState().applySnapshot(snap),
@@ -556,8 +578,11 @@ class Engine implements EngineHandle {
    * — nen gop KHONG BAO GIO ghi de nen provider that da co.
    */
   private persistClosedCandles(): void {
-    if (this.disposed || this.mode !== "live") return;
+    if (this.disposed) return;
     for (const symbol of this.running.keys()) {
+      // V11-3b: chi luu nen live theo tung ma — vang demo trong mode ready
+      // khong ghi du lieu mau vao kho that (nhu che do demo toan cuc).
+      if (this.sourceFor(symbol) !== "live") continue;
       const m1 = this.hub.candles(symbol, 1);
       const lastSaved = this.lastSavedCandleTs.get(symbol) ?? -Infinity;
       const fresh = m1.filter((c) => c.closed === true && c.missing !== true && c.ts > lastSaved);
@@ -617,7 +642,9 @@ class Engine implements EngineHandle {
    * lan loi). Chay tren timer 1s hien co (khong await).
    */
   private async pollSilver(): Promise<void> {
-    if (this.disposed || this.mode !== "live") return;
+    // V11-3b: poller chi chay khi bac dang o nguon live — mode ready + key
+    // thi live (poll nhu live), ready khong key / demo thi demo (khong poll).
+    if (this.disposed || this.sourceFor("XAGUSD") !== "live") return;
     const provider = this.running.get("XAGUSD");
     if (provider === undefined || typeof provider.latestQuote !== "function") return;
     if (!this.hasTwelveDataKey) return;
@@ -661,7 +688,7 @@ class Engine implements EngineHandle {
    * khong diem so, khong MUA/BAN, khong Trade Plan.
    */
   buildDecisionPanelView(symbol: string): DecisionPanelView {
-    const now = this.nowMs();
+    const now = this.nowMs(symbol);
     const store = useAppStore.getState();
     const visible = store.cells.slice(0, store.layout);
     const cell = visible.find((c) => c.symbol === symbol);
@@ -694,7 +721,10 @@ class Engine implements EngineHandle {
       running,
       price,
       light: src.light,
-      sourceLabel: providerDisplayLabel(this.running.get(symbol)?.id ?? null, this.mode),
+      sourceLabel: providerDisplayLabel(
+        this.running.get(symbol)?.id ?? null,
+        this.sourceFor(symbol),
+      ),
       marketClosed: src.marketClosed,
       decision: "WAIT",
       dataQuality:
@@ -857,6 +887,9 @@ class Engine implements EngineHandle {
    * Kiem tra lai key Twelve Data trong CredentialStore (GD5, nhom D).
    * Goi sau khi luu/xoa key o man Cai dat. Co key moi thi dong bo lai
    * de mo nguon vang live; mat key thi dong bo lai de dong nguon.
+   *
+   * V11-3b (D-40, R3 §3.3): key doi chi dong bo lai vang/bac (xem
+   * resyncGoldSymbols) — coin khong gian doan.
    */
   async refreshCredentialStatus(): Promise<void> {
     const hadKey = this.hasTwelveDataKey;
@@ -876,25 +909,44 @@ class Engine implements EngineHandle {
       if (GOLD_SYMBOLS.has(symbol)) this.refreshSourceState(symbol);
     }
     if (hadKey !== this.hasTwelveDataKey) {
-      this.lastSyncKey = "";
-      await this.requestSync();
+      await this.resyncGoldSymbols();
     }
+  }
+
+  /**
+   * Dong bo lai CHI vang/bac khi key Twelve Data doi (V11-3b, R3 §3.3 —
+   * diem rui ro nhat): dung + start lai 2 ma do, coin giu nguyen provider
+   * / nen / lastTickAt. Mode demo: key khong doi nguon cua ma nao nen
+   * khong can resync (tranh phat lai fixture vo ich).
+   */
+  private async resyncGoldSymbols(): Promise<void> {
+    if (this.mode === "demo") return;
+    for (const symbol of [...this.running.keys()]) {
+      if (GOLD_SYMBOLS.has(symbol)) this.stopSymbol(symbol);
+    }
+    this.lastSyncKey = "";
+    await this.requestSync();
   }
 
   async startSymbol(symbol: string): Promise<void> {
     if (this.disposed || this.running.has(symbol)) return;
-    if (this.mode === "live" && GOLD_SYMBOLS.has(symbol)) {
-      // GD5 (nhom D): vang live mo duoc khi co key Twelve Data trong
-      // CredentialStore; chua co key thi bao thieu key, khong khoi provider.
+    if (GOLD_SYMBOLS.has(symbol)) {
+      // GD5 (nhom D): doc lai key truoc khi tao provider — sourceFor
+      // (D-40) phu thuoc key nay; doc o day de lan start dau tien sau
+      // khi nhap key khong bi dung key cu (refreshCredentialStatus chay
+      // bat dong bo o constructor).
       try {
         this.hasTwelveDataKey = (await getCredentialStore().get("twelvedata")) !== null;
       } catch {
         this.hasTwelveDataKey = false;
       }
-      if (!this.hasTwelveDataKey) {
-        this.refreshSourceState(symbol);
-        return;
-      }
+    }
+    if (this.mode === "live" && GOLD_SYMBOLS.has(symbol) && !this.hasTwelveDataKey) {
+      // GD5 (nhom D): vang live mo duoc khi co key Twelve Data trong
+      // CredentialStore; chua co key thi bao thieu key, khong khoi provider.
+      // Mode ready khong chan o day — vang chua key roi ve demo (D-40).
+      this.refreshSourceState(symbol);
+      return;
     }
     const provider = this.createProvider(symbol);
     try {
@@ -909,7 +961,10 @@ class Engine implements EngineHandle {
       // HTF 600 nen/khung theo provider dang dung; demo khong doc
       // store (fixture, khong phai store). Hub dung seed lam state,
       // chi va duoi; store trong moi tai toan bo.
-      const live = this.mode === "live";
+      //
+      // V11-3b: preload/seed theo nguon cua tung ma, khong theo mode
+      // toan cuc — vang live trong mode ready cung preload nhu live.
+      const live = this.sourceFor(symbol) === "live";
       const nowMs = this.clock.now();
       const m1Count = live && this.entryTimeframeIsM30OrM45(symbol) ? 6000 : 5000;
       const seededM1 = live
@@ -959,6 +1014,7 @@ class Engine implements EngineHandle {
         providerStatus: "down",
         marketClosed: this.hub.marketStatus(symbol) === "closed",
         note: `Lỗi kết nối — ${message}`,
+        source: this.sourceFor(symbol),
       });
       return;
     }
@@ -996,25 +1052,45 @@ class Engine implements EngineHandle {
     return this.hub.candles(symbol, timeframeMinutes);
   }
 
-  nowMs(): number {
+  nowMs(symbol?: string): number {
+    // V11-3b: gio theo nguon cua tung ma. Ma demo (ke ca vang demo trong
+    // mode ready) dung gio mo phong cua replay cua ma do; ma live dung clock.
+    if (symbol !== undefined && this.sourceFor(symbol) === "demo") {
+      const replay = this.replays.get(symbol);
+      return replay ? replay.getSimulatedTime() : this.clock.now();
+    }
     if (this.mode !== "demo") return this.clock.now();
     const first = this.replays.values().next().value as MemoryReplayProvider | undefined;
     return first ? first.getSimulatedTime() : this.clock.now();
   }
 
-  demoFinished(): boolean {
-    if (this.mode !== "demo" || this.replays.size === 0) return false;
-    for (const p of this.replays.values()) {
-      if (p.getTotalTicks() === 0 || p.getEmittedCount() < p.getTotalTicks()) return false;
+  demoFinished(symbol?: string): boolean {
+    // V11-3b: chi xet ma demo. Khong co symbol: moi ma demo dang chay
+    // phai phat het (o che do demo toan cuc thi giong hanh vi cu).
+    const symbols = symbol !== undefined ? [symbol] : [...this.replays.keys()];
+    const demoSymbols = symbols.filter((s) => this.sourceFor(s) === "demo" && this.replays.has(s));
+    if (demoSymbols.length === 0) return false;
+    for (const s of demoSymbols) {
+      const p = this.replays.get(s);
+      if (!p || p.getTotalTicks() === 0 || p.getEmittedCount() < p.getTotalTicks()) return false;
     }
     return true;
   }
 
-  replayDemo(): void {
-    if (this.mode !== "demo") return;
-    const symbols = [...this.running.keys()];
-    for (const symbol of symbols) this.stopSymbol(symbol);
+  replayDemo(symbol?: string): void {
+    // V11-3b: chi phat lai ma demo — o coin live trong mode ready khong
+    // duoc phat lai. Khong co symbol: phat lai moi ma demo dang chay.
+    const targets = symbol !== undefined ? [symbol] : [...this.running.keys()];
+    for (const s of targets) {
+      if (this.sourceFor(s) !== "demo") continue;
+      this.stopSymbol(s);
+    }
     void this.requestSync();
+  }
+
+  demoDateLabel(): string {
+    if (!this.demoCandles) this.demoCandles = loadDemoCandles();
+    return formatDemoDateLabel(this.demoCandles, useAppStore.getState().language);
   }
 
   async setSourceMode(mode: SourceMode): Promise<void> {
@@ -1120,10 +1196,18 @@ class Engine implements EngineHandle {
         const gate: DataGate = {
           // V11-1 (D-9): truyen gio hien tai (live = clock, demo = gio
           // mo phong) de Hub danh gia stale — nhu paused() ben duoi.
-          isReliable: (s, ts) => this.hub.isDataReliable(s, ts, this.nowMs()),
+          // V11-3b: gio theo tung ma.
+          isReliable: (s, ts) => this.hub.isDataReliable(s, ts, this.nowMs(s)),
           // GD8: kill switch BAT -> pause AlertEngine (dung trang thai PAUSED
           // da co, khong xoa rule); tat thi tro lai binh thuong.
-          paused: (s) => this.killSwitchOn || this.hub.alertsPaused(s, this.nowMs()),
+          // V11-3b (D-41): tam dung them ma dang o nguon demo — ap cho CA
+          // ma demo trong mode ready VA che do Demo toan cuc (1 luat duy
+          // nhat theo nguon tung ma, khong theo mode). R6 co the thu hep
+          // lai neu khong dong y (xem ADR-0046).
+          paused: (s) =>
+            this.killSwitchOn ||
+            this.sourceFor(s) === "demo" ||
+            this.hub.alertsPaused(s, this.nowMs(s)),
           hasRealData: (s) => this.hub.candles(s, 1).some((c) => c.missing !== true),
         };
         engine = new AlertEngine({
@@ -1355,8 +1439,22 @@ class Engine implements EngineHandle {
     );
   }
 
+  /**
+   * Nguon suy ra theo tung ma (V11-3b, D-40): luat duy nhat, khong them
+   * state theo tung ma. demo -> demo tat ca; live -> live tat ca (vang
+   * khong key bi chan o startSymbol, khong roi ve demo); ready -> vang/
+   * bac live neu co key Twelve Data, demo neu chua co key; coin live
+   * Binance ngay (khong can key).
+   */
+  private sourceFor(symbol: string): "demo" | "live" {
+    if (this.mode === "demo") return "demo";
+    if (this.mode === "live") return "live";
+    if (GOLD_SYMBOLS.has(symbol)) return this.hasTwelveDataKey ? "live" : "demo";
+    return "live";
+  }
+
   private createProvider(symbol: string): IMarketDataProvider {
-    if (this.mode === "demo") {
+    if (this.sourceFor(symbol) === "demo") {
       if (!this.demoCandles) this.demoCandles = loadDemoCandles();
       // ohlcTicks (tich hop GD4): 4 tick/nen trai trong phut (+0/+15/+30/+45s)
       // de AlertEngine do duoc on dinh >= 3 tick + >= 3 giay trong cung 1
@@ -1365,7 +1463,7 @@ class Engine implements EngineHandle {
         ohlcTicks: true,
       });
     }
-    if (this.mode === "live" && GOLD_SYMBOLS.has(symbol)) {
+    if (GOLD_SYMBOLS.has(symbol)) {
       // GD5 (nhom D): vang live qua Twelve Data voi key tu CredentialStore.
       // hub.start() goi provider.connect() (kiem tra key) + serverTime()
       // (dong bo dong ho NFR-07, ton 1 credit/lan start); loi thi
@@ -1391,8 +1489,18 @@ class Engine implements EngineHandle {
     return out;
   }
 
+  /** Ghi chu tam dung canh bao (D-41) theo ngon ngu hien tai. */
+  private alertPausedText(): string {
+    return useAppStore.getState().language === "en" ? ALERT_PAUSED_NOTE_EN : ALERT_PAUSED_NOTE_VI;
+  }
+
   private noteFor(symbol: string): string {
-    if (this.mode === "demo") return DEMO_NOTE;
+    // V11-3b (D-40): ma demo (ke ca vang demo trong mode ready) hien note
+    // demo + ghi tam dung canh bao (D-41); khong hien note thieu key vi
+    // demo la hanh vi dung, khong phai loi.
+    if (this.sourceFor(symbol) === "demo") {
+      return `${DEMO_NOTE} · ${this.alertPausedText()}`;
+    }
     if (GOLD_SYMBOLS.has(symbol) && !this.hasTwelveDataKey) {
       return MISSING_TWELVE_DATA_KEY_NOTE;
     }
@@ -1413,7 +1521,9 @@ class Engine implements EngineHandle {
     const hubState = this.hub.getSourceState(symbol);
     let light = hubState.light;
     let latencyMs = hubState.latencyMs;
-    if (this.mode === "demo") {
+    // V11-3b: nhanh demo theo tung ma (vang demo trong mode ready dung luat
+    // demo nhu che do demo toan cuc).
+    if (this.sourceFor(symbol) === "demo") {
       // Demo: tick.ts la gio gia lap (fixture qua khu) nen do tre wall-clock
       // (Date.now() - tick.ts) vo nghia — luon > 1000 ms -> den vang sai.
       // Do tre demo = null (StatusBar hien "—"); den xanh khi replay dang
@@ -1438,6 +1548,7 @@ class Engine implements EngineHandle {
       providerStatus: hubState.providerStatus,
       marketClosed: hubState.marketClosed,
       note: this.noteFor(symbol),
+      source: this.sourceFor(symbol),
     });
   }
 
@@ -1473,7 +1584,8 @@ class Engine implements EngineHandle {
       }
     }
     // Vang live: lam moi note thieu key cho cac ma vang trong cell.
-    if (this.mode === "live") {
+    // V11-3b: ca mode ready (vang demo/live doi theo key).
+    if (this.mode !== "demo") {
       for (const symbol of wanted) {
         if (GOLD_SYMBOLS.has(symbol)) this.refreshSourceState(symbol);
       }

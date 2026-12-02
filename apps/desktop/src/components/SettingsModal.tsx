@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { useAppStore } from "../store.js";
 import { useT } from "../i18n.js";
 import { getEngine } from "../engine/engine.js";
@@ -43,10 +43,14 @@ import { adminNote, formatLicenseSummary } from "../licensing/licenseUi.js";
 /**
  * Màn Cài đặt — Giai đoạn 5, nhóm D (FR-20, NFR-08).
  *
- * - Nhập/xem/xóa key cho 8 nhóm (Twelve Data, AllTick, OANDA,
+ * - Nhập/xem/xóa key cho 7 nhóm (Twelve Data, AllTick,
  *   MarketAux, FRED, goldApi.dev, CoinGecko Demo, Telegram).
+ *   V11-3b (D-38): OANDA đã bỏ (drop 01/12/2026, engine không dùng).
+ * - V11-3b (spec §3.5): chia 2 mục "Vàng live — bắt buộc (1 key)" /
+ *   "Tùy chọn" + link "Lấy key miễn phí ↗" từng nhóm; mở từ
+ *   FirstRunModal/StatusBar thì cuộn tới nhóm Twelve Data.
  * - Secret chỉ hiển thị dạng masked (4 ký tự cuối); định danh
- *   (OANDA accountID, Telegram chatId) hiển thị đủ để đối chiếu.
+ *   (Telegram chatId) hiển thị đủ để đối chiếu.
  * - Nút Lưu báo rõ đã lưu ở đâu (Credential Manager / phiên).
  * - Nút "Kiểm tra kết nối" chỉ gọi mạng khi đã nhập đủ key của nhóm.
  * - Bản web artifact demo: toàn bộ ô nhập bị vô hiệu hóa, không cho
@@ -62,6 +66,7 @@ function tx(t: (key: string) => string, key: string, fallback: string): string {
 export function SettingsModal() {
   const t = useT();
   const { settingsOpen, closeSettings, setNotice } = useAppStore();
+  const focusProvider = useAppStore((s) => s.settingsFocusProvider);
   const [status, setStatus] = useState<CredentialStorageStatus | null>(null);
   const [configured, setConfigured] = useState<Partial<Record<CredentialId, boolean>>>({});
   const [masked, setMasked] = useState<Partial<Record<CredentialId, string>>>({});
@@ -119,6 +124,15 @@ export function SettingsModal() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [settingsOpen, closeSettings]);
+
+  // V11-3b (spec §3.1): mở từ FirstRunModal/StatusBar ("Nhập key vàng
+  // live") thì cuộn tới nhóm Twelve Data.
+  useEffect(() => {
+    if (!settingsOpen || focusProvider === null) return;
+    document
+      .getElementById(`gp-settings-group-${focusProvider}`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [settingsOpen, focusProvider]);
 
   if (!settingsOpen) return null;
 
@@ -270,75 +284,103 @@ export function SettingsModal() {
           )}
           <div className="gp-modal-section">
             <strong>{tx(t, "settings.apiKeys", "API key — nguồn dữ liệu & Telegram")}</strong>
-            {CREDENTIAL_GROUPS.map((group) => {
+            {CREDENTIAL_GROUPS.map((group, i) => {
               const result = results[group.provider];
+              // Tieu de muc "Bat buoc"/"Tuy chon" (V11-3b spec §3.5): hien 1
+              // lan truoc nhom dau tien cua moi muc (nhom da sap xep san).
+              const prevSection = i > 0 ? CREDENTIAL_GROUPS[i - 1]?.section : undefined;
+              const sectionHeader =
+                group.section !== prevSection ? (
+                  <div key={`section-${group.section}`} className="gp-settings-section-title">
+                    <strong>
+                      {group.section === "required"
+                        ? tx(t, "settings.requiredGroup", "Vàng live — bắt buộc (1 key)")
+                        : tx(t, "settings.optionalGroup", "Tùy chọn")}
+                    </strong>
+                  </div>
+                ) : null;
               return (
-                <div key={group.provider} className="gp-settings-group">
-                  <strong>{group.provider}</strong>
-                  {group.fieldIds.map((id) => {
-                    const def = fieldDef(id);
-                    const isConfigured = configured[id] === true;
-                    return (
-                      <div key={id} className="gp-settings-field">
-                        <label htmlFor={`gp-settings-${id}`}>{def.label}</label>
-                        <span className="gp-settings-hint">{def.hint}</span>
-                        <span className="gp-settings-masked">
-                          {isConfigured
-                            ? def.secret
-                              ? `${masked[id] ?? "••••"} — ${tx(t, "settings.configured", "Đã lưu")}`
-                              : `${identifiers[id] ?? ""} — ${tx(t, "settings.configured", "Đã lưu")}`
-                            : tx(t, "settings.notConfigured", "Chưa nhập")}
-                        </span>
-                        <div className="gp-settings-row">
-                          <input
-                            id={`gp-settings-${id}`}
-                            type={def.secret ? "password" : "text"}
-                            autoComplete="off"
-                            spellCheck={false}
-                            placeholder={def.placeholder}
-                            disabled={disabled || saving === id}
-                            value={inputs[id] ?? ""}
-                            onChange={(e) => setInput(id, e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") void handleSave(id);
-                            }}
-                          />
-                          <button
-                            disabled={disabled || saving === id}
-                            onClick={() => void handleSave(id)}
-                          >
-                            {tx(t, "settings.save", "Lưu")}
-                          </button>
-                          {isConfigured && (
-                            <button disabled={disabled} onClick={() => void handleDelete(id)}>
-                              {tx(t, "settings.delete", "Xóa")}
+                <Fragment key={group.provider}>
+                  {sectionHeader}
+                  <div id={`gp-settings-group-${group.provider}`} className="gp-settings-group">
+                    <strong>{group.provider}</strong>
+                    {group.registerUrl !== undefined && (
+                      <a
+                        href={group.registerUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="gp-settings-register-link"
+                      >
+                        {tx(t, "settings.getFreeKey", "Lấy key miễn phí ↗")}
+                      </a>
+                    )}
+                    {group.fieldIds.map((id) => {
+                      const def = fieldDef(id);
+                      const isConfigured = configured[id] === true;
+                      return (
+                        <div key={id} className="gp-settings-field">
+                          <label htmlFor={`gp-settings-${id}`}>{def.label}</label>
+                          <span className="gp-settings-hint">{def.hint}</span>
+                          <span className="gp-settings-masked">
+                            {isConfigured
+                              ? def.secret
+                                ? `${masked[id] ?? "••••"} — ${tx(t, "settings.configured", "Đã lưu")}`
+                                : `${identifiers[id] ?? ""} — ${tx(t, "settings.configured", "Đã lưu")}`
+                              : tx(t, "settings.notConfigured", "Chưa nhập")}
+                          </span>
+                          <div className="gp-settings-row">
+                            <input
+                              id={`gp-settings-${id}`}
+                              type={def.secret ? "password" : "text"}
+                              autoComplete="off"
+                              spellCheck={false}
+                              placeholder={def.placeholder}
+                              disabled={disabled || saving === id}
+                              value={inputs[id] ?? ""}
+                              onChange={(e) => setInput(id, e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") void handleSave(id);
+                              }}
+                            />
+                            <button
+                              disabled={disabled || saving === id}
+                              onClick={() => void handleSave(id)}
+                            >
+                              {tx(t, "settings.save", "Lưu")}
                             </button>
+                            {isConfigured && (
+                              <button disabled={disabled} onClick={() => void handleDelete(id)}>
+                                {tx(t, "settings.delete", "Xóa")}
+                              </button>
+                            )}
+                          </div>
+                          {fieldErrors[id] && (
+                            <span className="gp-settings-result--err">{fieldErrors[id]}</span>
                           )}
                         </div>
-                        {fieldErrors[id] && (
-                          <span className="gp-settings-result--err">{fieldErrors[id]}</span>
-                        )}
-                      </div>
-                    );
-                  })}
-                  <div className="gp-settings-row">
-                    <button
-                      disabled={disabled || checking !== null}
-                      onClick={() => void handleCheck(group.provider)}
-                    >
-                      {checking === group.provider
-                        ? tx(t, "settings.checking", "Đang kiểm tra…")
-                        : tx(t, "settings.testConnection", "Kiểm tra kết nối")}
-                    </button>
-                    {result && (
-                      <span
-                        className={result.ok ? "gp-settings-result--ok" : "gp-settings-result--err"}
+                      );
+                    })}
+                    <div className="gp-settings-row">
+                      <button
+                        disabled={disabled || checking !== null}
+                        onClick={() => void handleCheck(group.provider)}
                       >
-                        {result.ok ? result.detail : result.reason}
-                      </span>
-                    )}
+                        {checking === group.provider
+                          ? tx(t, "settings.checking", "Đang kiểm tra…")
+                          : tx(t, "settings.testConnection", "Kiểm tra kết nối")}
+                      </button>
+                      {result && (
+                        <span
+                          className={
+                            result.ok ? "gp-settings-result--ok" : "gp-settings-result--err"
+                          }
+                        >
+                          {result.ok ? result.detail : result.reason}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                </div>
+                </Fragment>
               );
             })}
           </div>

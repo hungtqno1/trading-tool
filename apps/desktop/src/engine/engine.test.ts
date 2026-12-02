@@ -22,6 +22,9 @@ describe("engine demo (tich hop GD3)", () => {
     const engine = createEngine();
     // Cho sync khoi dong (async) roi phat 10 giay: dang stream -> den xanh.
     await vi.advanceTimersByTimeAsync(100);
+    // V11-3b (R3 §3.4): ban web (khong co Tauri) giu mac dinh demo —
+    // mac dinh "ready" chi cho desktop lan chay dau.
+    expect(useAppStore.getState().sourceMode).toBe("demo");
     await vi.advanceTimersByTimeAsync(10_000);
     expect(engine.demoFinished()).toBe(false);
     const midState = useAppStore.getState().sourceStates["XAUUSD"];

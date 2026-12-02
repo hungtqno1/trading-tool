@@ -40,3 +40,25 @@ export function parseCsvCandles(text: string): Candle[] {
 export function loadDemoCandles(): Candle[] {
   return parseCsvCandles(demoCsv);
 }
+
+/** Ngay dd/MM/yyyy (UTC) cua 1 timestamp ms — dinh dang on dinh, khong phu thuoc mui gio may. */
+export function formatDayMonthYear(ts: number): string {
+  const d = new Date(ts);
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const yyyy = d.getUTCFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+/**
+ * Nhan demo co ngay fixture (V11-3b, spec §2.2 + R3 §3.1): ngay lay tu
+ * timestamp nen dau tien trong CSV, KHONG hard-code — fixture doi ngay
+ * thi nhan doi theo. Dinh dang ngay dd/MM/yyyy ca hai ngon ngu.
+ */
+export function formatDemoDateLabel(candles: readonly Candle[], language: "vi" | "en"): string {
+  const firstTs = candles[0]?.ts;
+  const date = firstTs !== undefined ? formatDayMonthYear(firstTs) : "—";
+  return language === "en"
+    ? `DEMO — sample data from ${date}, not live prices`
+    : `DEMO — dữ liệu mẫu ngày ${date}, không phải giá live`;
+}

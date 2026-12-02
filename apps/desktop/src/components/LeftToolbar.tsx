@@ -28,8 +28,13 @@ const TOOLS: readonly { id: DrawingTool; label: string; key: string; fallback: s
 
 export function LeftToolbar() {
   const t = useT();
-  const { drawingTool, setDrawingTool, sourceMode, activeCellId, cells, setNotice } = useAppStore();
+  const { drawingTool, setDrawingTool, activeCellId, cells, setNotice } = useAppStore();
   const activeCell = cells.find((c) => c.id === activeCellId) ?? cells[0];
+  // V11-3b (spec §6.1): nut phat lai chi bat cho o dang o nguon demo —
+  // o mode ready, o coin live khong phat lai duoc.
+  const activeSource = useAppStore((s) =>
+    activeCell ? s.sourceStates[activeCell.symbol]?.source : undefined,
+  );
 
   function handleScreenshot(): void {
     if (!activeCell) {
@@ -61,12 +66,12 @@ export function LeftToolbar() {
   }
 
   function handleReplay(): void {
-    if (sourceMode !== "demo") {
-      setNotice(tx(t, "chrome.replayDemoOnly", "Phát lại chỉ có ở chế độ Demo"));
+    if (activeSource !== "demo") {
+      setNotice(tx(t, "chrome.replayDemoOnly", "Phát lại chỉ có ở ô dữ liệu demo"));
       return;
     }
     try {
-      getEngine().replayDemo();
+      getEngine().replayDemo(activeCell?.symbol);
     } catch {
       setNotice(tx(t, "chrome.replayFailed", "Không phát lại được dữ liệu demo"));
     }

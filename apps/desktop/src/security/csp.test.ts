@@ -45,6 +45,15 @@ const EXCLUDED_HOSTS: readonly string[] = [
   "example.test", // placeholder trong test/mock
   "localhost", // devUrl
   "github.com", // updater: plugin Rust doc, khong phai fetch cua webview
+  // V11-3b: link dang ky key mo o trinh duyet ngoai (target="_blank") —
+  // dieu huong top-level, khong phai fetch/WebSocket cua webview nen
+  // connect-src khong ap dung. Khong them vao CSP de khoi mo rong allowlist.
+  "twelvedata.com",
+  "alltick.co",
+  "marketaux.com",
+  "fred.stlouisfed.org",
+  "www.coingecko.com",
+  "t.me",
 ];
 
 function readCsp(): string {

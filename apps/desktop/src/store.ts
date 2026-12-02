@@ -11,7 +11,7 @@ export type NoticeKind = "info" | "condition" | "decision";
 
 export type CandleType = "candles" | "heikin-ashi" | "line";
 export type LayoutMode = 1 | 2 | 4;
-export type SourceMode = "demo" | "live";
+export type SourceMode = "demo" | "live" | "ready";
 export type Language = "vi" | "en";
 export type RightTab = "watchlist" | "signals" | "alerts" | "backtest" | "orders" | "journal";
 export type DrawingTool =
@@ -40,6 +40,8 @@ export interface SourceStateView {
   providerStatus: ProviderStatus;
   marketClosed: boolean;
   note: string; // vd. "Chua co key Twelve Data — dang hien thi du lieu demo"
+  /** Nguon suy ra theo tung ma (D-40): "demo" = fixture mau, "live" = provider that. */
+  source: "demo" | "live";
 }
 
 export const INDICATOR_COLORS: readonly string[] = [
@@ -164,6 +166,8 @@ interface AppState {
   alertDialogPrefill: AlertDialogPrefill | null;
   /** Man Cai dat GD5 (nhom D) mo hay dong. */
   settingsOpen: boolean;
+  /** Nhom Cài đặt cần cuộn/focus tới khi mở (V11-3b §3.1: "Twelve Data"), null = không focus. */
+  settingsFocusProvider: string | null;
   setLanguage(l: Language): void;
   setSourceMode(m: SourceMode): void;
   setLayout(l: LayoutMode): void;
@@ -209,11 +213,38 @@ interface AppState {
   setSoundEnabled(enabled: boolean): void;
   openAlertDialog(prefill: AlertDialogPrefill | null): void;
   closeAlertDialog(): void;
-  openSettings(): void;
+  openSettings(provider?: string | null): void;
   closeSettings(): void;
 }
 
 const ACK_KEY = "goldpulse.firstrun.ack";
+
+/**
+ * V11-3b (D-40, spec §2.7): luu lua chon mode qua lan mo app — lan mo sau
+ * giu nguyen lua chon cua nguoi dung, khong ep lai mac dinh. Chi luu
+ * mode, KHONG luu key/token. Gia tri la thi bo qua (ve null -> mac dinh).
+ */
+const SOURCE_MODE_KEY = "goldpulse.sourcemode";
+
+export function readPersistedSourceMode(): SourceMode | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(SOURCE_MODE_KEY);
+    if (raw === "demo" || raw === "live" || raw === "ready") return raw;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function persistSourceMode(mode: SourceMode): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(SOURCE_MODE_KEY, mode);
+  } catch {
+    // Bo nho trinh duyet khong ghi duoc — giu mode trong phien, khong vo app.
+  }
+}
 
 function defaultCell(id: string, symbol: string, timeframe: string): ChartCellState {
   return { id, symbol, timeframe, candleType: "candles", indicators: [] };
@@ -248,7 +279,9 @@ function readAck(): boolean {
 
 export const useAppStore = create<AppState>()((set, get) => ({
   language: "vi",
-  sourceMode: "demo",
+  // V11-3b: mo lai lua chon mode da luu (neu co); lan dau thi "demo" o store,
+  // engine se ep thanh "ready" tren desktop / giu "demo" tren web (R3 §3.4).
+  sourceMode: readPersistedSourceMode() ?? "demo",
   layout: 1,
   cells: [defaultCell("c1", "XAUUSD", "M9")],
   activeCellId: "c1",
@@ -272,8 +305,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
   alertDialogOpen: false,
   alertDialogPrefill: null,
   settingsOpen: false,
+  settingsFocusProvider: null,
   setLanguage: (language) => set({ language }),
-  setSourceMode: (sourceMode) => set({ sourceMode }),
+  setSourceMode: (sourceMode) => {
+    // V11-3b (spec §2.7): luu lua chon mode de lan mo sau giu nguyen.
+    persistSourceMode(sourceMode);
+    set({ sourceMode });
+  },
   setLayout: (layout) => {
     const cells = [...get().cells];
     const wanted = layout === 1 ? ["c1"] : layout === 2 ? ["c1", "c2"] : ["c1", "c2", "c3", "c4"];
@@ -486,6 +524,6 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setSoundEnabled: (soundEnabled) => set({ soundEnabled }),
   openAlertDialog: (alertDialogPrefill) => set({ alertDialogOpen: true, alertDialogPrefill }),
   closeAlertDialog: () => set({ alertDialogOpen: false, alertDialogPrefill: null }),
-  openSettings: () => set({ settingsOpen: true }),
-  closeSettings: () => set({ settingsOpen: false }),
+  openSettings: (provider) => set({ settingsOpen: true, settingsFocusProvider: provider ?? null }),
+  closeSettings: () => set({ settingsOpen: false, settingsFocusProvider: null }),
 }));

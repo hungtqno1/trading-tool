@@ -6,20 +6,19 @@ import { countRunningAlerts, useAppStore } from "../store.js";
 /**
  * Tich hop AlertEngine that tren replay demo (GD4 — tich hop, ADR-0016).
  *
- * Demo nay phat 4 tick/nen M1 (ohlcTicks, trai +0/+15/+30/+45s trong phut)
- * nen AlertEngine do duoc on dinh >= 3 tick + >= 3 giay trong cung 1 nen:
- * rule gia luon dung PRE o tick thu 3 cua nen roi CONFIRM o luc dong nen.
- * Day la hanh vi MOI thay cho gioi han cu o ADR-0015 muc 7 (1 tick/nen
- * thi chi len ARMED, log trong) — gioi han cu da duoc go bang cach bat
- * ohlcTicks o engine.createProvider() + trai thoi gian tick trong
- * MemoryReplayProvider (khong doi ngu nghia on dinh 3s/3 tick cua engine).
+ * Demo nay phat 4 tick/nen M1 (ohlcTicks, trai +0/+15/+30/+45s trong phut).
  *
- * Test nay khang dinh hanh vi demo that: co PRE + CONFIRM, log mang
- * symbol/side; tat rule thi ve IDLE.
+ * V11-3b (D-41, mo rong D-36): danh gia canh bao TAM DUNG tren ma o
+ * nguon demo — ap cho ca che do Demo toan cuc VA ma demo trong mode ready
+ * (1 luat duy nhat theo nguon tung ma). Test nay khang dinh: du tick demo
+ * chay that, rule gia khong PRE/CONFIRM, khong log, khong gui kenh nao;
+ * rule o IDLE; ghi chu nguon bao "Canh bao tam dung (du lieu demo)".
+ * Co che PRE/CONFIRM van duoc chung minh o alert-wiring.test.ts (gate
+ * rieng, khong bi anh huong boi D-41).
  * Mot test duy nhat vi createEngine() la singleton: dispose xong khong
  * tao lai duoc trong cung file test.
  */
-describe("alert runtime tren demo replay (GD4 tich hop)", () => {
+describe("alert runtime tren demo replay (GD4 tich hop, D-41)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -27,7 +26,7 @@ describe("alert runtime tren demo replay (GD4 tich hop)", () => {
     vi.useRealTimers();
   });
 
-  it("rule gia PRE roi CONFIRM tren demo; tat rule ve IDLE", async () => {
+  it("rule gia tren ma demo bi tam dung: khong PRE/CONFIRM, o IDLE", async () => {
     const engine = createEngine();
     await vi.advanceTimersByTimeAsync(100);
     const rule: AlertRule = {
@@ -46,25 +45,21 @@ describe("alert runtime tren demo replay (GD4 tich hop)", () => {
     };
     useAppStore.getState().addAlertRule(rule);
 
-    // ~500 ms gia lap = ~40 tick (12 ms/tick) = ~10 nen M1: du cho vai
-    // cap PRE -> CONFIRM (moi cap cach nhau 2 nen do cooldown 1 nen).
+    // ~500 ms gia lap = ~40 tick (12 ms/tick) = ~10 nen M1: truoc D-41
+    // du cho vai cap PRE -> CONFIRM; nay gate D-41 phai chan het.
     await vi.advanceTimersByTimeAsync(500);
 
     const fired = useAppStore.getState();
-    const stages = fired.alertLog.map((e) => e.stage);
-    expect(stages).toContain("PRE");
-    expect(stages).toContain("CONFIRM");
-    expect(fired.alertLog.length).toBeGreaterThanOrEqual(2);
-    // Log denormalize symbol/side (tich hop GD4 muc 8).
-    const preEntry = fired.alertLog.find((e) => e.stage === "PRE");
-    expect(preEntry?.symbol).toBe("XAUUSD");
-    expect(preEntry?.side).toBe("BUY");
+    // Tick demo da chay that (co nen) nhung khong co event nao.
+    expect(engine.candles("XAUUSD", 1).length).toBeGreaterThan(5);
+    expect(fired.alertLog.filter((e) => e.ruleId === rule.id)).toHaveLength(0);
+    expect(fired.activeAlerts.filter((e) => e.ruleId === rule.id)).toHaveLength(0);
+    expect(fired.alertStates[rule.id]).toBe("IDLE");
+    expect(countRunningAlerts(fired)).toBe(0);
+    // Ghi chu nguon demo bao ro tam dung canh bao (D-41).
+    expect(fired.sourceStates["XAUUSD"]?.note).toContain("Cảnh báo tạm dừng (dữ liệu demo)");
 
-    // Khung M9 mac dinh cua cell: PRE (lead time hieu dung 60s) roi
-    // CONFIRM o luc dong nen M9. Nen M9 ke tiep dong trong toi da 9 phut
-    // gia lap = 9 nen M1 x 4 tick x 12 ms ≈ 432 ms fake — poll tung 100 ms
-    // toi khi thay CONFIRM (toi da 20 lan) thay vi advance 1 khoi lon
-    // (30s fake = ~2500 tick, cham that khi chay full suite).
+    // Cung vay voi khung M9 (khung vao lenh mac dinh cua cell).
     const ruleM9: AlertRule = {
       ...rule,
       id: "alert-test-price-m9",
@@ -72,19 +67,13 @@ describe("alert runtime tren demo replay (GD4 tich hop)", () => {
       timeframe: "M9",
     };
     useAppStore.getState().addAlertRule(ruleM9);
-    for (let i = 0; i < 20; i++) {
-      const found = useAppStore
-        .getState()
-        .alertLog.some((e) => e.ruleId === ruleM9.id && e.stage === "CONFIRM");
-      if (found) break;
-      await vi.advanceTimersByTimeAsync(100);
-    }
+    await vi.advanceTimersByTimeAsync(1000);
     const afterM9 = useAppStore.getState();
-    const m9Stages = afterM9.alertLog.filter((e) => e.ruleId === ruleM9.id).map((e) => e.stage);
-    expect(m9Stages).toContain("PRE");
-    expect(m9Stages).toContain("CONFIRM");
+    expect(afterM9.alertLog.filter((e) => e.ruleId === ruleM9.id)).toHaveLength(0);
+    expect(afterM9.alertStates[ruleM9.id]).toBe("IDLE");
+    expect(countRunningAlerts(afterM9)).toBe(0);
 
-    // Tat ca rule: may reset ve IDLE, dem ve 0.
+    // Tat ca rule: van IDLE, dem ve 0.
     const s0 = useAppStore.getState();
     s0.setAlertRuleEnabled(rule.id, false);
     s0.setAlertRuleEnabled(ruleM9.id, false);

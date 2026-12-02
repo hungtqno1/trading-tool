@@ -11,7 +11,6 @@ import {
   savedWhereNote,
   storageNote,
   validateFieldValue,
-  validateOandaAccountId,
   validateSecretValue,
   validateTelegramBotToken,
   validateTelegramChatId,
@@ -41,62 +40,56 @@ describe("validate (man Cai dat GD5)", () => {
     expect(validateTelegramChatId("")).not.toBeNull();
   });
 
-  it("accountID OANDA chi chu/so/dau -", () => {
-    expect(validateOandaAccountId("101-001-1234567-001")).toBeNull();
-    expect(validateOandaAccountId("101 001")).not.toBeNull();
-    expect(validateOandaAccountId("")).not.toBeNull();
-  });
-
   it("validateFieldValue chon dung validator theo id", () => {
     expect(validateFieldValue("telegram-bot-token", "123456:FAKE-TOKEN-abcdef")).toBeNull();
     expect(validateFieldValue("telegram-chat-id", "987654321")).toBeNull();
-    expect(validateFieldValue("oanda-account", "101-001-1234567-001")).toBeNull();
     expect(validateFieldValue("twelvedata", "FAKE-KEY")).toBeNull();
     expect(validateFieldValue("twelvedata", "")).not.toBeNull();
   });
 });
 
 describe("field/group (man Cai dat GD5)", () => {
-  it("du 10 field, 8 nhom; OANDA + Telegram co 2 field", () => {
+  it("du 8 field, 7 nhom; chi Telegram co 2 field (V11-3b D-38: bo OANDA)", () => {
     expect(fieldDef("twelvedata").provider).toBe("Twelve Data");
     expect(fieldDef("telegram-bot-token").secret).toBe(true);
     expect(fieldDef("telegram-chat-id").secret).toBe(false);
-    expect(fieldDef("oanda-account").secret).toBe(false);
-    expect(groupOf("oanda").fieldIds).toEqual(["oanda", "oanda-account"]);
     expect(groupOf("telegram-chat-id").fieldIds).toEqual([
       "telegram-bot-token",
       "telegram-chat-id",
     ]);
+    expect(() => fieldDef("oanda" as CredentialId)).toThrow();
+    expect(() => fieldDef("oanda-account" as CredentialId)).toThrow();
     expect(() => fieldDef("binance" as CredentialId)).toThrow();
+  });
+
+  it("nhom chia 2 muc: Twelve Data bat buoc, con lai tuy chon (V11-3b spec §3.5)", () => {
+    expect(groupOf("twelvedata").section).toBe("required");
+    expect(groupOf("twelvedata").registerUrl).toBe("https://twelvedata.com/register");
+    expect(groupOf("alltick").section).toBe("optional");
+    expect(groupOf("telegram-chat-id").section).toBe("optional");
+  });
+
+  it("AllTick ghi dung vai tro: du phong, chua dung cho bieu do (V11-3b D-42)", () => {
+    expect(fieldDef("alltick").hint).toContain("Dự phòng (chưa dùng cho biểu đồ)");
   });
 });
 
 describe("computeMissingKeys (FirstRunModal)", () => {
-  it("chua cau hinh gi -> du 4 dong nhu GD3", () => {
+  it("chua cau hinh gi -> du 3 dong (V11-3b D-38: bo dong OANDA)", () => {
     expect(computeMissingKeys({})).toEqual([
       { name: "Twelve Data", detail: "vàng live + huấn luyện AI cho vàng" },
       { name: "AllTick", detail: "" },
-      { name: "OANDA", detail: "tài khoản + token + accountID" },
       { name: "MarketAux / FRED / goldApi.dev / CoinGecko Demo", detail: "" },
     ]);
     expect(allDataKeysConfigured({})).toBe(false);
   });
 
-  it("nhap du Twelve Data + AllTick + OANDA thi chi con dong tin tuc/vi mo", () => {
+  it("nhap du Twelve Data + AllTick thi chi con dong tin tuc/vi mo", () => {
     const configured = {
       twelvedata: true,
       alltick: true,
-      oanda: true,
-      "oanda-account": true,
     };
     expect(computeMissingKeys(configured)).toEqual([
-      { name: "MarketAux / FRED / goldApi.dev / CoinGecko Demo", detail: "" },
-    ]);
-  });
-
-  it("OANDA thieu accountID thi dong OANDA van hien", () => {
-    expect(computeMissingKeys({ twelvedata: true, alltick: true, oanda: true })).toEqual([
-      { name: "OANDA", detail: "tài khoản + token + accountID" },
       { name: "MarketAux / FRED / goldApi.dev / CoinGecko Demo", detail: "" },
     ]);
   });
@@ -105,8 +98,6 @@ describe("computeMissingKeys (FirstRunModal)", () => {
     const all: Partial<Record<CredentialId, boolean>> = {
       twelvedata: true,
       alltick: true,
-      oanda: true,
-      "oanda-account": true,
       marketaux: true,
       fred: true,
       goldapi: true,
@@ -119,15 +110,18 @@ describe("computeMissingKeys (FirstRunModal)", () => {
 
 describe("canCheckConnection (chi goi mang khi da nhap key)", () => {
   it("chua cau hinh -> chan, neu ro field thieu", () => {
-    const gate = canCheckConnection("OANDA", { oanda: true });
+    const gate = canCheckConnection("Telegram", { "telegram-bot-token": true });
     expect(gate.ok).toBe(false);
-    if (!gate.ok) expect(gate.reason).toContain("AccountID OANDA");
+    if (!gate.ok) expect(gate.reason).toContain("ChatId Telegram");
   });
 
   it("du key -> cho phep", () => {
-    expect(canCheckConnection("OANDA", { oanda: true, "oanda-account": true })).toEqual({
-      ok: true,
-    });
+    expect(
+      canCheckConnection("Telegram", {
+        "telegram-bot-token": true,
+        "telegram-chat-id": true,
+      }),
+    ).toEqual({ ok: true });
     expect(canCheckConnection("Twelve Data", { twelvedata: true })).toEqual({ ok: true });
     expect(canCheckConnection("Twelve Data", {})).toMatchObject({ ok: false });
   });
@@ -164,12 +158,12 @@ describe("hotfix CSP/Settings — xoa ket qua kiem tra cu + phim Esc", () => {
       "Twelve Data": { ok: true, detail: "OK cu" },
       AllTick: { ok: false, reason: "Loi cu" },
     });
-    // Field thu 2 cua cung nhom (OANDA) cung xoa dung nhom.
-    const oanda = clearCheckResultForField(
-      { OANDA: { ok: true, detail: "OK cu" }, Telegram: { ok: true, detail: "OK" } },
-      "oanda-account",
+    // Field thu 2 cua cung nhom (Telegram) cung xoa dung nhom.
+    const telegram = clearCheckResultForField(
+      { Telegram: { ok: true, detail: "OK cu" }, AllTick: { ok: true, detail: "OK" } },
+      "telegram-chat-id",
     );
-    expect(oanda).toEqual({ Telegram: { ok: true, detail: "OK" } });
+    expect(telegram).toEqual({ AllTick: { ok: true, detail: "OK" } });
   });
 
   it("chi phim Escape moi dong modal", () => {

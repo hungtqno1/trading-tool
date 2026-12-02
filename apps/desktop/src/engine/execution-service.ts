@@ -304,6 +304,11 @@ export interface PendingConfirmView {
   expiresAtMs: number;
   accountLabel: string;
   /**
+   * V11-3b (D-37): true khi gia khop lay tu du lieu demo — dialog xac
+   * nhan hien nhan DEMO (spec §2.6). Lay tu deps.isDemoSymbol luc tao view.
+   */
+  demo: boolean;
+  /**
    * Ky quy uoc tinh (USD, MT5-15P) = lot x contractSize x gia vao /
    * leverage mo phong; null = khong uoc tinh duoc (thieu spec/don bay).
    * marginLeverage la don bay da dung de tinh (vd. 100 = 1:100).
@@ -340,6 +345,8 @@ export interface ExecutionServiceDeps {
   getAtr14: (symbol: string, timeframeMinutes: number) => number | null;
   /** Gate isReliable() cua AlertEngine cho candle cua alert. */
   isReliable: (symbol: string, candleTs: number) => boolean;
+  /** V11-3b (D-37): true khi symbol dang o nguon demo — lenh Paper tren ma demo duoc ghi nhan DEMO. */
+  isDemoSymbol?: (symbol: string) => boolean;
   marketOpen: (symbol: string, nowMs?: number) => boolean;
   /** Flush DB ngay (bo qua debounce 5s) — goi sau SENDING/SENT. */
   flush: () => Promise<void>;
@@ -791,6 +798,8 @@ export class ExecutionService {
       slSuggestion: suggestion,
       expiresAtMs: intent.updatedAt + CONFIRM_TIMEOUT_MS,
       accountLabel: `Paper — Giả lập (${this.paperAccount.equity.toLocaleString("vi-VN")} USD)`,
+      // V11-3b (D-37): lenh Paper tren ma demo — dialog xac nhan ghi nhan DEMO.
+      demo: this.deps.isDemoSymbol?.(intent.symbol) ?? false,
       estimatedMargin:
         spec === null
           ? null
@@ -1064,6 +1073,12 @@ export class ExecutionService {
       if (!hitTp && !hitSl) continue;
       const result = this.tracker.close(pos.ticket, price, now);
       if (result === null) continue;
+      // V11-3b (D-37): lenh Paper tren ma demo — nhat ky ghi nhan DEMO
+      // (note da co san trong JournalTrade + cot note o SQLite, khong
+      // doi schema). Nhan theo nguon luc dong lenh.
+      if (this.deps.isDemoSymbol?.(result.journalTrade.symbol) === true) {
+        result.journalTrade.note = "DEMO";
+      }
       this.store.savePosition(result.position);
       this.store.saveJournalTrade(result.journalTrade);
       // pnl cua trade do tracker dong luon la number; null chi xay ra voi
