@@ -1,5 +1,6 @@
 import type {
   Candle,
+  HistoryTimeframe,
   IMarketDataProvider,
   ObservableLike,
   ProviderStatus,
@@ -33,7 +34,12 @@ export class Mt5BridgeProvider implements IMarketDataProvider {
     throw new Error(`[${this.id}] ${PHASE0_NOT_IMPLEMENTED}`);
   }
 
-  async history(_symbol: string, _tf: "1m", _from: number, _to: number): Promise<Candle[]> {
+  async history(
+    _symbol: string,
+    _tf: HistoryTimeframe,
+    _from: number,
+    _to: number,
+  ): Promise<Candle[]> {
     throw new Error(`[${this.id}] ${PHASE0_NOT_IMPLEMENTED}`);
   }
 

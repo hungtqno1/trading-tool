@@ -1,5 +1,6 @@
 import type {
   Candle,
+  HistoryTimeframe,
   IMarketDataProvider,
   ObservableLike,
   ProviderStatus,
@@ -25,6 +26,14 @@ export interface BinanceProviderOptions {
 const DEFAULT_SYMBOLS = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT"];
 const MAX_HISTORY_PAGES = 20;
 const KLINES_LIMIT = 1000;
+
+/** Map khung history -> interval cua Binance /api/v3/klines (V11-1b §2.2). */
+const INTERVAL_BY_TF: Record<HistoryTimeframe, string> = {
+  "1m": "1m",
+  "1h": "1h",
+  "4h": "4h",
+  "1day": "1d",
+};
 
 /**
  * Binance Spot — coin BTCUSDT, ETHUSDT... (doc muc 6, providers-verification).
@@ -118,14 +127,15 @@ export class BinanceProvider implements IMarketDataProvider {
     return data.serverTime;
   }
 
-  async history(symbol: string, _tf: "1m", from: number, to: number): Promise<Candle[]> {
+  async history(symbol: string, tf: HistoryTimeframe, from: number, to: number): Promise<Candle[]> {
     const sym = symbol.toUpperCase();
+    const interval = INTERVAL_BY_TF[tf];
     const out: Candle[] = [];
     let startTime = from;
     for (let page = 0; page < MAX_HISTORY_PAGES; page += 1) {
       const url =
         `${this.restBase}/api/v3/klines?symbol=${encodeURIComponent(sym)}` +
-        `&interval=1m&limit=${KLINES_LIMIT}&startTime=${startTime}&endTime=${to}`;
+        `&interval=${interval}&limit=${KLINES_LIMIT}&startTime=${startTime}&endTime=${to}`;
       const data = (await fetchJson(this.fetchImpl, url)) as unknown;
       if (!Array.isArray(data) || data.length === 0) break;
       const candles = data.map((row) => {

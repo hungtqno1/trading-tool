@@ -1,5 +1,6 @@
 import type {
   Candle,
+  HistoryTimeframe,
   IMarketDataProvider,
   ObservableLike,
   ProviderStatus,
@@ -28,8 +29,26 @@ export interface TwelveDataProviderOptions {
 
 const DEFAULT_SYMBOLS = ["XAUUSD", "XAGUSD"];
 const HEARTBEAT_MS = 10_000;
+/** So nen toi da 1 call /time_series (gioi han API). */
+const MAX_OUTPUTSIZE_PER_CALL = 5000;
 const MISSING_KEY_MESSAGE =
   "[twelvedata] Chua cau hinh API key Twelve Data (luu qua Windows Credential Manager / cau hinh app)";
+
+/** Map khung history -> interval cua Twelve Data /time_series. */
+const INTERVAL_BY_TF: Record<HistoryTimeframe, string> = {
+  "1m": "1min",
+  "1h": "1h",
+  "4h": "4h",
+  "1day": "1day",
+};
+
+/** Do dai 1 nen theo khung history, tinh bang ms. */
+const TF_MS: Record<HistoryTimeframe, number> = {
+  "1m": 60_000,
+  "1h": 3_600_000,
+  "4h": 4 * 3_600_000,
+  "1day": 86_400_000,
+};
 
 /** XAUUSD -> "XAU/USD", EURUSD -> "EUR/USD". */
 function toApiSymbol(symbol: string): string {
@@ -56,6 +75,16 @@ function parseTwelveDataDatetime(datetime: string): number {
     string,
   ];
   return Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s));
+}
+
+/** epoch ms -> "YYYY-MM-DD HH:MM:SS" (UTC) cho start_date/end_date (D-26). */
+function toTwelveDataDatetime(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return (
+    `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ` +
+    `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`
+  );
 }
 
 function throwIfErrorPayload(data: unknown): void {
@@ -94,6 +123,15 @@ export class TwelveDataProvider implements IMarketDataProvider {
   private readonly webSocketFactory: WebSocketFactory;
 
   private cachedKey: string | null = null;
+  /**
+   * V11-1b §6.2 (M7): gia tri header `api-credits-used` cua response
+   * /time_series gan nhat (null khi response khong mang header).
+   * GHI CHU (O-V11-1b-3): TEN HEADER CHUA XAC MINH LIVE (chua co key
+   * khi code) — code theo giao thuc R7 §3.3; xac minh live o lan do
+   * M7 sau merge, can key live (Founder cap nhu lan L2). Khong log
+   * gia tri header vao log thuong (chi dung cho do).
+   */
+  private lastApiCreditsUsed: number | null = null;
   private socket: WebSocket | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
@@ -162,19 +200,77 @@ export class TwelveDataProvider implements IMarketDataProvider {
     }
   }
 
-  async history(symbol: string, _tf: "1m", from: number, to: number): Promise<Candle[]> {
+  /**
+   * Gia tri header `api-credits-used` cua response /time_series gan
+   * nhat (M7, V11-1b §6.2): null khi response khong mang header
+   * hoac header khong parse duoc — KHONG bia so. Ten header chua
+   * xac minh live (O-V11-1b-3).
+   */
+  lastCreditsUsedHeader(): number | null {
+    return this.lastApiCreditsUsed;
+  }
+
+  /** Doc header api-credits-used tu response (chi luu so, khong log). */
+  private captureCreditsHeader(res: Response): void {
+    const raw = res.headers?.get("api-credits-used");
+    const value = raw === null ? Number.NaN : Number(raw);
+    this.lastApiCreditsUsed = Number.isFinite(value) && value >= 0 ? value : null;
+  }
+
+  async history(symbol: string, tf: HistoryTimeframe, from: number, to: number): Promise<Candle[]> {
     const key = await this.getKey();
-    const outputsize = Math.min(5000, Math.max(1, Math.ceil((to - from) / 60_000) + 1));
-    const url =
-      `${this.restBase}/time_series?symbol=${encodeURIComponent(toApiSymbol(symbol))}` +
-      `&interval=1min&outputsize=${outputsize}&timezone=UTC&apikey=${encodeURIComponent(key)}`;
-    const data = await fetchJson(this.fetchImpl, url);
+    const interval = INTERVAL_BY_TF[tf];
+    const tfMs = TF_MS[tf];
+    // V11-1b §2.3 (sua loi cong thuc cu): outputsize chia theo bucket
+    // cua khung, khong chia cung 60.000 cho moi khung. 600 nen HTF
+    // < 5000 -> 1 call/khung (1 credit/call, V12-04).
+    const needed = Math.max(1, Math.ceil((to - from) / tfMs) + 1);
+    const out: Candle[] = [];
+    if (needed <= MAX_OUTPUTSIZE_PER_CALL) {
+      const url =
+        `${this.restBase}/time_series?symbol=${encodeURIComponent(toApiSymbol(symbol))}` +
+        `&interval=${interval}&outputsize=${needed}&timezone=UTC&apikey=${encodeURIComponent(key)}`;
+      out.push(...(await this.fetchTimeSeries(url)));
+    } else {
+      // D-26: /time_series toi da 5000/call — 6000 nen M1 = 2 calls
+      // (5000 + 1000) = 2 credits. Chia khoang thanh chunk 5000 nen,
+      // moi chunk gioi han bang start_date/end_date (khong co ngay
+      // thi API luon tra N nen MOI NHAT, khong phai cua so can lay).
+      let chunkFrom = from;
+      while (chunkFrom <= to) {
+        const chunkEnd = Math.min(to + 1, chunkFrom + MAX_OUTPUTSIZE_PER_CALL * tfMs);
+        const chunkTo = chunkEnd - 1;
+        const outputsize = Math.min(
+          MAX_OUTPUTSIZE_PER_CALL,
+          Math.max(1, Math.ceil((chunkTo - chunkFrom) / tfMs) + 1),
+        );
+        const url =
+          `${this.restBase}/time_series?symbol=${encodeURIComponent(toApiSymbol(symbol))}` +
+          `&interval=${interval}&outputsize=${outputsize}` +
+          `&start_date=${encodeURIComponent(toTwelveDataDatetime(chunkFrom))}` +
+          `&end_date=${encodeURIComponent(toTwelveDataDatetime(chunkTo))}` +
+          `&timezone=UTC&apikey=${encodeURIComponent(key)}`;
+        out.push(...(await this.fetchTimeSeries(url)));
+        if (chunkEnd > to) break;
+        chunkFrom = chunkEnd;
+      }
+    }
+    // API tra GIAM dan -> dao thanh tang dan.
+    out.sort((a, b) => a.ts - b.ts);
+    return out.filter((c) => c.ts >= from && c.ts <= to);
+  }
+
+  /** 1 call /time_series: parse values -> nen (da loc ts hop le). */
+  private async fetchTimeSeries(url: string): Promise<Candle[]> {
+    const data = await fetchJson(this.fetchImpl, url, undefined, {
+      onResponse: (res) => this.captureCreditsHeader(res),
+    });
     throwIfErrorPayload(data);
     const values = (data as { values?: unknown })?.values;
     if (!Array.isArray(values)) {
       throw new Error("[twelvedata] Phuong thuc /time_series tra ve khong hop le");
     }
-    const candles = values
+    return values
       .map((row) => {
         const v = row as {
           datetime?: unknown;
@@ -197,9 +293,6 @@ export class TwelveDataProvider implements IMarketDataProvider {
         } satisfies Candle;
       })
       .filter((c) => Number.isFinite(c.ts));
-    // API tra GIAM dan -> dao thanh tang dan.
-    candles.sort((a, b) => a.ts - b.ts);
-    return candles.filter((c) => c.ts >= from && c.ts <= to);
   }
 
   /**

@@ -1,5 +1,6 @@
 /**
- * Thong so hop dong — thiet ke R3 V11-0 §1.1 (doc v1.1 §B2, D2).
+ * Thong so hop dong — thiet ke R3 V11-0 §1.1 (doc v1.1 §B2, D2)
+ * + V11-1b §7.1 (doc v1.2 §4, breaking change co chu y).
  *
  * Quy tac D2: KHONG gia dinh moi broker giong nhau. `brokerSymbol`
  * la MA THAT tren broker (vd. "GOLD" / "XAUUSD.r") va phai duoc
@@ -7,6 +8,17 @@
  * tu doan ma broker tu symbol chung. `source` ghi ro spec lay tu
  * dau; `fetchedAt` de biet spec da cu (spec cu thi khong dung
  * de tinh size).
+ *
+ * V11-1b §7.1 (breaking change co chu y, an toan vi chua co bang
+ * contract_specs nao ton tai, spec truoc day chi giu trong bo nho
+ * Hub, chua co UI/form nao dung truong cu):
+ * - BO truong `currency` cu (thay bang 2 truong tach bach
+ *   `quoteCurrency` / `accountCurrency` theo v1.2 §4). Spec dang
+ *   cu (co `currency`, thieu 2 truong moi) bi reject.
+ * - Them `verifiedByUser`: preset mau = false toi khi user xac nhan.
+ * - `source` them `"preset"` (mau). Anh xa xuong DB (§1.3):
+ *   TS 'manual' -> DB 'user', TS 'broker' -> DB 'provider'
+ *   (xem sqlite-candle-store.ts); TS 'provider'/'preset' giu nguyen.
  */
 export interface ContractSpec {
   /** Ma chung, vd. "XAUUSD". */
@@ -25,10 +37,14 @@ export interface ContractSpec {
   volumeMax: number;
   /** Buoc tang khoi luong. */
   volumeStep: number;
-  /** Tien te tai khoan. */
-  currency: string;
-  /** Spec lay tu dau: broker / provider / nhap tay. */
-  source: "broker" | "provider" | "manual";
+  /** Tien te dinh gia cua symbol (vd. "USD" cho XAUUSD, "USDT" cho BTCUSDT). */
+  quoteCurrency: string;
+  /** Tien te cua tai khoan giao dich (vd. "USD"). */
+  accountCurrency: string;
+  /** Spec lay tu dau: broker / provider / nhap tay / preset mau. */
+  source: "broker" | "provider" | "manual" | "preset";
+  /** true khi user da xac nhan spec (preset mau = false toi khi xac nhan). */
+  verifiedByUser: boolean;
   /** Thoi diem lay spec (epoch ms) — spec cu thi khong dung de tinh size. */
   fetchedAt: number;
 }
@@ -37,6 +53,9 @@ export interface ContractSpec {
 export function isValidContractSpec(value: unknown): value is ContractSpec {
   if (typeof value !== "object" || value === null) return false;
   const s = value as Record<string, unknown>;
+  // V11-1b §7.1: truong `currency` cu da bo — spec nao con mang
+  // truong nay la dang cu, reject de khong lan lon 2 kieu tien te.
+  if ("currency" in s && s["currency"] !== undefined) return false;
   const num = (key: string): number | null => {
     const v = s[key];
     return typeof v === "number" && Number.isFinite(v) ? v : null;
@@ -53,9 +72,15 @@ export function isValidContractSpec(value: unknown): value is ContractSpec {
     s["symbol"] === "" ||
     typeof s["brokerSymbol"] !== "string" ||
     s["brokerSymbol"] === "" ||
-    typeof s["currency"] !== "string" ||
-    s["currency"] === "" ||
-    (s["source"] !== "broker" && s["source"] !== "provider" && s["source"] !== "manual") ||
+    typeof s["quoteCurrency"] !== "string" ||
+    s["quoteCurrency"] === "" ||
+    typeof s["accountCurrency"] !== "string" ||
+    s["accountCurrency"] === "" ||
+    (s["source"] !== "broker" &&
+      s["source"] !== "provider" &&
+      s["source"] !== "manual" &&
+      s["source"] !== "preset") ||
+    typeof s["verifiedByUser"] !== "boolean" ||
     tickSize === null ||
     tickValue === null ||
     contractSize === null ||

@@ -127,3 +127,36 @@ describe("MemoryReplayProvider", () => {
     expect(seen).toHaveLength(3);
   });
 });
+
+describe("MemoryReplayProvider — history HTF (V11-1b §2.2: gop M1)", () => {
+  it("120 nen M1 -> 1h gop dung bucket gio (o/h/l/c/v cong don)", async () => {
+    const data = candles(120);
+    const p = new MemoryReplayProvider(data, "XAUUSD");
+    await p.connect();
+    const h1 = await p.history("XAUUSD", "1h", 0, Number.MAX_SAFE_INTEGER);
+    // Gom doc lap: bucket theo gio UTC.
+    const buckets = new Map<number, { o: number; h: number; l: number; c: number; v: number }>();
+    for (const c of data) {
+      const key = Math.floor(c.ts / 3_600_000) * 3_600_000;
+      const b = buckets.get(key);
+      if (!b) buckets.set(key, { o: c.o, h: c.h, l: c.l, c: c.c, v: c.v });
+      else {
+        b.h = Math.max(b.h, c.h);
+        b.l = Math.min(b.l, c.l);
+        b.c = c.c;
+        b.v += c.v;
+      }
+    }
+    const expected = [...buckets.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([ts, b]) => ({ ts, ...b, closed: true }));
+    expect(h1).toEqual(expected);
+    expect(h1.length).toBeGreaterThanOrEqual(2);
+    // 4h va 1day cung gop dung (chi kiem so luong + tong volume bao toan).
+    const h4 = await p.history("XAUUSD", "4h", 0, Number.MAX_SAFE_INTEGER);
+    expect(h4.reduce((s, c) => s + c.v, 0)).toBe(data.reduce((s, c) => s + c.v, 0));
+    const d1 = await p.history("XAUUSD", "1day", 0, Number.MAX_SAFE_INTEGER);
+    expect(d1.reduce((s, c) => s + c.v, 0)).toBe(data.reduce((s, c) => s + c.v, 0));
+    expect(d1.length).toBeLessThanOrEqual(h1.length);
+  });
+});

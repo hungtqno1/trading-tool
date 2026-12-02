@@ -1,8 +1,14 @@
 import { CandleAggregator } from "./candle-aggregator.js";
 import type { CandleStore, GapRange } from "./candle-store.js";
 import { MINUTE_MS } from "./candle-store.js";
+import type { ContractSpecStore } from "./contract-spec-store.js";
+import type { ContractSpec } from "./contract-specs.js";
+import { isVolumeKind, type VolumeKind } from "./data-quality.js";
+import type { HtfCandleStore, HtfTimeframe } from "./htf-store.js";
+import { isValidContractSpec } from "./contract-specs.js";
 import type { MarketSnapshotRow } from "./snapshot-fingerprint.js";
 import type { SqlJsDb, SqlRow, SqlValue } from "./sqlite-db.js";
+import { CANDLES_HTF_SCHEMA, CONTRACT_SPECS_SCHEMA } from "./sqlite-migrations.js";
 import type { Candle } from "./types.js";
 
 /**
@@ -74,6 +80,44 @@ export function ensureMarketSnapshotsSchema(db: SqlJsDb): void {
   db.exec(MARKET_SNAPSHOTS_SCHEMA);
 }
 
+/**
+ * DDL bang candles_htf (V11-1b §1.2) — import tu sqlite-migrations.ts
+ * (nguon that duy nhat), KHONG copy DDL lan nua (§1.4).
+ */
+export function ensureHtfSchema(db: SqlJsDb): void {
+  db.exec(CANDLES_HTF_SCHEMA);
+}
+
+/**
+ * DDL bang contract_specs (V11-1b §1.3) — import tu sqlite-migrations.ts
+ * (nguon that duy nhat), KHONG copy DDL lan nua (§1.4).
+ */
+export function ensureContractSpecsSchema(db: SqlJsDb): void {
+  db.exec(CONTRACT_SPECS_SCHEMA);
+}
+
+/**
+ * Anh xa source TS -> gia tri cot DB (§1.3): 'manual' -> 'user',
+ * 'broker' -> 'provider' (broker cung la mot nguon provider du lieu
+ * spec); 'provider'/'preset' giu nguyen.
+ */
+export function toDbContractSource(source: ContractSpec["source"]): string {
+  if (source === "manual") return "user";
+  if (source === "broker") return "provider";
+  return source;
+}
+
+/**
+ * Anh xa gia tri cot DB -> source TS (§1.3): 'user' -> 'manual',
+ * 'provider' -> 'provider' (mat phan biet 'broker'/'provider' goc —
+ * theo thiet ke, broker duoc gop vao provider), 'preset' -> 'preset'.
+ */
+export function fromDbContractSource(value: string): ContractSpec["source"] {
+  if (value === "user") return "manual";
+  if (value === "preset") return "preset";
+  return "provider";
+}
+
 function toMarketSnapshotRow(row: SqlRow): MarketSnapshotRow {
   return {
     id: String(row["id"] ?? ""),
@@ -103,6 +147,40 @@ function toCandle(row: SqlRow): Candle {
   if (row["missing"] === 1) c.missing = true;
   if (row["gap_filled"] === 1) c.gapFilled = true;
   return c;
+}
+
+function toHtfCandle(row: SqlRow): Candle {
+  const c: Candle = {
+    ts: row["ts"] as number,
+    o: row["o"] as number,
+    h: row["h"] as number,
+    l: row["l"] as number,
+    c: row["c"] as number,
+    v: row["v"] as number,
+    closed: row["closed"] === 1,
+  };
+  const kind = row["volume_kind"];
+  c.volumeKind = typeof kind === "string" && isVolumeKind(kind) ? (kind as VolumeKind) : "unknown";
+  return c;
+}
+
+function toContractSpec(row: SqlRow): ContractSpec {
+  const spec: ContractSpec = {
+    symbol: String(row["symbol"] ?? ""),
+    brokerSymbol: String(row["broker_label"] ?? ""),
+    tickSize: num(row["tick_size"]),
+    tickValue: num(row["tick_value"]),
+    contractSize: num(row["contract_size"]),
+    volumeMin: num(row["min_lot"]),
+    volumeMax: num(row["max_lot"]),
+    volumeStep: num(row["lot_step"]),
+    quoteCurrency: String(row["quote_currency"] ?? ""),
+    accountCurrency: String(row["account_currency"] ?? ""),
+    source: fromDbContractSource(String(row["source"] ?? "")),
+    verifiedByUser: row["verified_by_user"] === 1,
+    fetchedAt: num(row["updated_at"]),
+  };
+  return spec;
 }
 
 function num(value: SqlValue | undefined): number {
@@ -255,6 +333,243 @@ export class SqlJsCandleStore implements CandleStore {
         [symbol, from, to],
       )
       .map(toMarketSnapshotRow);
+  }
+
+  // ---- Nen HTF (V11-1b §3) ----
+
+  /**
+   * Luu nen HTF da dong; ghi de theo khoa chinh (INSERT OR REPLACE).
+   * Chi nhan nen closed, khong missing. Dung cho luong TAI TRUC TIEP
+   * tu provider (§4.3). Tu tao bang neu chua co.
+   */
+  saveHtf(symbol: string, provider: string, tf: HtfTimeframe, candles: readonly Candle[]): number {
+    const valid = candles.filter((c) => c.closed === true && c.missing !== true);
+    if (valid.length === 0) return 0;
+    ensureHtfSchema(this.db);
+    return this.db.transaction(() => {
+      let saved = 0;
+      for (const c of valid) {
+        saved += this.db.run(
+          `INSERT OR REPLACE INTO candles_htf
+           (symbol, provider, tf, ts, o, h, l, c, v, volume_kind, closed)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            symbol,
+            provider,
+            tf,
+            c.ts,
+            c.o,
+            c.h,
+            c.l,
+            c.c,
+            c.v,
+            c.volumeKind ?? "unknown",
+            c.closed ? 1 : 0,
+          ],
+        );
+      }
+      return saved;
+    });
+  }
+
+  /**
+   * Luu nen HTF da dong NHUNG chi khi chua co nen cho bucket do
+   * (INSERT OR IGNORE). Dung cho luong PERSIST gop tu M1 (§4.3):
+   * nen gop khong bao gio ghi de nen provider that da co.
+   * Tra ve so nen da ghi them.
+   */
+  saveHtfIfAbsent(
+    symbol: string,
+    provider: string,
+    tf: HtfTimeframe,
+    candles: readonly Candle[],
+  ): number {
+    const valid = candles.filter((c) => c.closed === true && c.missing !== true);
+    if (valid.length === 0) return 0;
+    ensureHtfSchema(this.db);
+    return this.db.transaction(() => {
+      let saved = 0;
+      for (const c of valid) {
+        saved += this.db.run(
+          `INSERT OR IGNORE INTO candles_htf
+           (symbol, provider, tf, ts, o, h, l, c, v, volume_kind, closed)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            symbol,
+            provider,
+            tf,
+            c.ts,
+            c.o,
+            c.h,
+            c.l,
+            c.c,
+            c.v,
+            c.volumeKind ?? "unknown",
+            c.closed ? 1 : 0,
+          ],
+        );
+      }
+      return saved;
+    });
+  }
+
+  getHtf(symbol: string, provider: string, tf: HtfTimeframe, from: number, to: number): Candle[] {
+    ensureHtfSchema(this.db);
+    return this.db
+      .all(
+        `SELECT ts, o, h, l, c, v, volume_kind, closed FROM candles_htf
+         WHERE symbol = ? AND provider = ? AND tf = ? AND ts >= ? AND ts <= ?
+         ORDER BY ts ASC`,
+        [symbol, provider, tf, from, to],
+      )
+      .map(toHtfCandle);
+  }
+
+  latestHtf(symbol: string, provider: string, tf: HtfTimeframe): Candle | null {
+    ensureHtfSchema(this.db);
+    const row = this.db.get(
+      `SELECT ts, o, h, l, c, v, volume_kind, closed FROM candles_htf
+       WHERE symbol = ? AND provider = ? AND tf = ? ORDER BY ts DESC LIMIT 1`,
+      [symbol, provider, tf],
+    );
+    return row === null ? null : toHtfCandle(row);
+  }
+
+  countHtf(symbol: string, provider: string, tf: HtfTimeframe): number {
+    ensureHtfSchema(this.db);
+    return num(
+      this.db.scalar(
+        `SELECT COUNT(*) FROM candles_htf WHERE symbol = ? AND provider = ? AND tf = ?`,
+        [symbol, provider, tf],
+      ),
+    );
+  }
+
+  pruneHtf(tf: HtfTimeframe, cutoffMs: number): number {
+    ensureHtfSchema(this.db);
+    return this.db.run(`DELETE FROM candles_htf WHERE tf = ? AND ts < ?`, [tf, cutoffMs]);
+  }
+
+  clearHtf(symbol: string, provider: string, tf: HtfTimeframe): void {
+    ensureHtfSchema(this.db);
+    this.db.run(`DELETE FROM candles_htf WHERE symbol = ? AND provider = ? AND tf = ?`, [
+      symbol,
+      provider,
+      tf,
+    ]);
+  }
+
+  // ---- Contract specs (V11-1b §7.3) ----
+
+  /**
+   * Luu (ghi de theo symbol) 1 spec. Spec khong hop le thi throw
+   * (khong ghi spec rac vao DB). Tu tao bang neu chua co.
+   */
+  saveContractSpec(spec: ContractSpec): void {
+    if (!isValidContractSpec(spec)) {
+      throw new Error("ContractSpec khong hop le — tu choi ghi vao store");
+    }
+    ensureContractSpecsSchema(this.db);
+    this.db.run(
+      `INSERT OR REPLACE INTO contract_specs
+       (symbol, broker_label, contract_size, tick_size, tick_value,
+        quote_currency, account_currency, min_lot, lot_step, max_lot,
+        source, verified_by_user, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        spec.symbol,
+        spec.brokerSymbol,
+        spec.contractSize,
+        spec.tickSize,
+        spec.tickValue,
+        spec.quoteCurrency,
+        spec.accountCurrency,
+        spec.volumeMin,
+        spec.volumeStep,
+        spec.volumeMax,
+        toDbContractSource(spec.source),
+        spec.verifiedByUser ? 1 : 0,
+        spec.fetchedAt,
+      ],
+    );
+  }
+
+  getContractSpec(symbol: string): ContractSpec | null {
+    ensureContractSpecsSchema(this.db);
+    const row = this.db.get(`SELECT * FROM contract_specs WHERE symbol = ?`, [symbol]);
+    if (row === null) return null;
+    const spec = toContractSpec(row);
+    return isValidContractSpec(spec) ? spec : null;
+  }
+
+  listContractSpecs(): ContractSpec[] {
+    ensureContractSpecsSchema(this.db);
+    return this.db
+      .all(`SELECT * FROM contract_specs ORDER BY symbol ASC`)
+      .map(toContractSpec)
+      .filter((s) => isValidContractSpec(s));
+  }
+}
+
+/**
+ * Adapter HtfCandleStore tren SqlJsCandleStore (V11-1b §3, §7.3).
+ * Can adapter vi ten method save/get/prune cua CandleStore (M1)
+ * trung ten nhung khac chu ky voi HtfCandleStore/ContractSpecStore
+ * — 1 class khong the implement ca 2 interface cung luc. Method
+ * that (saveHtf/getHtf/...) van nam tren SqlJsCandleStore theo
+ * thiet ke; adapter chi chuyen tiep dung ten interface.
+ */
+export class SqlJsHtfStore implements HtfCandleStore {
+  constructor(private readonly store: SqlJsCandleStore) {}
+
+  save(symbol: string, provider: string, tf: HtfTimeframe, candles: readonly Candle[]): number {
+    return this.store.saveHtf(symbol, provider, tf, candles);
+  }
+
+  saveIfAbsent(
+    symbol: string,
+    provider: string,
+    tf: HtfTimeframe,
+    candles: readonly Candle[],
+  ): number {
+    return this.store.saveHtfIfAbsent(symbol, provider, tf, candles);
+  }
+
+  get(symbol: string, provider: string, tf: HtfTimeframe, from: number, to: number): Candle[] {
+    return this.store.getHtf(symbol, provider, tf, from, to);
+  }
+
+  latest(symbol: string, provider: string, tf: HtfTimeframe): Candle | null {
+    return this.store.latestHtf(symbol, provider, tf);
+  }
+
+  count(symbol: string, provider: string, tf: HtfTimeframe): number {
+    return this.store.countHtf(symbol, provider, tf);
+  }
+
+  prune(tf: HtfTimeframe, cutoffMs: number): number {
+    return this.store.pruneHtf(tf, cutoffMs);
+  }
+
+  clear(symbol: string, provider: string, tf: HtfTimeframe): void {
+    this.store.clearHtf(symbol, provider, tf);
+  }
+}
+
+/** Adapter ContractSpecStore tren SqlJsCandleStore (V11-1b §7.3) — ly do nhu tren. */
+export class SqlJsContractSpecStore implements ContractSpecStore {
+  constructor(private readonly store: SqlJsCandleStore) {}
+
+  save(spec: ContractSpec): void {
+    this.store.saveContractSpec(spec);
+  }
+
+  get(symbol: string): ContractSpec | null {
+    return this.store.getContractSpec(symbol);
+  }
+
+  list(): ContractSpec[] {
+    return this.store.listContractSpecs();
   }
 }
 

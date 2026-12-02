@@ -18,20 +18,23 @@ function validSpec(overrides: Partial<ContractSpec> = {}): ContractSpec {
     volumeMin: 0.01,
     volumeMax: 100,
     volumeStep: 0.01,
-    currency: "USD",
+    quoteCurrency: "USD",
+    accountCurrency: "USD",
     source: "broker",
+    verifiedByUser: true,
     fetchedAt: 1_700_000_000_000,
     ...overrides,
   };
 }
 
 describe("isValidContractSpec / parseContractSpec", () => {
-  it("spec du 10 truong hop le (ca 3 nguon broker/provider/manual)", () => {
+  it("spec du 13 truong hop le (ca 4 nguon broker/provider/manual/preset)", () => {
     expect(isValidContractSpec(validSpec())).toBe(true);
     expect(isValidContractSpec(validSpec({ source: "provider" }))).toBe(true);
     expect(isValidContractSpec(validSpec({ source: "manual", brokerSymbol: "XAUUSD.r" }))).toBe(
       true,
     );
+    expect(isValidContractSpec(validSpec({ source: "preset", verifiedByUser: false }))).toBe(true);
   });
 
   it("brokerSymbol la cau hinh: khong co code tu doan — spec phai ghi ro ma that", () => {
@@ -45,7 +48,8 @@ describe("isValidContractSpec / parseContractSpec", () => {
 
   it("thieu truong hoac rong thi khong hop le", () => {
     expect(isValidContractSpec(validSpec({ symbol: "" }))).toBe(false);
-    expect(isValidContractSpec(validSpec({ currency: "" }))).toBe(false);
+    expect(isValidContractSpec(validSpec({ quoteCurrency: "" }))).toBe(false);
+    expect(isValidContractSpec(validSpec({ accountCurrency: "" }))).toBe(false);
     const { fetchedAt, ...missing } = validSpec();
     void fetchedAt;
     expect(isValidContractSpec(missing)).toBe(false);
@@ -53,7 +57,30 @@ describe("isValidContractSpec / parseContractSpec", () => {
     expect(isValidContractSpec("spec")).toBe(false);
   });
 
-  it("nguon phai la 1 trong 3 gia tri", () => {
+  it("V11-1b §7.1: dang cu (co truong currency, thieu 2 truong moi) bi reject", () => {
+    const oldShape = {
+      symbol: "XAUUSD",
+      brokerSymbol: "GOLD",
+      tickSize: 0.01,
+      tickValue: 1,
+      contractSize: 100,
+      volumeMin: 0.01,
+      volumeMax: 100,
+      volumeStep: 0.01,
+      currency: "USD",
+      source: "broker",
+      fetchedAt: 1_700_000_000_000,
+    };
+    expect(isValidContractSpec(oldShape)).toBe(false);
+    // Ke ca khi du 2 truong moi, con sot truong currency cu cung reject.
+    expect(
+      isValidContractSpec({ ...validSpec(), currency: "USD" } as unknown as ContractSpec),
+    ).toBe(false);
+    expect(isValidContractSpec(validSpec({ quoteCurrency: undefined }))).toBe(false);
+    expect(isValidContractSpec(validSpec({ verifiedByUser: undefined }))).toBe(false);
+  });
+
+  it("nguon phai la 1 trong 4 gia tri", () => {
     expect(isValidContractSpec(validSpec({ source: "guess" as ContractSpec["source"] }))).toBe(
       false,
     );

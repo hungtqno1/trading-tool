@@ -34,14 +34,15 @@ function candle(overrides: Partial<Candle> = {}): Candle {
 }
 
 describe("VolumeKind", () => {
-  it("co dung 3 loai: tick / exchange / unknown", () => {
-    expect([...VOLUME_KINDS]).toEqual(["tick", "exchange", "unknown"]);
+  it("co dung 4 loai: tick / exchange / unknown / none (D-18, V11-1b)", () => {
+    expect([...VOLUME_KINDS]).toEqual(["tick", "exchange", "unknown", "none"]);
   });
 
-  it("isVolumeKind chap nhan 3 loai, tu choi gia tri khac", () => {
+  it("isVolumeKind chap nhan 4 loai, tu choi gia tri khac", () => {
     expect(isVolumeKind("tick")).toBe(true);
     expect(isVolumeKind("exchange")).toBe(true);
     expect(isVolumeKind("unknown")).toBe(true);
+    expect(isVolumeKind("none")).toBe(true);
     expect(isVolumeKind("volume")).toBe(false);
     expect(isVolumeKind("TICK")).toBe(false);
     expect(isVolumeKind(null)).toBe(false);
@@ -212,13 +213,14 @@ describe("computeDataQuality — V11-1", () => {
 });
 
 describe("volumeKindLabel + isVolumeValueUsable (V11-2)", () => {
-  it("nhan hien thi: tick -> 'Tick volume', exchange -> khoi luong khop lenh", () => {
+  it("nhan hien thi: tick -> 'Tick volume', exchange -> khoi luong khop lenh, none -> 'Khong co volume'", () => {
     expect(volumeKindLabel("tick")).toBe("Tick volume");
     expect(volumeKindLabel("exchange")).toBe("Khối lượng khớp lệnh");
     expect(volumeKindLabel("unknown")).toBe("Không rõ loại volume");
+    expect(volumeKindLabel("none")).toBe("Không có volume");
   });
 
-  it("chi dung volume khi kind tick/exchange va volume hop le (TC-26)", () => {
+  it("chi dung volume khi kind tick/exchange va volume hop le (TC-26); none khong dung duoc", () => {
     expect(isVolumeValueUsable("tick", 100)).toBe(true);
     expect(isVolumeValueUsable("tick", 0)).toBe(false);
     expect(isVolumeValueUsable("tick", -1)).toBe(false);
@@ -226,6 +228,8 @@ describe("volumeKindLabel + isVolumeValueUsable (V11-2)", () => {
     expect(isVolumeValueUsable("exchange", 100)).toBe(true);
     expect(isVolumeValueUsable("exchange", -1)).toBe(false);
     expect(isVolumeValueUsable("unknown", 100)).toBe(false);
+    expect(isVolumeValueUsable("none", 100)).toBe(false);
+    expect(isVolumeValueUsable("none", 0)).toBe(false);
     expect(isVolumeValueUsable(undefined, 100)).toBe(false);
     expect(isVolumeValueUsable("tick", Number.NaN)).toBe(false);
   });

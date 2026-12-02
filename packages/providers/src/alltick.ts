@@ -1,5 +1,6 @@
 import type {
   Candle,
+  HistoryTimeframe,
   IMarketDataProvider,
   ObservableLike,
   ProviderStatus,
@@ -43,6 +44,20 @@ const DEFAULT_CODES: Record<string, string> = {
 };
 const HEARTBEAT_MS = 10_000;
 const MAX_KLINE_PER_REQUEST = 500;
+
+/**
+ * Map khung history -> kline_type cua AllTick (V11-1b §2.2, O-V11-1b-2
+ * DA XAC MINH tu tai lieu chinh thuc AllTick — api-reference stock/kline
+ * + blog Historical Kline API: 1=1 phut, 5=1 gio, 7=4 gio (co phieu
+ * khong ho tro 2h/4h; forex/kim loai qu y/crypto ho tro), 8=ngay.
+ * 600 nen HTF = 2 calls (500/call).
+ */
+const KLINE_TYPE_BY_TF: Record<HistoryTimeframe, number> = {
+  "1m": 1,
+  "1h": 5,
+  "4h": 7,
+  "1day": 8,
+};
 const MAX_HISTORY_PAGES = 20;
 const MISSING_KEY_MESSAGE =
   "[alltick] Chua cau hinh API key AllTick (luu qua Windows Credential Manager / cau hinh app)";
@@ -245,9 +260,10 @@ export class AllTickProvider implements IMarketDataProvider {
     return first.tick_time;
   }
 
-  async history(symbol: string, _tf: "1m", from: number, to: number): Promise<Candle[]> {
+  async history(symbol: string, tf: HistoryTimeframe, from: number, to: number): Promise<Candle[]> {
     const key = await this.getKey();
     const code = this.toCode(symbol);
+    const klineType = KLINE_TYPE_BY_TF[tf];
     const out: Candle[] = [];
     // K-line chi tra nguoc tu kline_timestamp_end (0 = tu nen moi nhat);
     // phan trang nguoc cho toi khi phu het [from, to]. Don vi cua
@@ -259,7 +275,7 @@ export class AllTickProvider implements IMarketDataProvider {
           trace: this.trace(),
           data: {
             code,
-            kline_type: 1,
+            kline_type: klineType,
             kline_timestamp_end: end,
             query_kline_num: MAX_KLINE_PER_REQUEST,
             adjust_type: 0,

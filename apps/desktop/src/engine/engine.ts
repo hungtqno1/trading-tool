@@ -1,13 +1,20 @@
 import {
+  CreditQueue,
   EventBus,
+  HTF_TIMEFRAMES,
   InMemoryCandleStore,
   MarketDataHub,
   ServerClock,
+  htfTimeframeMinutes,
+  htfTimeframeMs,
+  isValidContractSpec,
   migrateCandleStore,
   timeframeToMs,
   type AlertBusPayload,
   type Candle,
   type CandleStore,
+  type ContractSpec,
+  type HtfTimeframe,
   type IMarketDataProvider,
   type IndicatorDef,
 } from "@goldpulse/core";
@@ -40,6 +47,7 @@ import type { IndicatorEngine } from "@goldpulse/indicators";
 import { BinanceProvider } from "@goldpulse/providers/src/binance.js";
 import { TwelveDataProvider } from "@goldpulse/providers/src/twelvedata.js";
 import { MemoryReplayProvider } from "@goldpulse/providers/src/memory-replay.js";
+import { createThrottledFetch } from "@goldpulse/providers/src/base.js";
 import {
   createApiKeyStore,
   createTelegramCredentialStore,
@@ -119,6 +127,11 @@ export interface EngineHandle {
   /** Kiem tra lai key Twelve Data trong CredentialStore (GD5, nhom D):
    * goi sau khi luu/xoa key o man Cai dat — mo/dong nguon vang live. */
   refreshCredentialStatus(): Promise<void>;
+  /**
+   * Luu spec hop dong (V11-1b §7.3): validate truoc, ghi store ben
+   * + dua vao Hub (bo nho). Spec khong hop le thi throw, khong ghi.
+   */
+  saveContractSpec(spec: ContractSpec): void;
   onCandlesChanged(cb: () => void): () => void; // goi khi candle:update/close/patched
   /** Snapshot chi bao hien tai cho 1 ma/khung (gia + ATR(14) + cac output). */
   indicatorSnapshot(symbol: string, timeframeMinutes: number): AlertIndicatorSnapshot | null;
@@ -294,6 +307,10 @@ class Engine implements EngineHandle {
   private readonly lastTickPrice = new Map<string, number>();
   /** Moc nen M1 moi nhat da luu vao kho ben theo symbol. */
   private readonly lastSavedCandleTs = new Map<string, number>();
+  /** Moc nen HTF moi nhat da luu vao kho ben theo `${symbol}|${tf}` (V11-1b §4.3). */
+  private readonly lastSavedHtfTs = new Map<string, number>();
+  /** Hang doi credit dung chung cho Twelve Data (V11-1b §5.1, D-29: 8/phut). */
+  private creditQueue: CreditQueue | null = null;
   /** Kenh Telegram — lay token/chatId tu CredentialStore (GD5, ADR-0020).
    * Chua nhap thi store tra null -> kenh tat, khong goi mang (ADR-0014). */
   private readonly telegramChannel: TelegramChannel;
@@ -475,6 +492,12 @@ class Engine implements EngineHandle {
    * placeholder missing khong duoc luu vi findGaps() coi "da co dong"
    * la khong thieu, se lam mat gap can va. candle:close khong mang
    * symbol nen quet nen moi nhat cua cac symbol dang chay.
+   *
+   * V11-1b §4.3: sau khi luu M1, voi moi khung H1/H4/D1, tinh nen HTF
+   * da dong tu hub.candles(symbol, 60/240/1440) (gop M1 — da co san,
+   * dung dung ham nay, khong viet lai), luu nhung nen co ts >
+   * lastSavedHtfTs vao htf store bang INSERT OR IGNORE (saveIfAbsent)
+   * — nen gop KHONG BAO GIO ghi de nen provider that da co.
    */
   private persistClosedCandles(): void {
     if (this.disposed || this.mode !== "live") return;
@@ -482,11 +505,47 @@ class Engine implements EngineHandle {
       const m1 = this.hub.candles(symbol, 1);
       const lastSaved = this.lastSavedCandleTs.get(symbol) ?? -Infinity;
       const fresh = m1.filter((c) => c.closed === true && c.missing !== true && c.ts > lastSaved);
-      if (fresh.length === 0) continue;
-      this.candleStore.save(symbol, fresh);
-      const last = fresh[fresh.length - 1];
-      if (last) this.lastSavedCandleTs.set(symbol, last.ts);
+      if (fresh.length > 0) {
+        this.candleStore.save(symbol, fresh);
+        const last = fresh[fresh.length - 1];
+        if (last) this.lastSavedCandleTs.set(symbol, last.ts);
+      }
+      // V11-1b §4.3: persist nen HTF gop tu M1 (chi live, chi nen dong).
+      const provider = this.running.get(symbol);
+      const htfStore = this.storage?.htf;
+      if (provider === undefined || htfStore === undefined) continue;
+      for (const tf of HTF_TIMEFRAMES) {
+        const key = `${symbol}|${tf}`;
+        const lastSavedHtf = this.lastSavedHtfTs.get(key) ?? -Infinity;
+        const htfFresh = this.hub
+          .candles(symbol, htfTimeframeMinutes(tf))
+          .filter((c) => c.closed === true && c.missing !== true && c.ts > lastSavedHtf);
+        if (htfFresh.length === 0) continue;
+        htfStore.saveIfAbsent(symbol, provider.id, tf, htfFresh);
+        const last = htfFresh[htfFresh.length - 1];
+        if (last) this.lastSavedHtfTs.set(key, last.ts);
+      }
     }
+  }
+
+  /**
+   * Luu spec hop dong (V11-1b §7.3): validate truoc, ghi store ben
+   * + dua vao Hub (bo nho). Spec khong hop le thi throw, khong ghi.
+   */
+  saveContractSpec(spec: ContractSpec): void {
+    if (!isValidContractSpec(spec)) {
+      throw new Error("ContractSpec khong hop le — tu choi luu");
+    }
+    this.storage?.contractSpecs.save(spec);
+    this.hub.setContractSpec(spec);
+  }
+
+  /** Hang doi credit dung chung cho Twelve Data (V11-1b §5.1) — tao 1 lan. */
+  private sharedCreditQueue(): CreditQueue {
+    if (this.creditQueue === null) {
+      this.creditQueue = new CreditQueue({ creditsPerMinute: 8 });
+    }
+    return this.creditQueue;
   }
 
   /**
@@ -532,7 +591,54 @@ class Engine implements EngineHandle {
       // lam tick cho phut da co trong lich su bi bo qua vi "tre").
       // Chuyen Demo<->Live di qua syncNow: stop het symbol cu roi
       // startSymbol lai nen preload luon dung theo mode moi.
-      await this.hub.start(symbol, provider, { preloadHistory: this.mode === "live" });
+      //
+      // V11-1b (D-27, D-26): live doc store truoc roi seed Hub — M1
+      // (m1Count: khung vao lenh M30/M45 -> 6000, con lai 5000) +
+      // HTF 600 nen/khung theo provider dang dung; demo khong doc
+      // store (fixture, khong phai store). Hub dung seed lam state,
+      // chi va duoi; store trong moi tai toan bo.
+      const live = this.mode === "live";
+      const nowMs = this.clock.now();
+      const m1Count = live && this.entryTimeframeIsM30OrM45(symbol) ? 6000 : 5000;
+      const seededM1 = live
+        ? this.candleStore.get(symbol, nowMs - m1Count * 60_000, nowMs)
+        : undefined;
+      const seededHtf: Partial<Record<HtfTimeframe, Candle[]>> | undefined = live
+        ? Object.fromEntries(
+            HTF_TIMEFRAMES.map((tf) => [
+              tf,
+              this.storage?.htf.get(
+                symbol,
+                provider.id,
+                tf,
+                nowMs - 600 * htfTimeframeMs(tf),
+                nowMs,
+              ) ?? [],
+            ]),
+          )
+        : undefined;
+      await this.hub.start(symbol, provider, {
+        preloadHistory: live,
+        m1Count,
+        seededM1,
+        seededHtf,
+      });
+      if (live) {
+        // V11-1b §4.3 (luong tai truc tiep): luu nen HTF vua tai tu
+        // provider vao store (INSERT OR REPLACE) de lan sau warm-start
+        // duoc bang nen that; persist gop tu M1 (INSERT OR IGNORE)
+        // se khong ghi de chung.
+        const htfStore = this.storage?.htf;
+        if (htfStore !== undefined) {
+          for (const tf of HTF_TIMEFRAMES) {
+            const candles = this.hub.htfCandles(symbol, tf);
+            if (candles.length > 0) htfStore.save(symbol, provider.id, tf, candles);
+          }
+        }
+        // V11-1b §7.3: nap spec hop dong da luu vao Hub (bo nho).
+        const spec = this.storage?.contractSpecs.get(symbol);
+        if (spec !== undefined && spec !== null) this.hub.setContractSpec(spec);
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Lỗi kết nối";
       useAppStore.getState().setSourceState(symbol, {
@@ -920,6 +1026,18 @@ class Engine implements EngineHandle {
 
   // ---- noi bo ----
 
+  /**
+   * true khi co cell dang hien cua symbol dung khung vao lenh M30/M45
+   * (V11-1b §5.3, D-26: can 6000 nen M1 cho EMA200 thay vi 5000).
+   */
+  private entryTimeframeIsM30OrM45(symbol: string): boolean {
+    const state = useAppStore.getState();
+    const visible = state.cells.slice(0, state.layout);
+    return visible.some(
+      (cell) => cell.symbol === symbol && (cell.timeframe === "M30" || cell.timeframe === "M45"),
+    );
+  }
+
   private createProvider(symbol: string): IMarketDataProvider {
     if (this.mode === "demo") {
       if (!this.demoCandles) this.demoCandles = loadDemoCandles();
@@ -935,7 +1053,12 @@ class Engine implements EngineHandle {
       // hub.start() goi provider.connect() (kiem tra key) + serverTime()
       // (dong bo dong ho NFR-07, ton 1 credit/lan start); loi thi
       // startSymbol bat va bao den do + note loi chung chung (khong kem key).
-      return new TwelveDataProvider({ apiKeyStore: createApiKeyStore(getCredentialStore()) });
+      // V11-1b §5.1 (D-29): fetch cua Twelve Data di qua hang doi credit
+      // dung chung (8 credits/phut) — Binance khong throttle.
+      return new TwelveDataProvider({
+        apiKeyStore: createApiKeyStore(getCredentialStore()),
+        fetchImpl: createThrottledFetch(fetch, this.sharedCreditQueue()),
+      });
     }
     return new BinanceProvider({ symbols: [symbol] });
   }

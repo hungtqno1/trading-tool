@@ -7,19 +7,21 @@ import type { Candle } from "./types.js";
  *   phai khoi luong giao dich that).
  * - "exchange": khoi luong that tu san giao dich (vd. Binance Spot).
  * - "unknown": khong biet loai — mac dinh cho du lieu cu (truoc v1.1).
+ * - "none" (D-18, V11-1b): provider xac nhan KHONG tra volume
+ *   (khac "unknown" la chua xac minh).
  *
  * Quy tac A3: KHONG suy doan loai volume khi khong co bang chung.
  * Du lieu khong co nhan loai luon la "unknown", va V11-2 chi dung
  * volume lam feature khi volumeKind != "unknown" va volume hop le.
  */
-export type VolumeKind = "tick" | "exchange" | "unknown";
+export type VolumeKind = "tick" | "exchange" | "unknown" | "none";
 
 /** Tat ca gia tri VolumeKind hop le (dung de validate chuoi tu DB/config). */
-export const VOLUME_KINDS: readonly VolumeKind[] = ["tick", "exchange", "unknown"];
+export const VOLUME_KINDS: readonly VolumeKind[] = ["tick", "exchange", "unknown", "none"];
 
-/** Type guard: true khi value la 1 trong 3 loai volume hop le. */
+/** Type guard: true khi value la 1 trong 4 loai volume hop le. */
 export function isVolumeKind(value: unknown): value is VolumeKind {
-  return value === "tick" || value === "exchange" || value === "unknown";
+  return value === "tick" || value === "exchange" || value === "unknown" || value === "none";
 }
 
 /**
@@ -27,10 +29,12 @@ export function isVolumeKind(value: unknown): value is VolumeKind {
  * "tick" -> "Tick volume" (so luot tick, KHONG phai khoi luong giao
  * dich that); "exchange" -> khoi luong khop lenh that tu san.
  * "unknown" -> chua xac minh duoc loai.
+ * "none" (D-18) -> provider khong co volume.
  */
 export function volumeKindLabel(kind: VolumeKind): string {
   if (kind === "tick") return "Tick volume";
   if (kind === "exchange") return "Khối lượng khớp lệnh";
+  if (kind === "none") return "Không có volume";
   return "Không rõ loại volume";
 }
 

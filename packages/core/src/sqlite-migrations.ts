@@ -1,7 +1,8 @@
 import type { SqlJsDb } from "./sqlite-db.js";
 
 /**
- * Migration SQLite theo version — V11-0 (thiet ke R3 §1.4, doc v1.1 §G1).
+ * Migration SQLite theo version — V11-0 (thiet ke R3 §1.4, doc v1.1 §G1)
+ * + V11-1b (thiet ke R3 V11-1b §1: 2 bang candles_htf + contract_specs).
  *
  * Co che: 1 so version duy nhat cho toan bo file DB, luu o
  * `PRAGMA user_version`. Moi migration co so version tang dan,
@@ -23,15 +24,28 @@ import type { SqlJsDb } from "./sqlite-db.js";
  * Giai doan sau muon them migration phai tang so nay (2, 3, ...),
  * khong dung lai so 1, va ghi vao ADR.
  *
+ * V11-1b (ADR-0041 §1.1): DB nguoi dung hien tai co user_version = 0
+ * vi migrateToLatest CHUA BAO GIO duoc goi trong app truoc V11-1b
+ * (bang v0.1.0 duoc tao bang CREATE TABLE IF NOT EXISTS rai rac,
+ * khong qua migration). Khi openDesktopStorage() goi migrateToLatest
+ * lan dau, G1 ap dung (tao 7 bang neu chua co — an toan vi
+ * IF NOT EXISTS) roi toi V2. Du lieu M1 cu giu nguyen.
+ *
  * KHONG luu API key/secret/token trong SQLite (quy tac 9, NFR-08):
- * khong cot nao trong 7 bang G1 chua key.
+ * khong cot nao trong 7 bang G1 + 2 bang V2 chua key.
  */
 
-/** Version schema moi nhat ma code nay biet (V11-0: chi co migration G1). */
-export const LATEST_SCHEMA_VERSION = 1;
+/** Version schema moi nhat ma code nay biet (V11-1b: G1 + V2). */
+export const LATEST_SCHEMA_VERSION = 2;
 
 /** Version cua migration G1 (7 bang §G1). */
 export const G1_SCHEMA_VERSION = 1;
+
+/** Version cua migration V2 (2 bang V11-1b §1.2–§1.3). */
+export const V2_SCHEMA_VERSION = 2;
+
+/** Ten 2 bang V2 — dung de kiem tra su ton tai sau migration (R7). */
+export const V2_TABLES: readonly string[] = ["candles_htf", "contract_specs"];
 
 /** Ten 7 bang G1 — dung de kiem tra su ton tai sau migration (R7 M-01). */
 export const G1_TABLES: readonly string[] = [
@@ -169,8 +183,79 @@ DROP TABLE IF EXISTS market_snapshots;
 `,
 };
 
-/** Danh sach migration theo thu tu version tang dan. */
-export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [G1_MIGRATION];
+/**
+ * DDL bang candles_htf (V11-1b §1.2) — NGUON THAT DUY NHAT.
+ * sqlite-candle-store.ts import hang nay cho ensureHtfSchema(),
+ * KHONG copy DDL lan nua (thiet ke §1.4).
+ */
+export const CANDLES_HTF_SCHEMA = `
+CREATE TABLE IF NOT EXISTS candles_htf (
+  symbol TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  tf TEXT NOT NULL CHECK (tf IN ('H1', 'H4', 'D1')),
+  ts INTEGER NOT NULL,
+  o REAL NOT NULL,
+  h REAL NOT NULL,
+  l REAL NOT NULL,
+  c REAL NOT NULL,
+  v REAL NOT NULL,
+  volume_kind TEXT NOT NULL DEFAULT 'unknown',
+  closed INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (symbol, provider, tf, ts)
+);
+CREATE INDEX IF NOT EXISTS idx_candles_htf_symbol_tf_ts
+  ON candles_htf (symbol, tf, ts);
+`;
+
+/**
+ * DDL bang contract_specs (V11-1b §1.3) — NGUON THAT DUY NHAT.
+ * sqlite-candle-store.ts import hang nay cho
+ * ensureContractSpecsSchema(), KHONG copy DDL lan nua (§1.4).
+ * Anh xa cot ↔ TS (§1.3): broker_label ↔ brokerSymbol;
+ * min_lot/lot_step/max_lot ↔ volumeMin/volumeStep/volumeMax;
+ * quote_currency/account_currency ↔ quoteCurrency/accountCurrency;
+ * verified_by_user ↔ verifiedByUser; updated_at ↔ fetchedAt.
+ * Cot source chi nhan 'user' | 'provider' | 'preset' (v1.2 §4):
+ * TS 'manual' -> DB 'user', TS 'broker' -> DB 'provider'
+ * (xem toDbContractSource trong sqlite-candle-store.ts).
+ */
+export const CONTRACT_SPECS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS contract_specs (
+  symbol TEXT PRIMARY KEY,
+  broker_label TEXT NOT NULL,
+  contract_size REAL NOT NULL,
+  tick_size REAL NOT NULL,
+  tick_value REAL NOT NULL,
+  quote_currency TEXT NOT NULL,
+  account_currency TEXT NOT NULL,
+  min_lot REAL NOT NULL,
+  lot_step REAL NOT NULL,
+  max_lot REAL NOT NULL,
+  source TEXT NOT NULL CHECK (source IN ('user', 'provider', 'preset')),
+  verified_by_user INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+`;
+
+/**
+ * Migration v2 — 2 bang V11-1b (thiet ke R3 V11-1b §1.2–§1.3).
+ * down chi drop 2 bang moi — khong dong vao 7 bang G1, khong dong
+ * vao candles_m1 / alert_events / bang GD8. KHONG seed preset mau
+ * trong up (D-32: preset cho cung form o V11-4b, Founder xac nhan
+ * so mau sau — khong bia so tickSize/tickValue/contractSize).
+ */
+export const V2_MIGRATION: SchemaMigration = {
+  version: 2,
+  name: "v11-1b-htf-contract-specs",
+  up: `${CANDLES_HTF_SCHEMA}${CONTRACT_SPECS_SCHEMA}`,
+  down: `
+DROP TABLE IF EXISTS contract_specs;
+DROP TABLE IF EXISTS candles_htf;
+`,
+};
+
+/** Danh sach migration theo thu tu version tang dan (G1 roi V2). */
+export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [G1_MIGRATION, V2_MIGRATION];
 
 export interface MigrationResult {
   /** Version truoc khi chay. */

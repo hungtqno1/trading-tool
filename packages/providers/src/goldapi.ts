@@ -1,5 +1,6 @@
 import type {
   Candle,
+  HistoryTimeframe,
   IMarketDataProvider,
   ObservableLike,
   ProviderStatus,
@@ -145,7 +146,12 @@ export class GoldApiProvider implements IMarketDataProvider {
     return ts;
   }
 
-  async history(_symbol: string, _tf: "1m", _from: number, _to: number): Promise<Candle[]> {
+  async history(
+    _symbol: string,
+    _tf: HistoryTimeframe,
+    _from: number,
+    _to: number,
+  ): Promise<Candle[]> {
     throw new Error(
       "[goldapi] Goi free khong ho tro lich su OHLC (history) — goldapi.dev chi co gia spot live tren goi mien phi, khong bia nen",
     );

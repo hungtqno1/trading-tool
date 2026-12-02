@@ -1,11 +1,13 @@
 import type {
   Candle,
+  HistoryTimeframe,
   IMarketDataProvider,
   ObservableLike,
   ProviderStatus,
   Tick,
   VolumeKind,
 } from "@goldpulse/core";
+import { CandleAggregator } from "@goldpulse/core";
 import { createStatusSubject } from "./base.js";
 
 /**
@@ -118,9 +120,14 @@ export class MemoryReplayProvider implements IMarketDataProvider {
     ]);
   }
 
-  async history(symbol: string, _tf: "1m", from: number, to: number): Promise<Candle[]> {
+  async history(symbol: string, tf: HistoryTimeframe, from: number, to: number): Promise<Candle[]> {
     if (symbol !== this.symbol) return [];
-    return this.candles.filter((c) => c.ts >= from && c.ts <= to).map((c) => ({ ...c }));
+    const m1 = this.candles.filter((c) => c.ts >= from && c.ts <= to).map((c) => ({ ...c }));
+    // V11-1b §2.2: khung HTF gop tu fixture M1 (can cho test TC-30 —
+    // fixture M1 co san, khong can fixture HTF rieng).
+    if (tf === "1m") return m1;
+    const minutes = tf === "1h" ? 60 : tf === "4h" ? 240 : 1440;
+    return CandleAggregator.aggregate(m1, minutes);
   }
 
   async serverTime(): Promise<number> {

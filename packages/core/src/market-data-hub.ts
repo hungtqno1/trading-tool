@@ -1,5 +1,6 @@
 import { CandleAggregator } from "./candle-aggregator.js";
 import type { ServerClock } from "./clock.js";
+import { computeAtr } from "./atr.js";
 import {
   CREDIT_WARN_REMAINING_DEFAULT,
   CreditLedger,
@@ -22,6 +23,15 @@ import {
 } from "./data-quality.js";
 import type { EventBus } from "./event-bus.js";
 import { goldMarketStatus } from "./gold-market-hours.js";
+import {
+  HTF_LOAD_COUNT,
+  HTF_TIMEFRAMES,
+  HTF_WARMUP_MIN_CLOSED,
+  htfTimeframeMinutes,
+  htfTimeframeMs,
+  htfToHistoryTimeframe,
+  type HtfTimeframe,
+} from "./htf-store.js";
 import { buildMarketSnapshotRow, type MarketSnapshotRow } from "./snapshot-fingerprint.js";
 import { filterWeekendFillerCandles } from "./weekend-filler.js";
 import type { Candle, IMarketDataProvider, ProviderStatus, SourceLight, Tick } from "./types.js";
@@ -54,6 +64,24 @@ export const MAX_TICK_INTERVAL_SAMPLES = 20;
 export const MIN_TICK_INTERVAL_SAMPLES = 3;
 
 export type PriceMode = "bid" | "mid" | "last";
+
+/**
+ * Trang thai warm-up cua 1 khung HTF (V11-1b §6.1) — Decision
+ * Engine (V11-4b) dung de biet khung da du nen chua.
+ * Nguong 600 = HTF_WARMUP_MIN_CLOSED (v1.2 §3: toi thieu 600 nen
+ * da dong/khung); nen dang chay khong tinh.
+ */
+export interface WarmupStatus {
+  symbol: string;
+  tf: HtfTimeframe;
+  /** So nen DA DONG dang co (chi dem closed, khong dem nen dang chay). */
+  closedCount: number;
+  required: number;
+  /** true khi closedCount >= required. */
+  ready: boolean;
+  /** true khi lan tai gan nhat cua khung nay loi (§2.4). */
+  failed: boolean;
+}
 
 export interface SourceState {
   symbol: string;
@@ -121,6 +149,12 @@ interface SymbolState {
   staleDown: boolean;
   /** V11-1: spec hop dong da dang ky cho symbol (neu co). */
   contractSpec?: ContractSpec;
+  /** V11-1b: nen HTF da dong theo khung (tu provider hoac seed store). */
+  htf: Partial<Record<HtfTimeframe, Candle[]>>;
+  /** V11-1b: khung HTF nao lan tai gan nhat loi (start khong throw). */
+  htfFailed: Set<HtfTimeframe>;
+  /** V11-1b: khoang HTF thieu trong vung seed — va khi reconnect (§2.4). */
+  htfGaps: Partial<Record<HtfTimeframe, Gap[]>>;
 }
 
 const MIN_MS = 60_000;
@@ -199,7 +233,8 @@ export class MarketDataHub {
 
   /**
    * Khoi dong symbol: connect provider, dong bo clock, tai lich su M1
-   * (neu preload), roi subscribe tick.
+   * (neu preload), tai lich su HTF H1/H4/D1 noi tiep (neu preload),
+   * roi subscribe tick.
    *
    * HOTFIX #2 (ADR-0032): preload duoc quyet dinh theo tung lan start
    * qua opts.preloadHistory (mac dinh = gia tri constructor) — engine
@@ -207,11 +242,27 @@ export class MarketDataHub {
    * voi rong, khong throw (TC-10: mat mang luc khoi dong), NHUNG ghi
    * lai state.historyFailed = true de UI hien note "chua tai duoc
    * lich su" thay vi im lang nhu truoc.
+   *
+   * V11-1b (D-27, D-26): opts.seededM1 / opts.seededHtf dua du lieu
+   * da co trong store vao — Hub dung seed lam state, chi va duoi
+   * (1 call history/khung); store trong moi tai toan bo. opts.m1Count
+   * doi so nen M1 tai (M30/M45 -> 6000, mac dinh = historyCount 5000).
+   * HTF tai noi tiep H1 -> H4 -> D1; loi 1 khung khong throw, khong
+   * fail ca start — ghi vao state.htfFailed de warmupStatus() bao
+   * failed (nguyen tac HOTFIX #2).
    */
   async start(
     symbol: string,
     provider: IMarketDataProvider,
-    opts?: { preloadHistory?: boolean },
+    opts?: {
+      preloadHistory?: boolean;
+      /** So nen M1 toi da tai luc start (D-26: M30/M45 -> 6000). */
+      m1Count?: number;
+      /** Nen M1 da co trong store (warm-start D-27) — chi va duoi. */
+      seededM1?: Candle[];
+      /** Nen HTF da co trong store theo khung (warm-start D-27). */
+      seededHtf?: Partial<Record<HtfTimeframe, Candle[]>>;
+    },
   ): Promise<void> {
     this.stop(symbol);
     const state: SymbolState = {
@@ -232,6 +283,9 @@ export class MarketDataHub {
       lastAsk: null,
       stale: false,
       staleDown: false,
+      htf: {},
+      htfFailed: new Set(),
+      htfGaps: {},
     };
     this.symbols.set(symbol, state);
     // Dang ky status$ TRUOC connect() de khong lo event "connected" dau tien.
@@ -258,27 +312,15 @@ export class MarketDataHub {
     const now = this.clock.now();
     const preload = opts?.preloadHistory ?? this.preloadHistory;
     if (preload) {
-      try {
-        const hist = await provider.history(symbol, "1m", now - this.historyCount * MIN_MS, now);
-        // V11-1 (L3): ghi nhan 1 credit/lan goi history (Twelve Data) — V12-04.
-        this.recordCredit(provider.id, "history", symbol);
-        // Loc nen filler cuoi tuan cua vang truoc khi dua vao chi bao
-        // (GĐ6, ADR-0025 — weekend-filler.ts): nen filler trong lich su
-        // troi nhu nen that, lam lech chi bao de quy.
-        const { kept } = filterWeekendFillerCandles(symbol, hist);
-        // V11-1: gan nhan volumeKind cho nen lich su (provider khai
-        // thi giu, chua khai thi mac dinh "unknown" — KHONG suy doan).
-        const vk = providerVolumeKind(provider);
-        state.m1 = [...kept]
-          .sort((a, b) => a.ts - b.ts)
-          .map((c) => ({ ...c, closed: true, volumeKind: c.volumeKind ?? vk }));
-        state.historyFailed = false;
-      } catch {
-        // Loi history thi tiep tuc voi rong, khong throw (TC-10: mat mang luc khoi dong).
-        // HOTFIX #2 (ADR-0032): danh dau that bai de UI hien note, dung im lang.
-        state.m1 = [];
-        state.historyFailed = true;
-      }
+      await this.preloadM1(
+        symbol,
+        state,
+        provider,
+        now,
+        opts?.m1Count ?? this.historyCount,
+        opts?.seededM1,
+      );
+      await this.loadHtf(symbol, state, provider, now, opts?.seededHtf);
     }
     state.unsubscribeTick = provider.subscribe([symbol], (t) => this.onTick(symbol, t));
     // V11-1 (L3): WS ton 1 credit/symbol (Twelve Data) moi lan subscribe.
@@ -291,6 +333,38 @@ export class MarketDataHub {
     state.unsubscribeTick?.();
     state.unsubscribeStatus?.();
     this.symbols.delete(symbol);
+  }
+
+  // ---- Warm-up HTF (V11-1b §6.1) ----
+
+  /**
+   * Trang thai warm-up cua 1 khung HTF. Tra null khi symbol chua
+   * start(). `ready` = du >= 600 nen da dong; `failed` = lan tai
+   * gan nhat cua khung nay loi.
+   */
+  warmupStatus(symbol: string, tf: HtfTimeframe): WarmupStatus | null {
+    const state = this.symbols.get(symbol);
+    if (!state) return null;
+    const closedCount = (state.htf[tf] ?? []).filter((c) => c.closed === true).length;
+    return {
+      symbol,
+      tf,
+      closedCount,
+      required: HTF_WARMUP_MIN_CLOSED,
+      ready: closedCount >= HTF_WARMUP_MIN_CLOSED,
+      failed: state.htfFailed.has(tf),
+    };
+  }
+
+  /**
+   * Ban sao nen HTF DA DONG cua khung (tu provider hoac seed store).
+   * Nen dang chay KHONG co o day — consumer dung
+   * hub.candles(symbol, 60/240/1440) (gop M1) de lay bucket chay.
+   */
+  htfCandles(symbol: string, tf: HtfTimeframe): Candle[] {
+    const state = this.symbols.get(symbol);
+    if (!state) return [];
+    return (state.htf[tf] ?? []).filter((c) => c.closed === true).map((c) => ({ ...c }));
   }
 
   /**
@@ -560,6 +634,297 @@ export class MarketDataHub {
     });
   }
 
+  // ---- Preload M1 + HTF (V11-1b §4, §2.4) ----
+
+  /**
+   * Tai lich su M1: seed (neu co) lam state, chi va duoi; seed
+   * trong thi tai toan bo nhu cu. Loi history thi tiep tuc voi
+   * rong/seed, khong throw (HOTFIX #2) — danh dau historyFailed.
+   */
+  private async preloadM1(
+    symbol: string,
+    state: SymbolState,
+    provider: IMarketDataProvider,
+    now: number,
+    m1Count: number,
+    seededM1?: Candle[],
+  ): Promise<void> {
+    const vk = providerVolumeKind(provider);
+    const validated =
+      seededM1 !== undefined && seededM1.length > 0 ? this.validateSeed(seededM1) : null;
+    if (validated !== null) {
+      // Warm-start D-27: seed lam state, chi va duoi.
+      state.m1 = validated.candles;
+      state.gaps = this.findSeedGaps(validated.candles, MIN_MS);
+      const lastTs = validated.candles[validated.candles.length - 1]?.ts ?? 0;
+      try {
+        const tail = await provider.history(symbol, "1m", lastTs + MIN_MS, now);
+        // V11-1 (L3): ghi nhan 1 credit/lan goi history (Twelve Data) — V12-04.
+        this.recordCredit(provider.id, "history", symbol);
+        const { kept } = filterWeekendFillerCandles(symbol, tail);
+        const fresh = kept
+          .filter((c) => c.ts > lastTs)
+          .sort((a, b) => a.ts - b.ts)
+          .map((c) => ({ ...c, closed: true, volumeKind: c.volumeKind ?? vk }));
+        const byTs = new Map(state.m1.map((c) => [c.ts, c] as const));
+        for (const c of fresh) byTs.set(c.ts, c);
+        state.m1 = [...byTs.values()].sort((a, b) => a.ts - b.ts);
+        state.historyFailed = false;
+      } catch {
+        // Va duoi loi: giu seed, danh dau de UI biet lich su chua du.
+        state.historyFailed = true;
+      }
+      return;
+    }
+    try {
+      const hist = await provider.history(symbol, "1m", now - m1Count * MIN_MS, now);
+      // V11-1 (L3): ghi nhan 1 credit/lan goi history (Twelve Data) — V12-04.
+      this.recordCredit(provider.id, "history", symbol);
+      // Loc nen filler cuoi tuan cua vang truoc khi dua vao chi bao
+      // (GĐ6, ADR-0025 — weekend-filler.ts): nen filler trong lich su
+      // troi nhu nen that, lam lech chi bao de quy.
+      const { kept } = filterWeekendFillerCandles(symbol, hist);
+      // V11-1: gan nhan volumeKind cho nen lich su (provider khai
+      // thi giu, chua khai thi mac dinh "unknown" — KHONG suy doan).
+      state.m1 = [...kept]
+        .sort((a, b) => a.ts - b.ts)
+        .map((c) => ({ ...c, closed: true, volumeKind: c.volumeKind ?? vk }));
+      state.historyFailed = false;
+    } catch {
+      // Loi history thi tiep tuc voi rong, khong throw (TC-10: mat mang luc khoi dong).
+      // HOTFIX #2 (ADR-0032): danh dau that bai de UI hien note, dung im lang.
+      state.m1 = [];
+      state.historyFailed = true;
+    }
+  }
+
+  /**
+   * Tai lich su HTF noi tiep H1 -> H4 -> D1 (§2.4): vua ton trong
+   * hang doi credit (§5), vua de loi khung nao khong chan khung khac.
+   * Moi khung: seed (neu co) + va duoi, hoac tai toan bo 600 nen.
+   * Loi 1 khung: khong throw — ghi vao state.htfFailed, giu seed
+   * (neu co) de chart van co du lieu.
+   */
+  private async loadHtf(
+    symbol: string,
+    state: SymbolState,
+    provider: IMarketDataProvider,
+    now: number,
+    seededHtf?: Partial<Record<HtfTimeframe, Candle[]>>,
+  ): Promise<void> {
+    const vk = providerVolumeKind(provider);
+    for (const tf of HTF_TIMEFRAMES) {
+      const bucketMs = htfTimeframeMs(tf);
+      const seed = seededHtf?.[tf];
+      const validated = seed !== undefined && seed.length > 0 ? this.validateSeed(seed) : null;
+      if (validated !== null) {
+        state.htf[tf] = validated.candles;
+        state.htfGaps[tf] = this.findSeedGaps(validated.candles, bucketMs);
+        const lastTs = validated.candles[validated.candles.length - 1]?.ts ?? 0;
+        try {
+          const tail = await provider.history(
+            symbol,
+            htfToHistoryTimeframe(tf),
+            lastTs + bucketMs,
+            now,
+          );
+          this.recordCredit(provider.id, "history", symbol);
+          const fresh = this.prepareHtfCandles(symbol, tail, vk);
+          const byTs = new Map(state.htf[tf]?.map((c) => [c.ts, c] as const) ?? []);
+          for (const c of fresh) {
+            if (c.ts > lastTs) byTs.set(c.ts, c);
+          }
+          state.htf[tf] = [...byTs.values()].sort((a, b) => a.ts - b.ts);
+          state.htfFailed.delete(tf);
+          this.checkHtfDivergence(symbol, state, tf, fresh);
+        } catch {
+          state.htfFailed.add(tf);
+        }
+        continue;
+      }
+      try {
+        const fetched = await provider.history(
+          symbol,
+          htfToHistoryTimeframe(tf),
+          now - HTF_LOAD_COUNT * bucketMs,
+          now,
+        );
+        this.recordCredit(provider.id, "history", symbol);
+        const candles = this.prepareHtfCandles(symbol, fetched, vk);
+        state.htf[tf] = candles;
+        state.htfGaps[tf] = [];
+        state.htfFailed.delete(tf);
+        this.checkHtfDivergence(symbol, state, tf, candles);
+      } catch {
+        state.htf[tf] = [];
+        state.htfGaps[tf] = [];
+        state.htfFailed.add(tf);
+      }
+    }
+  }
+
+  /**
+   * Validate seed tu store (phong thu, khong tin mu store — §4.2):
+   * bo nen co OHLC/volume khong huu han, nen chua dong, nen missing
+   * (store khong bao gio luu missing — neu lot vao thi bo).
+   * Tra ve nen giu lai (sap xep tang dan) + so nen da bo.
+   * GHI CHU (ADR-0041): core khong co kenh log — so nen bo chi duoc
+   * kiem chung qua test, chua ghi log dong nao.
+   */
+  private validateSeed(candles: readonly Candle[]): { candles: Candle[]; dropped: number } {
+    let dropped = 0;
+    const kept: Candle[] = [];
+    for (const c of candles) {
+      if (
+        c.closed !== true ||
+        c.missing === true ||
+        !Number.isFinite(c.o) ||
+        !Number.isFinite(c.h) ||
+        !Number.isFinite(c.l) ||
+        !Number.isFinite(c.c) ||
+        !Number.isFinite(c.v)
+      ) {
+        dropped += 1;
+        continue;
+      }
+      kept.push({ ...c });
+    }
+    kept.sort((a, b) => a.ts - b.ts);
+    return { candles: kept, dropped };
+  }
+
+  /** Cac khoang bucket thieu giua nen dau va nen cuoi cua seed (§4.2). */
+  private findSeedGaps(candles: readonly Candle[], bucketMs: number): Gap[] {
+    if (candles.length === 0) return [];
+    const have = new Set(candles.map((c) => c.ts));
+    const first = candles[0]?.ts ?? 0;
+    const last = candles[candles.length - 1]?.ts ?? 0;
+    return this.missingBuckets(have, first, last, bucketMs);
+  }
+
+  /** Cac khoang bucket thieu trong [from, to] (moc mo bucket, bao gom ca 2 dau). */
+  private missingBuckets(have: Set<number>, from: number, to: number, bucketMs: number): Gap[] {
+    const gaps: Gap[] = [];
+    let start: number | null = null;
+    let prev = -1;
+    for (let ts = from; ts <= to; ts += bucketMs) {
+      if (!have.has(ts)) {
+        if (start === null) start = ts;
+        prev = ts;
+      } else if (start !== null) {
+        gaps.push({ from: start, to: prev });
+        start = null;
+      }
+    }
+    if (start !== null) gaps.push({ from: start, to: prev });
+    return gaps;
+  }
+
+  /**
+   * Chuan hoa nen HTF vua tai: loc filler cuoi tuan (vang) nhu M1,
+   * chi giu nen da dong, sap xep tang dan, gan nhan volumeKind.
+   * GHI CHU: filterWeekendFillerCandles nhan dien chuoi theo buoc
+   * 1 phut nen voi nen HTF no la no-op — loai filler HTF cuoi tuan
+   * (neu co) thuoc pham vi sau (xem ADR-0041).
+   */
+  private prepareHtfCandles(symbol: string, fetched: readonly Candle[], vk: VolumeKind): Candle[] {
+    const { kept } = filterWeekendFillerCandles(symbol, fetched);
+    return [...kept]
+      .filter((c) => c.closed === true && c.missing !== true)
+      .sort((a, b) => a.ts - b.ts)
+      .map((c) => ({ ...c, closed: true, volumeKind: c.volumeKind ?? vk }));
+  }
+
+  /**
+   * Log lech gia dong HTF (§8): voi moi bucket HTF vua tai ma M1
+   * da du (du so phut trong bucket, khong missing):
+   * |close_provider - close_gop-tu-M1| > 0,1 x ATR14 -> phat event
+   * bus `htf:divergence` (symbol, tf, ts, 2 gia dong, ATR14).
+   * KHONG throw, KHONG chan tai, KHONG sua nen. Bucket nao M1 con
+   * thieu thi bo qua (khong log sai).
+   */
+  private checkHtfDivergence(
+    symbol: string,
+    state: SymbolState,
+    tf: HtfTimeframe,
+    fetched: readonly Candle[],
+  ): void {
+    const minutes = htfTimeframeMinutes(tf);
+    const series = state.htf[tf] ?? [];
+    if (series.length === 0 || fetched.length === 0) return;
+    const fetchedTs = new Set(fetched.map((c) => c.ts));
+    const closedM1 = state.m1.filter((c) => c.closed === true && c.missing !== true);
+    if (closedM1.length === 0) return;
+    const aggregated = CandleAggregator.aggregate(closedM1, minutes);
+    const aggByTs = new Map(aggregated.map((c) => [c.ts, c] as const));
+    const m1CountByBucket = new Map<number, number>();
+    for (const c of closedM1) {
+      const b = CandleAggregator.bucketStart(c.ts, minutes);
+      m1CountByBucket.set(b, (m1CountByBucket.get(b) ?? 0) + 1);
+    }
+    for (let i = 0; i < series.length; i++) {
+      const candle = series[i];
+      if (candle === undefined || !fetchedTs.has(candle.ts)) continue;
+      const agg = aggByTs.get(candle.ts);
+      if (agg === undefined) continue;
+      if ((m1CountByBucket.get(candle.ts) ?? 0) < minutes) continue;
+      const atr = computeAtr(series.slice(0, i + 1), 14);
+      if (atr === null || atr <= 0) continue;
+      if (Math.abs(candle.c - agg.c) > 0.1 * atr) {
+        this.bus.emit("htf:divergence", {
+          symbol,
+          tf,
+          ts: candle.ts,
+          providerClose: candle.c,
+          aggregatedClose: agg.c,
+          atr14: atr,
+        });
+      }
+    }
+  }
+
+  /**
+   * Va gap HTF khi reconnect (§2.4): gap trong HTF da luu chi duoc
+   * va bang history(tf) dung khung do — KHONG va bang gop M1
+   * (gop M1 de lap HTF se tao nen mang nhan provider nhung thuc
+   * chat la du lieu suy ra). Gap nao history khong tra ve thi giu lai.
+   */
+  private async patchHtfGaps(symbol: string, state: SymbolState): Promise<void> {
+    const vk = providerVolumeKind(state.provider);
+    for (const tf of HTF_TIMEFRAMES) {
+      const gaps = state.htfGaps[tf] ?? [];
+      if (gaps.length === 0) continue;
+      state.htfGaps[tf] = [];
+      const remaining: Gap[] = [];
+      const bucketMs = htfTimeframeMs(tf);
+      for (const gap of gaps) {
+        let fetched: Candle[];
+        try {
+          fetched = await state.provider.history(
+            symbol,
+            htfToHistoryTimeframe(tf),
+            gap.from,
+            gap.to,
+          );
+          this.recordCredit(state.provider.id, "history", symbol);
+        } catch {
+          remaining.push(gap);
+          continue;
+        }
+        const candles = this.prepareHtfCandles(symbol, fetched, vk);
+        const byTs = new Map((state.htf[tf] ?? []).map((c) => [c.ts, c] as const));
+        for (const c of candles) byTs.set(c.ts, c);
+        state.htf[tf] = [...byTs.values()].sort((a, b) => a.ts - b.ts);
+        this.checkHtfDivergence(symbol, state, tf, candles);
+        const have = new Set((state.htf[tf] ?? []).map((c) => c.ts));
+        for (const g of this.missingBuckets(have, gap.from, gap.to, bucketMs)) {
+          remaining.push(g);
+        }
+      }
+      state.htfGaps[tf] = remaining;
+    }
+  }
+
   // ---- Tick / nen ----
 
   private priceForTick(tick: Tick, mode: PriceMode): number {
@@ -801,8 +1166,10 @@ export class MarketDataHub {
     if (state.light !== prevLight || status !== prevStatus) {
       this.emitSourceStatus(symbol, state);
     }
-    if (status === "connected" && prevStatus !== "connected" && state.gaps.length > 0) {
-      await this.patchGaps(symbol, state);
+    if (status === "connected" && prevStatus !== "connected") {
+      if (state.gaps.length > 0) await this.patchGaps(symbol, state);
+      // V11-1b (§2.4): va gap HTF bang history(tf) dung khung.
+      await this.patchHtfGaps(symbol, state);
     }
   }
 
@@ -845,6 +1212,29 @@ export class MarketDataHub {
         state.m1[i] = fixed;
         patched.push(fixed);
       }
+      // V11-1b (§4.2): seed co the thieu han phut (khong co placeholder
+      // missing nhu tick-gap live) — chen nen that vua tai vao cho trong
+      // trong khoang gap, roi sap lai. Truoc day chi thay placeholder
+      // nen du lieu tai ve cho lo seed bi bo (lo khong bao gio duoc va).
+      const haveTs = new Set(state.m1.map((c) => c.ts));
+      for (const r of real) {
+        if (r.ts < gap.from || r.ts > gap.to || haveTs.has(r.ts)) continue;
+        const inserted: Candle = {
+          ts: r.ts,
+          o: r.o,
+          h: r.h,
+          l: r.l,
+          c: r.c,
+          v: r.v,
+          closed: true,
+          gapFilled: true,
+          volumeKind: r.volumeKind ?? vk,
+        };
+        state.m1.push(inserted);
+        haveTs.add(r.ts);
+        patched.push(inserted);
+      }
+      state.m1.sort((a, b) => a.ts - b.ts);
       // Gap nao history khong tra ve: placeholder giu nguyen, ghi lai gap con.
       for (const g of this.remainingGaps(state, gap.from, gap.to)) state.gaps.push(g);
     }

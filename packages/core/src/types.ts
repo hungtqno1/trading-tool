@@ -27,7 +27,7 @@ export interface Candle {
   /** Nen placeholder da duoc va bang du lieu that tu history (TC-10). */
   gapFilled?: boolean;
   /**
-   * Loai volume (A3, v1.1): "tick" | "exchange" | "unknown".
+   * Loai volume (A3, v1.1): "tick" | "exchange" | "unknown" | "none" (D-18, V11-1b).
    * Du lieu cu (truoc v1.1) khong co truong nay -> coi nhu
    * "unknown" (xem candleVolumeKind) — KHONG suy doan.
    */
@@ -58,10 +58,38 @@ export interface IMarketDataProvider {
   symbols(): Promise<string[]>;
   connect(): Promise<void>;
   subscribe(symbols: string[], onTick: (t: Tick) => void): () => void;
-  history(symbol: string, tf: "1m", from: number, to: number): Promise<Candle[]>;
+  history(symbol: string, tf: HistoryTimeframe, from: number, to: number): Promise<Candle[]>;
   /** Gio server — dung de dong bo dong ho dem nguoc (NFR-07, lech <= 1s). */
   serverTime(): Promise<number>;
   status$: ObservableLike<ProviderStatus>;
+}
+
+/**
+ * Khung history provider phuc vu truc tiep (v1.2 §3, V11-1b §2.1).
+ * M1 giu nguyen; H1/H4/D1 moi. Implementation nao chua ho tro khung
+ * moi phai throw loi ro rang — khong im lang tra M1 gop roi gan
+ * nhan H1 (do la bia du lieu).
+ */
+export type HistoryTimeframe = "1m" | "1h" | "4h" | "1day";
+
+/**
+ * Payload event "htf:divergence" (V11-1b §8): gia dong HTF tu
+ * provider lech hon 0,1 x ATR14 so voi gia dong gop tu M1.
+ * Chi la tin hieu chan doan — khong throw, khong chan tai,
+ * khong sua nen.
+ */
+export interface HtfDivergencePayload {
+  symbol: string;
+  /** Khung HTF dang xet. */
+  tf: "H1" | "H4" | "D1";
+  /** Moc mo bucket HTF (epoch ms, UTC). */
+  ts: number;
+  /** Gia dong cua nen HTF tu provider. */
+  providerClose: number;
+  /** Gia dong cua nen gop tu M1 (chi khi M1 du trong bucket). */
+  aggregatedClose: number;
+  /** ATR14 tren chuoi HTF tai bucket do. */
+  atr14: number;
 }
 
 /** Khung thoi gian ho tro: M1..D1 + khung tuy bien N phut (FR-05). */
