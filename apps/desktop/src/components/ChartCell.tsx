@@ -24,7 +24,7 @@ import type {
   WhitespaceData,
 } from "lightweight-charts";
 import type { Candle } from "@goldpulse/core";
-import { timeframeToMs, toHeikinAshi } from "@goldpulse/core";
+import { candleVolumeKind, timeframeToMs, toHeikinAshi, volumeKindLabel } from "@goldpulse/core";
 import { createIndicatorEngine, getDef, getIndicator } from "@goldpulse/indicators";
 import type { IndicatorEngine, IndicatorSeriesPoint } from "@goldpulse/indicators";
 import { useAppStore } from "../store.js";
@@ -560,6 +560,10 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
   const lastClose = lastCandle === undefined ? null : lastCandle.c;
   lastCloseRef.current = lastClose;
   lastCandleRef.current = lastCandle ?? null;
+  // Nhan loai volume cho tieu de pane Volume (V11-2): lay tu nen moi
+  // nhat — "Tick volume" cho vang (AllTick), "Khoi luong khop lenh"
+  // cho crypto (Binance).
+  const volLabel = lastCandle === undefined ? null : volumeKindLabel(candleVolumeKind(lastCandle));
 
   // --- Tao chart chinh 1 lan (mount) ---
   useEffect(() => {
@@ -1347,6 +1351,9 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
                     <span className="ind-name" style={{ color: inst.color }}>
                       {meta.name}
                     </span>
+                    {meta.id === "volume" && volLabel !== null && (
+                      <span className="ind-value">({volLabel})</span>
+                    )}
                     {meta.outputs.map((out) => {
                       const v = latestValues[`${inst.instanceId}:${out.key}`];
                       return v === undefined ? null : (

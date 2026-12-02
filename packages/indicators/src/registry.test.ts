@@ -7,13 +7,36 @@ import {
   listIndicatorsByGroup,
 } from "./registry.js";
 
-describe("Indicator registry — 15 chi bao chuan + 2 chi bao AI (muc 7, FR-09)", () => {
-  it("co dung 17 chi bao (15 chuan + 2 AI: ai-trend, ai-score), id duy nhat", () => {
-    expect(INDICATOR_REGISTRY).toHaveLength(17);
+describe("Indicator registry — 15 chi bao chuan + 2 chi bao AI + 4 chi bao volume V11-2 (muc 7, FR-09)", () => {
+  it("co dung 21 chi bao (17 cu + volume, obv, mfi, cmf), id duy nhat", () => {
+    expect(INDICATOR_REGISTRY).toHaveLength(21);
     const ids = INDICATOR_REGISTRY.map((i) => i.id);
-    expect(new Set(ids).size).toBe(17);
+    expect(new Set(ids).size).toBe(21);
     expect(getIndicator("ai-trend")?.group).toBe("AI");
     expect(getIndicator("ai-score")?.group).toBe("AI");
+  });
+
+  it("V11-2: volume/obv/mfi/cmf thuoc nhom 'Khoi luong', dat pane; khong co roc (D-24)", () => {
+    expect(
+      listIndicatorsByGroup("Khối lượng")
+        .map((i) => i.id)
+        .sort(),
+    ).toEqual(["cmf", "mfi", "obv", "volume"]);
+    for (const id of ["volume", "obv", "mfi", "cmf"]) {
+      expect(getIndicator(id)?.placement).toBe("pane");
+    }
+    expect(getIndicator("volume")?.defaults).toEqual({ period: 20 });
+    expect(getIndicator("obv")?.defaults).toEqual({});
+    expect(getIndicator("mfi")?.defaults).toEqual({ period: 14 });
+    expect(getIndicator("cmf")?.defaults).toEqual({ period: 20 });
+    expect(getIndicator("roc")).toBeUndefined();
+  });
+
+  it("V11-2: chi CMF danh dau khong kha dung; cac chi bao khac khong co ly do", () => {
+    expect(getIndicator("cmf")?.unavailableReason).toContain("Không khả dụng");
+    for (const ind of INDICATOR_REGISTRY) {
+      if (ind.id !== "cmf") expect(ind.unavailableReason).toBeUndefined();
+    }
   });
 
   it("placement hop le: overlay hoac pane; dung vi tri theo muc 7", () => {

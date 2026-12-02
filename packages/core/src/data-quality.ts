@@ -23,6 +23,37 @@ export function isVolumeKind(value: unknown): value is VolumeKind {
 }
 
 /**
+ * Nhan hien thi loai volume (V11-2, theo R5 memo + doc v1.2 §5).
+ * "tick" -> "Tick volume" (so luot tick, KHONG phai khoi luong giao
+ * dich that); "exchange" -> khoi luong khop lenh that tu san.
+ * "unknown" -> chua xac minh duoc loai.
+ */
+export function volumeKindLabel(kind: VolumeKind): string {
+  if (kind === "tick") return "Tick volume";
+  if (kind === "exchange") return "Khối lượng khớp lệnh";
+  return "Không rõ loại volume";
+}
+
+/**
+ * Volume cua 1 nen co dung duoc lam feature khong (V11-2 — dung chung
+ * cho Volume/OBV/MFI; khac `volumeUnusable` cua computeDataQuality:
+ * o day volumeKind "unknown" luon khong dung duoc vi chi bao volume
+ * can so lieu that, khong phan biet feature co yeu cau exchange hay
+ * khong).
+ * - "tick" | "exchange" + volume huu han + >= 0, tru "tick" + volume
+ *   <= 0 (TC-26: phut khong co tick nao -> volume khong dung duoc).
+ * - "exchange" + volume = 0 la hop le (phut khong co giao dich).
+ * - "unknown" (va moi gia tri khac, ke ca "none" cua D-18 o V11-1b)
+ *   -> khong dung duoc. Volume am khong bao gio hop le.
+ */
+export function isVolumeValueUsable(kind: VolumeKind | undefined, volume: number): boolean {
+  if (kind !== "tick" && kind !== "exchange") return false;
+  if (!Number.isFinite(volume) || volume < 0) return false;
+  if (kind === "tick" && volume <= 0) return false;
+  return true;
+}
+
+/**
  * Co chat luong du lieu — thiet ke R3 V11-0 §1.1, dung chung cho
  * Decision Gate (V11-4) va DecisionSnapshot.
  *

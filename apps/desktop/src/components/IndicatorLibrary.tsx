@@ -11,6 +11,7 @@ const GROUPS: readonly IndicatorGroup[] = [
   "Biến động",
   "Động lượng",
   "Sức mạnh xu hướng",
+  "Khối lượng",
   "Cấu trúc",
   "AI",
 ];
@@ -102,6 +103,9 @@ export function IndicatorLibrary() {
                   <span className="lib-name">{meta.name}</span>
                   <span className="lib-group">{meta.group}</span>
                   <div className="lib-signal">{meta.signalNote}</div>
+                  {meta.unavailableReason !== undefined && (
+                    <div className="lib-signal">{meta.unavailableReason}</div>
+                  )}
                   <div className="lib-detail">
                     Mặc định:{" "}
                     {Object.entries(meta.defaults)
@@ -112,6 +116,8 @@ export function IndicatorLibrary() {
                 </div>
                 <button
                   type="button"
+                  disabled={meta.unavailableReason !== undefined}
+                  title={meta.unavailableReason !== undefined ? meta.unavailableReason : undefined}
                   onClick={() => {
                     if (activeCell !== undefined) addIndicator(activeCell.id, meta.id);
                   }}

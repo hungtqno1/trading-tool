@@ -6,8 +6,10 @@ import {
   computeStaleThresholdMs,
   isValidDataQuality,
   isVolumeKind,
+  isVolumeValueUsable,
   median,
   parseDataQuality,
+  volumeKindLabel,
   type Candle,
   type ComputeDataQualityInput,
   type DataQuality,
@@ -206,5 +208,25 @@ describe("computeDataQuality — V11-1", () => {
       computeDataQuality(input({ volumeKind: "exchange", volume: 5, requiresExchangeVolume: true }))
         .volumeUnusable,
     ).toBe(false);
+  });
+});
+
+describe("volumeKindLabel + isVolumeValueUsable (V11-2)", () => {
+  it("nhan hien thi: tick -> 'Tick volume', exchange -> khoi luong khop lenh", () => {
+    expect(volumeKindLabel("tick")).toBe("Tick volume");
+    expect(volumeKindLabel("exchange")).toBe("Khối lượng khớp lệnh");
+    expect(volumeKindLabel("unknown")).toBe("Không rõ loại volume");
+  });
+
+  it("chi dung volume khi kind tick/exchange va volume hop le (TC-26)", () => {
+    expect(isVolumeValueUsable("tick", 100)).toBe(true);
+    expect(isVolumeValueUsable("tick", 0)).toBe(false);
+    expect(isVolumeValueUsable("tick", -1)).toBe(false);
+    expect(isVolumeValueUsable("exchange", 0)).toBe(true);
+    expect(isVolumeValueUsable("exchange", 100)).toBe(true);
+    expect(isVolumeValueUsable("exchange", -1)).toBe(false);
+    expect(isVolumeValueUsable("unknown", 100)).toBe(false);
+    expect(isVolumeValueUsable(undefined, 100)).toBe(false);
+    expect(isVolumeValueUsable("tick", Number.NaN)).toBe(false);
   });
 });
