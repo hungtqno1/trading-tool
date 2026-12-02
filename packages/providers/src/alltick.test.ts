@@ -331,3 +331,63 @@ describe("AllTickProvider", () => {
     expect(FakeWebSocket.instances).toHaveLength(1);
   });
 });
+
+describe("AllTickProvider — history HTF (V11-1b §2, O-V11-1b-2 da xac minh)", () => {
+  function parseQuery(url: string): { kline_type?: number } {
+    return (
+      (
+        JSON.parse(decodeURIComponent(url.split("/v1/kline/")[1] ?? "{}")) as {
+          data?: { kline_type?: number };
+        }
+      ).data ?? {}
+    );
+  }
+
+  it("map kline_type: 1h->5, 4h->7, 1day->8 (tai lieu AllTick chinh thuc)", async () => {
+    const urls: string[] = [];
+    const fetchImpl = async (url: string) => {
+      urls.push(url);
+      return jsonResponse(200, { ret: 200, msg: "ok", data: { kline_list: [] } });
+    };
+    const p = makeProvider({ fetchImpl });
+    await p.history("XAUUSD", "1h", T0, T0 + 3_600_000);
+    expect(parseQuery(urls[0] ?? "").kline_type).toBe(5);
+    urls.length = 0;
+    await p.history("XAUUSD", "4h", T0, T0 + 14_400_000);
+    expect(parseQuery(urls[0] ?? "").kline_type).toBe(7);
+    urls.length = 0;
+    await p.history("XAUUSD", "1day", T0, T0 + 86_400_000);
+    expect(parseQuery(urls[0] ?? "").kline_type).toBe(8);
+  });
+
+  it("600 nen H1 = 2 calls AllTick (500 nen/call, phan trang nguoc)", async () => {
+    const urls: string[] = [];
+    const page1 = Array.from({ length: 500 }, (_, i) => ({
+      timestamp: T0 + (i + 100) * 3_600_000,
+      open: "4000",
+      close: "4001",
+      high: "4002",
+      low: "3999",
+      volume: "1",
+    }));
+    const page2 = Array.from({ length: 100 }, (_, i) => ({
+      timestamp: T0 + i * 3_600_000,
+      open: "4000",
+      close: "4001",
+      high: "4002",
+      low: "3999",
+      volume: "1",
+    }));
+    const fetchImpl = async (url: string) => {
+      urls.push(url);
+      const list = urls.length === 1 ? page1 : page2;
+      return jsonResponse(200, { ret: 200, msg: "ok", data: { kline_list: list } });
+    };
+    const p = makeProvider({ fetchImpl });
+    const candles = await p.history("XAUUSD", "1h", T0, T0 + 600 * 3_600_000);
+    expect(urls).toHaveLength(2);
+    expect(candles).toHaveLength(600);
+    expect(parseQuery(urls[0] ?? "").kline_type).toBe(5);
+    expect(parseQuery(urls[1] ?? "").kline_type).toBe(5);
+  });
+});

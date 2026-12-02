@@ -3,7 +3,7 @@ import type {
   FailoverPayload,
   SourceUnavailablePayload,
 } from "./multi-source.js";
-import type { AlertBusPayload, Candle, SourceLight, Tick } from "./types.js";
+import type { AlertBusPayload, Candle, HtfDivergencePayload, SourceLight, Tick } from "./types.js";
 
 /**
  * Event Bus noi bo (doc muc 5): cac lop noi chuyen qua cac event
@@ -32,6 +32,12 @@ export interface GoldPulseEvents {
    */
   "credit:warning": { provider: string; used: number; remaining: number; cap: number };
   "credit:exceeded": { provider: string; used: number; cap: number };
+  /**
+   * Lech gia dong HTF (V11-1b §8): Hub phat khi gia dong HTF tu
+   * provider lech hon 0,1 x ATR14 so voi gia dong gop tu M1.
+   * Chi la tin hieu chan doan — khong chan tai, khong sua nen.
+   */
+  "htf:divergence": HtfDivergencePayload;
   "indicator:update": { indicatorId: string; values: Record<string, number | null> };
   "alert:pre": AlertBusPayload;
   "alert:confirm": AlertBusPayload;

@@ -1,5 +1,6 @@
 import type {
   Candle,
+  HistoryTimeframe,
   IMarketDataProvider,
   ObservableLike,
   ProviderStatus,
@@ -128,7 +129,14 @@ export class FrankfurterProvider implements IMarketDataProvider {
     return dateMs;
   }
 
-  async history(symbol: string, _tf: "1m", from: number, to: number): Promise<Candle[]> {
+  async history(symbol: string, tf: HistoryTimeframe, from: number, to: number): Promise<Candle[]> {
+    // V11-1b §2.2: Frankfurter chi co ty gia NGAY — H1/H4 throw ro
+    // (khong bia nen gio tu nen ngay); D1 tra dung nen ngay.
+    if (tf !== "1day") {
+      throw new Error(
+        `[frankfurter] Chi ho tro nen ngay (khung "1day") — khong co du lieu khung "${tf}"`,
+      );
+    }
     const { base, quote } = this.splitPair(symbol);
     const url =
       `${this.restBase}/rates?from=${this.toISODate(from)}&to=${this.toISODate(to)}` +

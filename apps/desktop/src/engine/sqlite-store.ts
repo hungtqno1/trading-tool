@@ -1,10 +1,19 @@
 import {
+  HTF_RETENTION_DAYS,
   InMemoryCandleStore,
+  InMemoryContractSpecStore,
+  InMemoryHtfStore,
   SqlJsCandleStore,
+  SqlJsContractSpecStore,
+  SqlJsHtfStore,
   createSqlJsDb,
   loadSqlJs,
+  migrateToLatest,
   retentionCutoff,
   type CandleStore,
+  type ContractSpecStore,
+  type HtfCandleStore,
+  type HtfTimeframe,
   type LoadSqlJsOptions,
   type SqlJsDb,
   type SqlJsStatic,
@@ -112,6 +121,10 @@ export class TauriDbFile {
 /** Kho app dang dung: ben (SQLite) hoac tam (bo nho) + ghi chu. */
 export interface DesktopStorage {
   candles: CandleStore;
+  /** Kho nen HTF da dong (V11-1b §3) — SQLite hoac bo nho. */
+  htf: HtfCandleStore;
+  /** Kho thong so hop dong (V11-1b §7.3) — SQLite hoac bo nho. */
+  contractSpecs: ContractSpecStore;
   alertLog: AlertLog;
   /** Kho lenh/vi the/journal/risk (GD8) — SQLite hoac bo nho. */
   execution: ExecutionStore;
@@ -149,6 +162,8 @@ async function defaultInvoke(cmd: string, args?: Record<string, unknown>): Promi
 function memoryStorage(note: string): DesktopStorage {
   return {
     candles: new InMemoryCandleStore(),
+    htf: new InMemoryHtfStore(),
+    contractSpecs: new InMemoryContractSpecStore(),
     alertLog: new AlertLog(),
     execution: new MemoryExecutionLog(),
     killSwitchStore: new MemoryKillSwitchStore(),
@@ -183,8 +198,19 @@ export async function openDesktopStorage(
     const bytes = await file.load();
     db = createSqlJsDb(sqlJs, bytes);
     db.onPersist = (exported) => file?.save(exported);
+    // V11-1b §1.4: chay migration TRUOC khi tao store — lan dau goi
+    // tren DB v0.1.0 (user_version 0) thi G1 ap dung roi toi V2
+    // (tao candles_htf + contract_specs); du lieu M1 cu giu nguyen.
+    // Loi migration -> roi vao catch -> fallback bo nho (khong throw).
+    migrateToLatest(db);
     const candles = new SqlJsCandleStore(db);
     const pruned = candles.prune(retentionCutoff(opts.nowMs ?? Date.now()));
+    // V11-1b §3.3: prune HTF theo tung khung (H1 1 nam / H4 2 nam / D1 5 nam).
+    const nowMs = opts.nowMs ?? Date.now();
+    const htfTfs: HtfTimeframe[] = ["H1", "H4", "D1"];
+    for (const tf of htfTfs) {
+      candles.pruneHtf(tf, retentionCutoff(nowMs, HTF_RETENTION_DAYS[tf]));
+    }
     const alertLog = new SqlJsAlertLog(db);
     const note =
       `Lưu bền SQLite — ${GOLDPULSE_DB_PATH_NOTE} (dữ liệu còn sau khi tắt app).` +
@@ -193,6 +219,8 @@ export async function openDesktopStorage(
     const fileRef = file;
     return {
       candles,
+      htf: new SqlJsHtfStore(candles),
+      contractSpecs: new SqlJsContractSpecStore(candles),
       alertLog,
       execution: new SqlJsExecutionLog(db),
       killSwitchStore: new SqlKillSwitchStore(db),

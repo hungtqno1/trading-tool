@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { createStatusSubject, fetchJson, HttpError, nextBackoffDelayMs } from "./base.js";
+import { CreditQueue } from "@goldpulse/core";
+import {
+  createStatusSubject,
+  createThrottledFetch,
+  fetchJson,
+  HttpError,
+  nextBackoffDelayMs,
+} from "./base.js";
 
 function jsonResponse(status: number, body: unknown, retryAfter?: string): Response {
   return {
@@ -113,5 +120,90 @@ describe("fetchJson", () => {
       }),
     ).rejects.toBe(boom);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("fetchJson — onResponse hook (V11-1b §6.2, M7)", () => {
+  it("goi onResponse voi response khi 2xx, truoc khi parse JSON", async () => {
+    const res = jsonResponse(200, { serverTime: 123 });
+    const fetchImpl = vi.fn(async () => res);
+    const seen: Response[] = [];
+    const out = await fetchJson(
+      fetchImpl as unknown as typeof fetch,
+      "https://example.test/x",
+      undefined,
+      {
+        onResponse: (r) => seen.push(r),
+      },
+    );
+    expect(out).toEqual({ serverTime: 123 });
+    expect(seen).toEqual([res]);
+  });
+
+  it("khong goi onResponse khi loi HTTP (404)", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(404, { msg: "no" }));
+    const seen: Response[] = [];
+    await expect(
+      fetchJson(fetchImpl as unknown as typeof fetch, "https://example.test/x", undefined, {
+        onResponse: (r) => seen.push(r),
+      }),
+    ).rejects.toMatchObject({ name: "HttpError", status: 404 });
+    expect(seen).toEqual([]);
+  });
+});
+
+describe("createThrottledFetch (V11-1b §5.1, D-29)", () => {
+  it("8 request dau qua ngay; request thu 9 cho ~7,5s (dong ho gia, khong sleep that)", async () => {
+    let nowMs = 0;
+    const sleeps: number[] = [];
+    const queue = new CreditQueue(
+      { creditsPerMinute: 8 },
+      {
+        now: () => nowMs,
+        sleep: async (ms: number) => {
+          sleeps.push(ms);
+          nowMs += ms;
+        },
+      },
+    );
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      return jsonResponse(200, { ok: true });
+    }) as unknown as typeof fetch;
+    const throttled = createThrottledFetch(fetchImpl, queue, 1);
+    for (let i = 0; i < 9; i++) {
+      await throttled("https://example.test/x");
+    }
+    expect(calls).toBe(9);
+    expect(sleeps).toEqual([7500]);
+    expect(nowMs).toBe(7500);
+  });
+
+  it("creditsPerRequest = 2: 4 request het bucket; request thu 5 cho 15s", async () => {
+    let nowMs = 0;
+    const sleeps: number[] = [];
+    const queue = new CreditQueue(
+      { creditsPerMinute: 8 },
+      {
+        now: () => nowMs,
+        sleep: async (ms: number) => {
+          sleeps.push(ms);
+          nowMs += ms;
+        },
+      },
+    );
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      return jsonResponse(200, { ok: true });
+    }) as unknown as typeof fetch;
+    const throttled = createThrottledFetch(fetchImpl, queue, 2);
+    for (let i = 0; i < 5; i++) {
+      await throttled("https://example.test/x");
+    }
+    expect(calls).toBe(5);
+    // Het 8 token sau 4 call; call 5 thieu 2 token -> cho 15s.
+    expect(sleeps).toEqual([15000]);
   });
 });

@@ -1,5 +1,6 @@
 import type {
   Candle,
+  HistoryTimeframe,
   IMarketDataProvider,
   ObservableLike,
   ProviderStatus,
@@ -167,7 +168,11 @@ export class OandaProvider implements IMarketDataProvider {
     return new Date(ms).toISOString();
   }
 
-  async history(symbol: string, _tf: "1m", from: number, to: number): Promise<Candle[]> {
+  async history(symbol: string, tf: HistoryTimeframe, from: number, to: number): Promise<Candle[]> {
+    // V11-1b §2.2: OANDA da bo (khong dau tu them) — chi M1, khung khac throw ro.
+    if (tf !== "1m") {
+      throw new Error(`[oanda] Khong ho tro lich su khung "${tf}" — OANDA da ngung su dung`);
+    }
     const key = await this.getKey();
     const instrument = this.toInstrument(symbol);
     const out: Candle[] = [];

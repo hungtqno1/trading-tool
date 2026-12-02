@@ -1,5 +1,6 @@
 import type {
   Candle,
+  HistoryTimeframe,
   IMarketDataProvider,
   ObservableLike,
   ProviderStatus,
@@ -173,7 +174,7 @@ export class CoinGeckoProvider implements IMarketDataProvider {
     return out;
   }
 
-  async history(symbol: string, _tf: "1m", from: number, to: number): Promise<Candle[]> {
+  async history(symbol: string, tf: HistoryTimeframe, from: number, to: number): Promise<Candle[]> {
     const fromSec = Math.floor(from / 1000);
     const toSec = Math.floor(to / 1000);
     const url =
@@ -189,14 +190,17 @@ export class CoinGeckoProvider implements IMarketDataProvider {
       throw new Error("[coingecko] Phuong thuc /market_chart/range tra ve khong hop le");
     }
     const volumes = Array.isArray(obj?.total_volumes) ? (obj.total_volumes as unknown[]) : [];
-    // Bucket cac diem gia theo tung phut (moc mo nen UTC).
+    // Bucket cac diem gia theo khung (moc mo bucket UTC) — V11-1b §2.2:
+    // 1 call/range bat ke khung, khong ton them credit.
+    const bucketMs =
+      tf === "1m" ? 60_000 : tf === "1h" ? 3_600_000 : tf === "4h" ? 4 * 3_600_000 : 86_400_000;
     const buckets = new Map<number, { o: number; h: number; l: number; c: number; v: number }>();
     prices.forEach((point, i) => {
       const p = point as unknown[];
       const ts = Number(p[0]);
       const price = Number(p[1]);
       if (!Number.isFinite(ts) || !Number.isFinite(price)) return;
-      const bucketTs = Math.floor(ts / 60_000) * 60_000;
+      const bucketTs = Math.floor(ts / bucketMs) * bucketMs;
       const volPoint = volumes[i] as unknown[] | undefined;
       const vol = volPoint ? Number(volPoint[1]) : 0;
       const b = buckets.get(bucketTs);

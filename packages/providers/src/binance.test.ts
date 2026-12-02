@@ -290,3 +290,38 @@ describe("BinanceProvider", () => {
     expect(FakeWebSocket.instances).toHaveLength(1);
   });
 });
+
+describe("BinanceProvider — history HTF (V11-1b §2)", () => {
+  it("map interval: 1h->1h, 4h->4h, 1day->1d; nen tra dung OHLCV + volumeKind exchange", async () => {
+    const urls: string[] = [];
+    const fetchImpl = vi.fn(async (url: string) => {
+      urls.push(url);
+      return klinesResponse([
+        [T0, "100", "110", "90", "105", "12"],
+        [T0 + 3_600_000, "105", "115", "95", "110", "13"],
+      ]);
+    });
+    const p = new BinanceProvider({ fetchImpl: fetchImpl as unknown as typeof fetch });
+    const h1 = await p.history("BTCUSDT", "1h", T0, T0 + 3_600_000);
+    expect(urls[0]).toContain("interval=1h");
+    expect(h1).toEqual([
+      { ts: T0, o: 100, h: 110, l: 90, c: 105, v: 12, closed: true, volumeKind: "exchange" },
+      {
+        ts: T0 + 3_600_000,
+        o: 105,
+        h: 115,
+        l: 95,
+        c: 110,
+        v: 13,
+        closed: true,
+        volumeKind: "exchange",
+      },
+    ]);
+    urls.length = 0;
+    await p.history("BTCUSDT", "4h", T0, T0 + 14_400_000);
+    expect(urls[0]).toContain("interval=4h");
+    urls.length = 0;
+    await p.history("BTCUSDT", "1day", T0, T0 + 86_400_000);
+    expect(urls[0]).toContain("interval=1d");
+  });
+});

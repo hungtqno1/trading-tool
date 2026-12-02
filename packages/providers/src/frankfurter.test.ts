@@ -93,7 +93,7 @@ describe("FrankfurterProvider", () => {
       });
     };
     const p = makeProvider({ fetchImpl });
-    const candles = await p.history("EURUSD", "1m", DAY1, DAY3);
+    const candles = await p.history("EURUSD", "1day", DAY1, DAY3);
     expect(urls[0]).toBe(
       "https://api.frankfurter.dev/v2/rates?from=2026-11-27&to=2026-11-29&base=EUR&quotes=USD",
     );
@@ -115,7 +115,7 @@ describe("FrankfurterProvider", () => {
         },
       });
     const p = makeProvider({ fetchImpl });
-    const candles = await p.history("EURUSD", "1m", DAY2, DAY2);
+    const candles = await p.history("EURUSD", "1day", DAY2, DAY2);
     expect(candles).toEqual([{ ts: DAY2, o: 1.16, h: 1.16, l: 1.16, c: 1.16, v: 0, closed: true }]);
   });
 
@@ -172,5 +172,28 @@ describe("FrankfurterProvider", () => {
     expect(states).toContain("connected");
     expect(ticks).toEqual([{ symbol: "EURUSD", ts: expect.any(Number) as number, last: 1.16 }]);
     off();
+  });
+});
+
+describe("FrankfurterProvider — history HTF (V11-1b §2.2: chi D1)", () => {
+  it("H1/H4/1m -> throw loi ro (khong bia nen gio/tuan tu nen ngay)", async () => {
+    const p = makeProvider({ fetchImpl: async () => jsonResponse(200, { rates: {} }) });
+    await expect(p.history("EURUSD", "1h", DAY1, DAY3)).rejects.toThrow(/Chi ho tro nen ngay/);
+    await expect(p.history("EURUSD", "4h", DAY1, DAY3)).rejects.toThrow(/Chi ho tro nen ngay/);
+    await expect(p.history("EURUSD", "1m", DAY1, DAY3)).rejects.toThrow(/Chi ho tro nen ngay/);
+  });
+
+  it("D1 tra dung nen ngay (doi chieu voi test cu da doi '1m' -> '1day')", async () => {
+    const fetchImpl = async () =>
+      jsonResponse(200, {
+        base: "EUR",
+        rates: { "2026-11-27": { USD: 1.158 }, "2026-11-28": { USD: 1.16 } },
+      });
+    const p = makeProvider({ fetchImpl });
+    const candles = await p.history("EURUSD", "1day", DAY1, DAY2);
+    expect(candles).toEqual([
+      { ts: DAY1, o: 1.158, h: 1.158, l: 1.158, c: 1.158, v: 0, closed: true },
+      { ts: DAY2, o: 1.16, h: 1.16, l: 1.16, c: 1.16, v: 0, closed: true },
+    ]);
   });
 });

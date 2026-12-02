@@ -1,4 +1,5 @@
 import type { ObservableLike, ProviderStatus } from "@goldpulse/core";
+import type { CreditQueue } from "@goldpulse/core";
 
 /** Subject toi thieu cho status$ — khong phu thuoc thu vien ngoai. */
 export function createStatusSubject(initial: ProviderStatus = "down"): {
@@ -67,14 +68,20 @@ function sleep(ms: number): Promise<void> {
  * Retry toi da opts.retries (mac dinh 2) khi gap 429 (ton trong header
  * Retry-After tinh bang giay, khong co thi dung nextBackoffDelayMs) hoac
  * loi 5xx / loi mang, moi lan retry doi theo backoff.
+ *
+ * V11-1b §6.2: opts.onResponse (tuy chon) duoc goi voi response THANTH
+ * CONG truoc khi parse JSON — dung de doc header (vd. Twelve Data
+ * `api-credits-used` cho M7) ma khong doi hanh vi khi khong truyen.
+ * Khong log gia tri header vao log thuong (chi dung cho do).
  */
 export async function fetchJson(
   fetchImpl: typeof fetch,
   url: string,
   init?: RequestInit,
-  opts?: { retries?: number },
+  opts?: { retries?: number; onResponse?: (res: Response) => void },
 ): Promise<unknown> {
   const retries = opts?.retries ?? 2;
+  const onResponse = opts?.onResponse;
   let attempt = 0;
   for (;;) {
     let res: Response;
@@ -86,7 +93,10 @@ export async function fetchJson(
       attempt += 1;
       continue;
     }
-    if (res.ok) return (await res.json()) as unknown;
+    if (res.ok) {
+      onResponse?.(res);
+      return (await res.json()) as unknown;
+    }
     const status = res.status;
     const retryable = status === 429 || status >= 500;
     if (!retryable || attempt >= retries) {
@@ -106,3 +116,22 @@ export async function fetchJson(
 export type WebSocketFactory = (url: string) => WebSocket;
 
 export const defaultWebSocketFactory: WebSocketFactory = (url) => new WebSocket(url);
+
+/**
+ * Boc fetchImpl bang hang doi credit (V11-1b §5.1, D-29): moi request
+ * REST cho `creditsPerRequest` token truoc khi goi fetch that.
+ * Chi dung cho provider bi gioi han (twelvedata) — engine tao 1
+ * CreditQueue dung chung roi truyen fetch da boc vao constructor
+ * TwelveDataProvider. 429 van la backstop (retry hien co cua
+ * fetchJson), khong phai co che chinh.
+ */
+export function createThrottledFetch(
+  fetchImpl: typeof fetch,
+  queue: CreditQueue,
+  creditsPerRequest: number = 1,
+): typeof fetch {
+  return async (url, init) => {
+    await queue.acquire(creditsPerRequest);
+    return fetchImpl(url, init);
+  };
+}

@@ -245,3 +245,45 @@ describe("ReplayProvider — scheduler noi tiep (Giai doan 1)", () => {
     expect(ticks).toHaveLength(BAR_COUNT);
   });
 });
+
+describe("ReplayProvider — history HTF (V11-1b §2.2: gop fixture M1)", () => {
+  /** Gom nen M1 thanh bucket theo ms, tinh OHLC giong CandleAggregator (tinh doc lap trong test). */
+  function expectedBuckets(
+    m1: Array<{ ts: number; o: number; h: number; l: number; c: number; v: number }>,
+    bucketMs: number,
+  ) {
+    const map = new Map<number, { o: number; h: number; l: number; c: number; v: number }>();
+    for (const c of m1) {
+      const key = Math.floor(c.ts / bucketMs) * bucketMs;
+      const b = map.get(key);
+      if (!b) map.set(key, { o: c.o, h: c.h, l: c.l, c: c.c, v: c.v });
+      else {
+        b.h = Math.max(b.h, c.h);
+        b.l = Math.min(b.l, c.l);
+        b.c = c.c;
+        b.v += c.v;
+      }
+    }
+    return [...map.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([ts, b]) => ({ ts, ...b, closed: true }));
+  }
+
+  it("1h/4h/1day gop dung tu fixture M1 (48 nen)", async () => {
+    const replay = new ReplayProvider(join(fixturesDir, "xauusd_m1.csv"), "XAUUSD");
+    await replay.connect();
+    const m1 = await replay.history("XAUUSD", "1m", 0, Number.MAX_SAFE_INTEGER);
+    expect(m1).toHaveLength(BAR_COUNT);
+    for (const [tf, bucketMs] of [
+      ["1h", 3_600_000],
+      ["4h", 14_400_000],
+      ["1day", 86_400_000],
+    ] as const) {
+      const got = await replay.history("XAUUSD", tf, 0, Number.MAX_SAFE_INTEGER);
+      const expected = expectedBuckets(m1, bucketMs);
+      expect(got).toEqual(expected);
+      expect(got.length).toBeGreaterThanOrEqual(1);
+      expect(got.length).toBeLessThanOrEqual(m1.length);
+    }
+  });
+});

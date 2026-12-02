@@ -105,7 +105,11 @@ describe("engine live: preload lich su + note khi loi (ADR-0032)", () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(startSpy).toHaveBeenCalled();
     for (const call of startSpy.mock.calls) {
-      expect(call[2]).toEqual({ preloadHistory: true });
+      // V11-1b (D-27/D-26): startSymbol truyen them m1Count + seed M1/HTF
+      // doc tu store; store trong test nay rong nen seed la mang rong.
+      expect(call[2]).toMatchObject({ preloadHistory: true, m1Count: 5000 });
+      expect(call[2]?.seededM1).toEqual([]);
+      expect(call[2]?.seededHtf).toEqual({ H1: [], H4: [], D1: [] });
     }
     startSpy.mockRestore();
 

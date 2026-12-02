@@ -185,3 +185,43 @@ describe("CoinGeckoProvider", () => {
     off();
   });
 });
+
+describe("CoinGeckoProvider — history HTF (V11-1b §2.2: bucket theo khung, 1 call/range)", () => {
+  it("1h: 4 diem gia 10 phut -> 2 nen gio, OHLC + v diem cuoi bucket dung", async () => {
+    // B0h la moc gio (chia het cho 3_600_000) de bucket floor dung moc mo nen.
+    const B0h = Math.floor(1_700_000_040_000 / 3_600_000) * 3_600_000;
+    const urls: string[] = [];
+    const fetchImpl = async (url: string) => {
+      urls.push(url);
+      return jsonResponse(200, {
+        prices: [
+          [B0h + 600_000, 67000],
+          [B0h + 3_000_000, 67100],
+          [B0h + 4_200_000, 67200],
+          [B0h + 6_600_000, 67050],
+        ],
+        total_volumes: [
+          [B0h + 600_000, 1.5],
+          [B0h + 3_000_000, 2.5],
+          [B0h + 4_200_000, 3],
+          [B0h + 6_600_000, 0.5],
+        ],
+      });
+    };
+    const p = makeProvider({ fetchImpl });
+    const h1 = await p.history("BTCUSDT", "1h", B0h, B0h + 8_400_000);
+    expect(urls).toHaveLength(1);
+    expect(h1).toEqual([
+      { ts: B0h, o: 67000, h: 67100, l: 67000, c: 67100, v: 2.5, closed: true },
+      { ts: B0h + 3_600_000, o: 67200, h: 67200, l: 67050, c: 67050, v: 0.5, closed: true },
+    ]);
+    // 4h: tat ca vao 1 bucket; van chi 1 call. Bucket 4h bat dau truoc B0h
+    // (floor theo UTC) nen phai goi voi from = dau bucket, neu khong loc
+    // [from, to] se loai nen (dung hanh vi loc khoang cua moi provider).
+    const B4h = Math.floor(B0h / 14_400_000) * 14_400_000;
+    urls.length = 0;
+    const h4 = await p.history("BTCUSDT", "4h", B4h, B0h + 8_400_000);
+    expect(urls).toHaveLength(1);
+    expect(h4).toEqual([{ ts: B4h, o: 67000, h: 67200, l: 67000, c: 67050, v: 0.5, closed: true }]);
+  });
+});

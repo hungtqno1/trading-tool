@@ -344,3 +344,107 @@ describe("TwelveDataProvider", () => {
     expect(FakeWebSocket.instances).toHaveLength(1);
   });
 });
+
+function headerResponse(status: number, body: unknown, creditsUsed: string | null): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: {
+      get: (name: string) =>
+        name === "api-credits-used" ? creditsUsed : name === "Retry-After" ? null : null,
+    },
+    json: async () => body,
+  } as unknown as Response;
+}
+
+describe("TwelveDataProvider — history HTF (V11-1b §2)", () => {
+  it("H1: interval=1h, outputsize chia theo bucket gio (600 nen = 601)", async () => {
+    const urls: string[] = [];
+    const p = makeProvider({
+      fetchImpl: async (url: string) => {
+        urls.push(url);
+        return jsonResponse(200, { values: [] });
+      },
+    });
+    const candles = await p.history("XAUUSD", "1h", T0, T0 + 600 * 3_600_000);
+    expect(candles).toEqual([]);
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain("interval=1h");
+    expect(urls[0]).toContain("outputsize=601");
+  });
+
+  it("H4: interval=4h; D1: interval=1day; outputsize chia theo bucket khung", async () => {
+    const urls: string[] = [];
+    const p = makeProvider({
+      fetchImpl: async (url: string) => {
+        urls.push(url);
+        return jsonResponse(200, { values: [] });
+      },
+    });
+    await p.history("XAUUSD", "4h", T0, T0 + 600 * 4 * 3_600_000);
+    expect(urls[0]).toContain("interval=4h");
+    expect(urls[0]).toContain("outputsize=601");
+    urls.length = 0;
+    await p.history("XAUUSD", "1day", T0, T0 + 600 * 86_400_000);
+    expect(urls[0]).toContain("interval=1day");
+    expect(urls[0]).toContain("outputsize=601");
+  });
+
+  it("D-26: 6000 nen M1 = 2 calls (5000 + 1000), moi chunk co start_date/end_date", async () => {
+    const urls: string[] = [];
+    const p = makeProvider({
+      fetchImpl: async (url: string) => {
+        urls.push(url);
+        return jsonResponse(200, { values: [] });
+      },
+    });
+    await p.history("XAUUSD", "1m", T0, T0 + 6000 * 60_000);
+    expect(urls).toHaveLength(2);
+    expect(urls[0]).toContain("outputsize=5000");
+    expect(urls[0]).toContain("start_date=");
+    expect(urls[0]).toContain("end_date=");
+    expect(urls[1]).toContain("outputsize=1001");
+    expect(urls[1]).toContain("start_date=");
+    // Chunk 1 bat dau dung T0; chunk 2 bat dau sau 5000 phut.
+    expect(urls[0]).toContain("start_date=2026-11-29%2000%3A00%3A00");
+    expect(urls[1]).toContain("start_date=2026-12-02%2011%3A20%3A00");
+  });
+
+  it("4999 phut M1 dung 1 call (outputsize=5000, khong start_date); 5000 phut can 5001 nen -> chia chunk", async () => {
+    const urls: string[] = [];
+    const p = makeProvider({
+      fetchImpl: async (url: string) => {
+        urls.push(url);
+        return jsonResponse(200, { values: [] });
+      },
+    });
+    await p.history("XAUUSD", "1m", T0, T0 + 4999 * 60_000);
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain("outputsize=5000");
+    expect(urls[0]).not.toContain("start_date=");
+    urls.length = 0;
+    await p.history("XAUUSD", "1m", T0, T0 + 5000 * 60_000);
+    expect(urls).toHaveLength(2);
+    expect(urls[0]).toContain("outputsize=5000");
+    expect(urls[1]).toContain("outputsize=1");
+  });
+
+  it("M7: doc header api-credits-used; khong co header thi null (khong bia)", async () => {
+    const p = makeProvider({
+      fetchImpl: async () => headerResponse(200, { values: [] }, "7"),
+    });
+    expect(p.lastCreditsUsedHeader()).toBeNull();
+    await p.history("XAUUSD", "1m", T0, T0 + 60_000);
+    expect(p.lastCreditsUsedHeader()).toBe(7);
+    const p2 = makeProvider({
+      fetchImpl: async () => headerResponse(200, { values: [] }, null),
+    });
+    await p2.history("XAUUSD", "1m", T0, T0 + 60_000);
+    expect(p2.lastCreditsUsedHeader()).toBeNull();
+    const p3 = makeProvider({
+      fetchImpl: async () => headerResponse(200, { values: [] }, "khong-phai-so"),
+    });
+    await p3.history("XAUUSD", "1m", T0, T0 + 60_000);
+    expect(p3.lastCreditsUsedHeader()).toBeNull();
+  });
+});

@@ -14,7 +14,14 @@ import {
 import type { ContractSpec } from "./contract-specs.js";
 import type { VolumeKind } from "./data-quality.js";
 import { staleFeedTicks, zeroVolumeCandles } from "./fixtures/v11-1-replay.js";
-import type { Candle, IMarketDataProvider, ObservableLike, ProviderStatus, Tick } from "./types.js";
+import type {
+  Candle,
+  HistoryTimeframe,
+  IMarketDataProvider,
+  ObservableLike,
+  ProviderStatus,
+  Tick,
+} from "./types.js";
 import { ReplayProvider } from "../../providers/src/replay.js";
 
 const FIXTURES = fileURLToPath(new URL("../../../fixtures/", import.meta.url));
@@ -52,7 +59,8 @@ class FakeProvider implements IMarketDataProvider {
   private readonly observers = new Set<(s: ProviderStatus) => void>();
   private tickHandler: ((t: Tick) => void) | null = null;
   historyData: Candle[] = [];
-  historyCalls: { from: number; to: number }[] = [];
+  // V11-1b: ghi them tf — start() gio goi them history H1/H4/D1.
+  historyCalls: { tf: string; from: number; to: number }[] = [];
   /** history() throw neu true (test loi preload, HOTFIX #2 ADR-0032). */
   historyThrows = false;
   /** serverTime() tra gia tri nay neu dat; null thi tra Date.now(). */
@@ -95,7 +103,7 @@ class FakeProvider implements IMarketDataProvider {
   }
 
   async history(_symbol: string, _tf: "1m", from: number, to: number): Promise<Candle[]> {
-    this.historyCalls.push({ from, to });
+    this.historyCalls.push({ tf: _tf, from, to });
     if (this.historyThrows) throw new Error("fake history loi");
     return this.historyData.filter((c) => c.ts >= from && c.ts <= to).map((c) => ({ ...c }));
   }
@@ -648,7 +656,8 @@ describe("HOTFIX #2 — preload lich su theo tung lan start (ADR-0032)", () => {
     // nen from lech vai ms — tranh truong hop nen dung moc bien bi loc mat).
     provider.historyData = syntheticCandles(MONDAY - 5000 * MIN + 30_000, 5000);
     await hub.start("XAUUSD", provider);
-    expect(provider.historyCalls).toHaveLength(1);
+    // V11-1b: start() goi them history H1/H4/D1 (3 call) — chi dem goi M1.
+    expect(provider.historyCalls.filter((c) => c.tf === "1m")).toHaveLength(1);
     expect(provider.historyCalls[0]?.from).toBeLessThanOrEqual(MONDAY - 5000 * MIN + 30_000);
     expect(provider.historyCalls[0]?.to).toBeGreaterThanOrEqual(MONDAY - MIN);
     const m1 = hub.candles("XAUUSD", 1);
@@ -680,7 +689,7 @@ describe("HOTFIX #2 — preload lich su theo tung lan start (ADR-0032)", () => {
     provider.serverTimeValue = Date.UTC(2026, 10, 30, 10, 0, 0);
     provider.historyData = syntheticCandles(Date.UTC(2026, 10, 30, 8, 0, 30), 120);
     await hub.start("XAUUSD", provider, { preloadHistory: true });
-    expect(provider.historyCalls).toHaveLength(1);
+    expect(provider.historyCalls.filter((c) => c.tf === "1m")).toHaveLength(1);
     const m1 = hub.candles("XAUUSD", 1);
     expect(m1).toHaveLength(120);
     const m9 = hub.candles("XAUUSD", 9);
@@ -696,7 +705,8 @@ describe("HOTFIX #2 — preload lich su theo tung lan start (ADR-0032)", () => {
     provider.serverTimeValue = MONDAY;
     provider.historyThrows = true;
     await hub.start("XAUUSD", provider);
-    expect(provider.historyCalls).toHaveLength(1);
+    // V11-1b: M1 loi 1 call; HTF loi them 3 call (khong throw, htfFailed).
+    expect(provider.historyCalls.filter((c) => c.tf === "1m")).toHaveLength(1);
     expect(hub.candles("XAUUSD", 1)).toHaveLength(0);
     expect(hub.getSourceState("XAUUSD").historyFailed).toBe(true);
     // Tick live sau do van tich nen binh thuong.
@@ -910,7 +920,7 @@ describe("V11-1 — Data Quality Gate + stale detection (D-9, TC-16/TC-23/TC-26)
     await hub.stop("XAUUSD");
   });
 
-  it("credit (L3): start() ghi quote 1 + history 1 + ws 1 = 3; canh bao 800 + dung poll silver", async () => {
+  it("credit (L3): start() ghi quote 1 + M1 1 + HTF 3 + ws 1 = 6; canh bao 800 + dung poll silver", async () => {
     const { bus, hub } = makeV11Hub({ preloadHistory: true });
     const warnings: { used: number; remaining: number; cap: number }[] = [];
     const exceeded: { used: number; cap: number }[] = [];
@@ -918,19 +928,20 @@ describe("V11-1 — Data Quality Gate + stale detection (D-9, TC-16/TC-23/TC-26)
     bus.on("credit:exceeded", (p) => exceeded.push(p));
     const provider = new FakeTwelveProvider();
     await hub.start("XAUUSD", provider);
-    // start(): serverTime sync (quote 1) + preload history (1) + WS subscribe (1).
+    // start(): serverTime sync (quote 1) + preload M1 (1) + tai HTF H1/H4/D1 (3) + WS subscribe (1).
+    // V11-1b: cold start 6 credits/symbol (khop phu luc thiet ke §9).
     const usage = hub.creditUsage();
-    expect(usage.used).toBe(3);
+    expect(usage.used).toBe(6);
     expect(usage.cap).toBe(800);
-    expect(usage.remaining).toBe(797);
+    expect(usage.remaining).toBe(794);
     expect(usage.nearCap).toBe(false);
     expect(usage.exceeded).toBe(false);
     expect(usage.silverPollingStopped).toBe(false);
     expect(hub.silverPollingAllowed()).toBe(true);
 
-    // Gan cap: +697 = 700 (con 100 <= 100) -> warning 1 lan, chua vuot.
+    // Gan cap: +694 = 700 (con 100 <= 100) -> warning 1 lan, chua vuot.
     // Warning ban o lan goi vuot nguong dau tien: used 700 (con 100).
-    for (let i = 0; i < 697; i++) hub.recordCreditUse("twelvedata", "history", "XAGUSD");
+    for (let i = 0; i < 694; i++) hub.recordCreditUse("twelvedata", "history", "XAGUSD");
     expect(hub.creditUsage().used).toBe(700);
     expect(hub.creditUsage().nearCap).toBe(true);
     expect(warnings).toHaveLength(1);
@@ -980,8 +991,10 @@ describe("V11-1 — Data Quality Gate + stale detection (D-9, TC-16/TC-23/TC-26)
       volumeMin: 0.01,
       volumeMax: 100,
       volumeStep: 0.01,
-      currency: "USD",
+      quoteCurrency: "USD",
+      accountCurrency: "USD",
       source: "manual",
+      verifiedByUser: true,
       fetchedAt: MONDAY,
     };
     hub.setContractSpec(spec);
@@ -1034,5 +1047,320 @@ describe("V11-1 — Data Quality Gate + stale detection (D-9, TC-16/TC-23/TC-26)
     expect(hub.isDataReliable("XAUUSD", MONDAY, MONDAY + 3 * MIN)).toBe(true);
     expect(hub.isDataReliable("CHUA-CO", MONDAY, MONDAY)).toBe(false);
     await hub.stop("XAUUSD");
+  });
+});
+
+/** Fake provider tra lich su theo tung khung + ghi lai moi lan goi (V11-1b). */
+class FakeHtfProvider implements IMarketDataProvider {
+  readonly id = "fake-htf";
+  volumeKind: VolumeKind = "tick";
+  historyByTf: Partial<Record<HistoryTimeframe, Candle[]>> = {};
+  throwsTf = new Set<HistoryTimeframe>();
+  calls: Array<{ tf: HistoryTimeframe; from: number; to: number }> = [];
+  serverTimeValue: number | null = null;
+  private readonly observers = new Set<(s: ProviderStatus) => void>();
+
+  get status$(): ObservableLike<ProviderStatus> {
+    return {
+      subscribe: (obs) => {
+        this.observers.add(obs);
+        return () => {
+          this.observers.delete(obs);
+        };
+      },
+    };
+  }
+
+  emitStatus(s: ProviderStatus): void {
+    for (const o of [...this.observers]) o(s);
+  }
+
+  async symbols(): Promise<string[]> {
+    return ["XAUUSD"];
+  }
+
+  async connect(): Promise<void> {}
+
+  subscribe(_symbols: string[], _onTick: (t: Tick) => void): () => void {
+    return () => {};
+  }
+
+  async history(
+    _symbol: string,
+    tf: HistoryTimeframe,
+    from: number,
+    to: number,
+  ): Promise<Candle[]> {
+    this.calls.push({ tf, from, to });
+    if (this.throwsTf.has(tf)) throw new Error(`fake history ${tf} loi`);
+    return (this.historyByTf[tf] ?? [])
+      .filter((c) => c.ts >= from && c.ts <= to)
+      .map((c) => ({ ...c }));
+  }
+
+  async serverTime(): Promise<number> {
+    return this.serverTimeValue ?? Date.now();
+  }
+}
+
+/** Nen HTF: close tang 1/nen, bien do 10 (h = c+5, l = c-5) -> TR = 10, ATR14 = 10. */
+function htfCandles(startTs: number, count: number, bucketMs: number, base = 4000): Candle[] {
+  return Array.from({ length: count }, (_, i) => {
+    const c = base + i;
+    return { ts: startTs + i * bucketMs, o: c, h: c + 5, l: c - 5, c, v: 10, closed: true };
+  });
+}
+
+function m1Candles(startTs: number, count: number, base = 4000): Candle[] {
+  return Array.from({ length: count }, (_, i) => {
+    const c = base + i;
+    return { ts: startTs + i * MIN, o: c, h: c + 1, l: c - 1, c, v: 1, closed: true };
+  });
+}
+
+/** EMA tinh doc lap trong test (core khong duoc import indicators). */
+function emaInline(values: number[], period: number): number {
+  const k = 2 / (period + 1);
+  let e = values.slice(0, period).reduce((a, b) => a + b, 0) / period;
+  for (let i = period; i < values.length; i++) {
+    e = (values[i] ?? 0) * k + e * (1 - k);
+  }
+  return e;
+}
+
+describe("V11-1b — HTF + warm-start + TC-30 (D-27/D-26/D-29)", () => {
+  const H1 = 3_600_000;
+  // Thu Hai 30/11/2026 12:00 UTC — thi truong mo, tranh loc filler cuoi tuan (GĐ6).
+  const NOW = Date.UTC(2026, 10, 30, 12, 0, 0);
+
+  function setup(provider: FakeHtfProvider) {
+    provider.serverTimeValue = NOW;
+    const { bus, hub } = makeHub();
+    return { bus, hub };
+  }
+
+  it("warmupStatus tra null khi chua start; tai HTF noi tiep H1->H4->D1, moi khung 1 call", async () => {
+    const provider = new FakeHtfProvider();
+    const { hub } = setup(provider);
+    expect(hub.warmupStatus("XAUUSD", "H1")).toBeNull();
+    provider.historyByTf["1h"] = htfCandles(NOW - 10 * H1, 10, H1);
+    provider.historyByTf["4h"] = htfCandles(NOW - 10 * 4 * H1, 10, 4 * H1);
+    provider.historyByTf["1day"] = htfCandles(NOW - 10 * 24 * H1, 10, 24 * H1);
+    await hub.start("XAUUSD", provider);
+    const tfs = provider.calls.map((c) => c.tf);
+    expect(tfs).toEqual(["1m", "1h", "4h", "1day"]);
+    expect(hub.warmupStatus("XAUUSD", "H1")).toEqual({
+      symbol: "XAUUSD",
+      tf: "H1",
+      closedCount: 10,
+      required: 600,
+      ready: false,
+      failed: false,
+    });
+    expect(hub.htfCandles("XAUUSD", "H1")).toHaveLength(10);
+  });
+
+  it("1 khung loi (H4) khong fail start: H4 failed=true, H1/D1 binh thuong", async () => {
+    const provider = new FakeHtfProvider();
+    provider.throwsTf.add("4h");
+    provider.historyByTf["1h"] = htfCandles(NOW - 10 * H1, 10, H1);
+    provider.historyByTf["1day"] = htfCandles(NOW - 10 * 24 * H1, 10, 24 * H1);
+    const { hub } = setup(provider);
+    await expect(hub.start("XAUUSD", provider)).resolves.toBeUndefined();
+    expect(hub.warmupStatus("XAUUSD", "H4")).toMatchObject({
+      failed: true,
+      ready: false,
+      closedCount: 0,
+    });
+    expect(hub.warmupStatus("XAUUSD", "H1")).toMatchObject({ failed: false, closedCount: 10 });
+    expect(hub.warmupStatus("XAUUSD", "D1")).toMatchObject({ failed: false, closedCount: 10 });
+  });
+
+  it("m1Count 6000 (D-26): goi history M1 voi from = now - 6000 phut", async () => {
+    const provider = new FakeHtfProvider();
+    const { hub } = setup(provider);
+    await hub.start("XAUUSD", provider, { m1Count: 6000 });
+    const m1Call = provider.calls.find((c) => c.tf === "1m");
+    expect(m1Call).toBeDefined();
+    expect(m1Call?.from).toBeGreaterThanOrEqual(NOW - 6000 * MIN - 10_000);
+    expect(m1Call?.from).toBeLessThanOrEqual(NOW - 6000 * MIN + 10_000);
+  });
+
+  it("seed + va duoi: moi khung chi 1 call history tu lastTs+bucket; seed duoc giu", async () => {
+    const provider = new FakeHtfProvider();
+    const { hub } = setup(provider);
+    const h1Seed = htfCandles(NOW - 602 * H1, 600, H1);
+    const h4Seed = htfCandles(NOW - 602 * 4 * H1, 600, 4 * H1);
+    const d1Seed = htfCandles(NOW - 602 * 24 * H1, 600, 24 * H1);
+    const lastH1 = h1Seed[h1Seed.length - 1]?.ts ?? 0;
+    provider.historyByTf["1h"] = [{ ...htfCandles(lastH1 + H1, 1, H1, 4600)[0]! }];
+    provider.historyByTf["4h"] = [];
+    provider.historyByTf["1day"] = [];
+    await hub.start("XAUUSD", provider, {
+      seededHtf: { H1: h1Seed, H4: h4Seed, D1: d1Seed },
+    });
+    const h1Calls = provider.calls.filter((c) => c.tf === "1h");
+    expect(h1Calls).toHaveLength(1);
+    expect(h1Calls[0]?.from).toBe(lastH1 + H1);
+    expect(hub.htfCandles("XAUUSD", "H1")).toHaveLength(601);
+    expect(hub.htfCandles("XAUUSD", "H1")[600]?.ts).toBe(lastH1 + H1);
+    expect(provider.calls.filter((c) => c.tf === "4h")).toHaveLength(1);
+    expect(provider.calls.filter((c) => c.tf === "1day")).toHaveLength(1);
+  });
+
+  it("seed M1 + va duoi: M1 chi 1 call; seed xau (NaN/unclosed/missing) bi loai", async () => {
+    const provider = new FakeHtfProvider();
+    const { hub } = setup(provider);
+    const seed = m1Candles(NOW - 10 * MIN, 10, 4000);
+    const badSeed: Candle[] = [
+      ...seed,
+      { ts: NOW, o: Number.NaN, h: 1, l: 1, c: 1, v: 1, closed: true },
+      { ts: NOW + MIN, o: 1, h: 1, l: 1, c: 1, v: 1, closed: false },
+      { ts: NOW + 2 * MIN, o: 1, h: 1, l: 1, c: 1, v: 1, closed: true, missing: true },
+    ];
+    provider.historyByTf["1m"] = m1Candles(NOW, 1, 4010);
+    await hub.start("XAUUSD", provider, { seededM1: badSeed });
+    expect(provider.calls.filter((c) => c.tf === "1m")).toHaveLength(1);
+    const m1 = hub.candles("XAUUSD", 1);
+    // 10 nen seed tot + 1 nen duoi; 3 nen xau bi loai.
+    expect(m1).toHaveLength(11);
+    expect(m1.every((c) => Number.isFinite(c.c) && c.closed === true)).toBe(true);
+  });
+
+  it("htfCandles chi tra nen dong; tra ban sao (sua khong anh huong Hub)", async () => {
+    const provider = new FakeHtfProvider();
+    const { hub } = setup(provider);
+    const data = htfCandles(NOW - 3 * H1, 3, H1);
+    provider.historyByTf["1h"] = [...data, { ...htfCandles(NOW, 1, H1, 4003)[0]!, closed: false }];
+    await hub.start("XAUUSD", provider);
+    const got = hub.htfCandles("XAUUSD", "H1");
+    expect(got).toHaveLength(3);
+    expect(got.every((c) => c.closed === true)).toBe(true);
+    if (got[0]) got[0].c = 999999;
+    expect(hub.htfCandles("XAUUSD", "H1")[0]?.c).not.toBe(999999);
+  });
+
+  it("TC-30: seed 600 nen H1 -> ready=true, EMA200 tinh duoc; 599 -> ready=false", async () => {
+    const provider = new FakeHtfProvider();
+    const { hub } = setup(provider);
+    const seed600 = htfCandles(NOW - 600 * H1, 600, H1, 4000);
+    provider.historyByTf["1h"] = [];
+    await hub.start("XAUUSD", provider, { seededHtf: { H1: seed600 } });
+    expect(hub.warmupStatus("XAUUSD", "H1")).toMatchObject({
+      closedCount: 600,
+      ready: true,
+      failed: false,
+    });
+    const closes = hub.htfCandles("XAUUSD", "H1").map((c) => c.c);
+    expect(closes).toHaveLength(600);
+    const e200 = emaInline(closes, 200);
+    expect(Number.isFinite(e200)).toBe(true);
+    expect(e200).toBeGreaterThan(4000);
+    // 599 nen -> chua ready.
+    const provider2 = new FakeHtfProvider();
+    provider2.serverTimeValue = NOW;
+    const { hub: hub2 } = makeHub();
+    await hub2.start("XAUUSD", provider2, {
+      seededHtf: { H1: htfCandles(NOW - 599 * H1, 599, H1, 4000) },
+    });
+    expect(hub2.warmupStatus("XAUUSD", "H1")).toMatchObject({ closedCount: 599, ready: false });
+    // Khung loi -> failed=true, ready=false.
+    const provider3 = new FakeHtfProvider();
+    provider3.serverTimeValue = NOW;
+    provider3.throwsTf.add("1h");
+    const { hub: hub3 } = makeHub();
+    await hub3.start("XAUUSD", provider3);
+    expect(hub3.warmupStatus("XAUUSD", "H1")).toMatchObject({ failed: true, ready: false });
+  });
+
+  describe("htf:divergence — lech gia dong > 0,1 x ATR14 (V11-1b §8)", () => {
+    // Bucket H1 cuoi: 11:00-12:00. M1 trong bucket: 60 nen, close cuoi = base+59.
+    // H1 provider: 20 nen, close cuoi (11:00) = 4019, ATR14 = 10 -> nguong 1.
+    function divergenceSetup(m1Base: number, m1Count: number, h1LastClose: number) {
+      const provider = new FakeHtfProvider();
+      provider.historyByTf["1m"] = m1Candles(NOW - H1, m1Count, m1Base);
+      const h1 = htfCandles(NOW - 20 * H1, 20, H1, 4000);
+      const last = h1[h1.length - 1];
+      if (last) last.c = h1LastClose;
+      provider.historyByTf["1h"] = h1;
+      return provider;
+    }
+
+    it("lech 5 (> 1) -> 1 event du truong", async () => {
+      const provider = divergenceSetup(3955, 60, 4019);
+      const { bus, hub } = setup(provider);
+      const events: Array<Record<string, unknown>> = [];
+      bus.on("htf:divergence", (p) => events.push(p as unknown as Record<string, unknown>));
+      await hub.start("XAUUSD", provider);
+      expect(events).toHaveLength(1);
+      expect(events[0]).toEqual({
+        symbol: "XAUUSD",
+        tf: "H1",
+        ts: NOW - H1,
+        providerClose: 4019,
+        aggregatedClose: 4014,
+        atr14: 10,
+      });
+    });
+
+    it("lech dung = nguong (1) -> khong event (dieu kien > , khong >=)", async () => {
+      const provider = divergenceSetup(3959, 60, 4019);
+      const { bus, hub } = setup(provider);
+      const events: unknown[] = [];
+      bus.on("htf:divergence", (p) => events.push(p));
+      await hub.start("XAUUSD", provider);
+      expect(events).toHaveLength(0);
+    });
+
+    it("M1 thieu trong bucket (30/60) -> khong event du lech lon", async () => {
+      const provider = divergenceSetup(3955, 30, 4019);
+      const { bus, hub } = setup(provider);
+      const events: unknown[] = [];
+      bus.on("htf:divergence", (p) => events.push(p));
+      await hub.start("XAUUSD", provider);
+      expect(events).toHaveLength(0);
+    });
+  });
+
+  describe("va gap tu seed khi reconnect (V11-1b §4.2)", () => {
+    it("lo M1 trong seed duoc fetch + chen khi reconnect", async () => {
+      const provider = new FakeHtfProvider();
+      const { hub } = setup(provider);
+      // Seed M1 10 phut, thieu phut thu 5 (NOW-5*MIN).
+      const seed = m1Candles(NOW - 10 * MIN, 10, 4000).filter((_, i) => i !== 5);
+      const holeTs = NOW - 5 * MIN;
+      provider.historyByTf["1m"] = [
+        { ts: holeTs, o: 4005, h: 4006, l: 4004, c: 4005, v: 1, closed: true },
+      ];
+      await hub.start("XAUUSD", provider, { seededM1: seed });
+      expect(hub.candles("XAUUSD", 1)).toHaveLength(9);
+      provider.calls.length = 0;
+      provider.emitStatus("connected");
+      await sleep(50);
+      const gapCall = provider.calls.find((c) => c.tf === "1m" && c.from === holeTs);
+      expect(gapCall).toBeDefined();
+      expect(gapCall?.to).toBe(holeTs);
+      expect(hub.candles("XAUUSD", 1)).toHaveLength(10);
+      expect(hub.candles("XAUUSD", 1).find((c) => c.ts === holeTs)?.gapFilled).toBe(true);
+    });
+
+    it("lo H1 trong seed duoc va bang history('1h') dung khung (khong gop M1)", async () => {
+      const provider = new FakeHtfProvider();
+      const { hub } = setup(provider);
+      const seed = htfCandles(NOW - 10 * H1, 10, H1).filter((_, i) => i !== 5);
+      const holeTs = NOW - 5 * H1;
+      provider.historyByTf["1h"] = [
+        { ts: holeTs, o: 4005, h: 4010, l: 4000, c: 4005, v: 10, closed: true },
+      ];
+      await hub.start("XAUUSD", provider, { seededHtf: { H1: seed } });
+      expect(hub.htfCandles("XAUUSD", "H1")).toHaveLength(9);
+      provider.calls.length = 0;
+      provider.emitStatus("connected");
+      await sleep(50);
+      const gapCall = provider.calls.find((c) => c.tf === "1h" && c.from === holeTs);
+      expect(gapCall).toBeDefined();
+      expect(hub.htfCandles("XAUUSD", "H1")).toHaveLength(10);
+      expect(hub.htfCandles("XAUUSD", "H1").find((c) => c.ts === holeTs)?.c).toBe(4005);
+    });
   });
 });

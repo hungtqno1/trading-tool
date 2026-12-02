@@ -22,7 +22,11 @@ describe("engine demo: khong preload lich su (ADR-0032)", () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(startSpy).toHaveBeenCalled();
     for (const call of startSpy.mock.calls) {
-      expect(call[2]).toEqual({ preloadHistory: false });
+      // V11-1b (D-27/D-26): startSymbol truyen them m1Count + seed;
+      // demo khong doc store nen seed la undefined.
+      expect(call[2]).toMatchObject({ preloadHistory: false, m1Count: 5000 });
+      expect(call[2]?.seededM1).toBeUndefined();
+      expect(call[2]?.seededHtf).toBeUndefined();
     }
     engine.dispose();
   });
