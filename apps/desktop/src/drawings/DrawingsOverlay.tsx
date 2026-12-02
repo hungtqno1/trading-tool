@@ -8,10 +8,13 @@ import { useT } from "../i18n.js";
 import {
   DEFAULT_DRAWING_COLOR,
   createDrawingId,
+  deleteAllDrawingsFor,
+  deleteDrawingById,
   drawingsFor,
   fibPrices,
   loadDrawings,
   measureInfo,
+  resolveDrawingClickAction,
   saveDrawings,
   type Drawing,
   type DrawingPoint,
@@ -30,10 +33,15 @@ import "./drawings.css";
  * - Danh sách drawing lưu localStorage qua loadDrawings/saveDrawings
  *   (packages/core), key `goldpulse.drawings.v1`, lọc theo mã + khung.
  *
- * Tương thích store cũ (chưa có `cells`/`drawingTool` — nhóm A đang viết
- * lại song song): khi store chưa có các field mới thì mặc định tool
- * "cursor" và mã/khung chung của store cũ. Khi store mới về, overlay tự
- * dùng đúng field mà không cần sửa.
+ * B31 (ADR-0044) — xóa hình vẽ dễ tìm hơn:
+ * - Click lên hình vẽ có sẵn khi đang cầm tool VẼ cũng CHỌN hình đó
+ *   (trước đây chỉ tool Con trỏ mới chọn được) — hiện nút xóa + phím
+ *   Delete có tác dụng với mọi tool. Click vùng trống vẫn vẽ mới.
+ * - Phím Delete/Backspace xóa hình đang chọn với mọi tool; đang vẽ dở
+ *   (đã đặt điểm đầu) thì Delete hủy điểm đầu thay vì xóa hình cũ.
+ * - Thanh công cụ nổi ở góc chart khi có hình vẽ: "Xóa hình đã chọn" +
+ *   "Xóa tất cả" (2 bước xác nhận, chỉ xóa hình của biểu đồ đang xem).
+ * - Chuột phải lên một hình vẽ → menu "Xóa hình vẽ này" / "Xóa tất cả".
  */
 
 export type DrawingTool =
@@ -124,6 +132,9 @@ export function DrawingsOverlay({ cellId, boxes }: DrawingsOverlayProps) {
   const [drag, setDrag] = useState<{ id: string; pointIndex: number } | null>(null);
   const [textDraft, setTextDraft] = useState<(Pixel & { point: DrawingPoint }) | null>(null);
   const [textValue, setTextValue] = useState("");
+  // B31: menu chuột phải trên một hình vẽ + xác nhận 2 bước của "xóa tất cả".
+  const [contextMenu, setContextMenu] = useState<(Pixel & { id: string }) | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [, setVersion] = useState(0);
   const [registryTick, setRegistryTick] = useState(0);
 
@@ -173,12 +184,15 @@ export function DrawingsOverlay({ cellId, boxes }: DrawingsOverlayProps) {
     return () => ro.disconnect();
   }, []);
 
-  // Đổi tool thì hủy điểm đầu đang chờ / ô nhập chữ đang mở.
+  // Đổi tool thì hủy điểm đầu đang chờ / ô nhập chữ đang mở / menu chuột
+  // phải / xác nhận xóa tất cả đang mở.
   useEffect(() => {
     setPending(null);
     setTextDraft(null);
     setTextValue("");
     setHover(null);
+    setContextMenu(null);
+    setConfirmClearAll(false);
   }, [tool]);
 
   // Kéo đầu mút: theo dõi pointer toàn cửa sổ để không mất kéo khi chuột
@@ -258,18 +272,32 @@ export function DrawingsOverlay({ cellId, boxes }: DrawingsOverlayProps) {
   };
 
   const deleteDrawing = (id: string) => {
-    setDrawings((prev) => prev.filter((d) => d.id !== id));
+    setDrawings((prev) => deleteDrawingById(prev, id));
     setSelectedId((prev) => (prev === id ? null : prev));
+    setContextMenu(null);
+  };
+
+  // B31: xóa tất cả hình vẽ của biểu đồ đang xem (đúng mã + khung). Các
+  // mã/khung khác giữ nguyên (deleteAllDrawingsFor). Gọi sau khi người
+  // dùng xác nhận ở thanh công cụ nổi (2 bước, tránh bấm nhầm).
+  const deleteAllVisible = () => {
+    setDrawings((prev) => deleteAllDrawingsFor(prev, symbol, timeframe));
+    setSelectedId(null);
+    setContextMenu(null);
+    setConfirmClearAll(false);
   };
 
   // Phim Delete / Backspace xoa drawing dang chon (GĐ6, ADR-0025 —
-  // ton dong GĐ3). Chi khi tool cursor, cell nay dang active, va
-  // khong go trong input/textarea/select (tranh xoa nham khi go chu).
+  // ton dong GĐ3; B31 mo rong: dung voi moi tool, khong chi cursor).
+  // - Dang ve do (pending != null): Delete huy diem dau dang cho thay
+  //   vi xoa hinh da chon truoc do — tranh xoa nham khi dang dat diem.
+  // - Khong co pending: Delete xoa hinh dang chon (neu co).
+  // Bo qua khi dang go trong input/textarea/select (tranh xoa nham khi
+  // go chu) va khi cell nay khong phai cell active.
   useEffect(() => {
-    if (selectedId === null) return undefined;
+    if (selectedId === null && pending === null) return undefined;
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.key !== "Delete" && e.key !== "Backspace") return;
-      if (tool !== "cursor") return;
       if (store.activeCellId !== undefined && store.activeCellId !== cellId) return;
       const target = e.target;
       if (target instanceof HTMLElement) {
@@ -279,14 +307,28 @@ export function DrawingsOverlay({ cellId, boxes }: DrawingsOverlayProps) {
         }
       }
       e.preventDefault();
-      deleteDrawing(selectedId);
+      if (pending !== null) {
+        setPending(null);
+        return;
+      }
+      if (selectedId !== null) deleteDrawing(selectedId);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
     // store doc truc tiep trong handler (khong dua vao deps) de tranh
-    // dang ky lai moi khi store doi; chi selection/tool/cell moi doi
+    // dang ky lai moi khi store doi; chi selection/pending/cell moi doi
     // hanh vi.
-  }, [selectedId, tool, cellId]);
+  }, [selectedId, pending, cellId]);
+
+  // Phim Escape dong menu chuot phai (B31).
+  useEffect(() => {
+    if (contextMenu === null) return undefined;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") setContextMenu(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [contextMenu]);
 
   const handleCatcherClick = (e: ReactMouseEvent<SVGRectElement>) => {
     if (tool === "cursor" || tool === "erase") return;
@@ -323,12 +365,35 @@ export function DrawingsOverlay({ cellId, boxes }: DrawingsOverlayProps) {
 
   const onDrawingClick = (e: ReactMouseEvent, d: Drawing) => {
     e.stopPropagation();
-    if (tool === "erase") {
+    // B31: quyet dinh theo tool dang cam (resolveDrawingClickAction).
+    // - erase: xoa ngay hinh do (nhu cu).
+    // - cursor: chon hinh (nhu cu).
+    // - tool ve (trend/fib/rect/...): CHON hinh thay vi khong lam gi.
+    //   Truoc B31, click hinh khi dang cam tool ve khong chon duoc hinh
+    //   nen khong co nut xoa / phim Delete khong tac dung. Neu dang ve
+    //   do (pending != null) thi click hinh se huy diem dau dang cho va
+    //   chon hinh do; click vung trong van bat dau ve hinh moi nhu cu.
+    if (resolveDrawingClickAction(tool) === "delete") {
       deleteDrawing(d.id);
       return;
     }
-    if (tool === "cursor") setSelectedId(d.id);
-    // Tool vẽ khác: click lên drawing thì không đặt điểm mới.
+    setPending(null);
+    setSelectedId(d.id);
+  };
+
+  /** Chuột phải lên một hình vẽ → menu ngữ cảnh (B31): xóa hình này / xóa tất cả. */
+  const onDrawingContextMenu = (e: ReactMouseEvent, d: Drawing) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const el = containerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    setSelectedId(d.id);
+    setContextMenu({
+      x: Math.min(Math.max(0, e.clientX - rect.left), Math.max(0, size.w - 180)),
+      y: Math.min(Math.max(0, e.clientY - rect.top), Math.max(0, size.h - 90)),
+      id: d.id,
+    });
   };
 
   const onHandlePointerDown = (e: ReactPointerEvent, id: string, pointIndex: number) => {
@@ -367,6 +432,7 @@ export function DrawingsOverlay({ cellId, boxes }: DrawingsOverlayProps) {
     const strokeWidth = selected ? 2.5 : 1.5;
     const common = {
       onClick: (e: ReactMouseEvent) => onDrawingClick(e, d),
+      onContextMenu: (e: ReactMouseEvent) => onDrawingContextMenu(e, d),
       style: { pointerEvents: "auto" as const, cursor: tool === "erase" ? "pointer" : "default" },
     };
     const p0 = d.points[0];
@@ -643,7 +709,7 @@ export function DrawingsOverlay({ cellId, boxes }: DrawingsOverlayProps) {
           onBlur={commitText}
         />
       )}
-      {tool === "cursor" && selected && selectedPt && (
+      {selected && selectedPt && (
         <button
           type="button"
           className="drawing-delete-btn"
@@ -656,6 +722,79 @@ export function DrawingsOverlay({ cellId, boxes }: DrawingsOverlayProps) {
         >
           ✕ Xóa
         </button>
+      )}
+      {visible.length > 0 && (
+        <div className="drawing-actions-bar" role="toolbar">
+          {confirmClearAll ? (
+            <>
+              <span className="drawing-actions-confirm-text">
+                {t("drawings.deleteAllConfirm")} ({visible.length})
+              </span>
+              <button type="button" className="drawing-actions-danger" onClick={deleteAllVisible}>
+                {t("drawings.deleteAllGo")}
+              </button>
+              <button type="button" onClick={() => setConfirmClearAll(false)}>
+                {t("alert.cancelBtn")}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={selected === undefined}
+                title={t("drawings.deleteSelected")}
+                onClick={() => {
+                  if (selected) deleteDrawing(selected.id);
+                }}
+              >
+                ✕ {t("drawings.deleteSelected")}
+              </button>
+              <button
+                type="button"
+                title={`${t("drawings.deleteAll")} (${visible.length})`}
+                onClick={() => setConfirmClearAll(true)}
+              >
+                🗑 {t("drawings.deleteAll")}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {contextMenu && (
+        <>
+          <div
+            className="drawing-context-backdrop"
+            onClick={() => setContextMenu(null)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setContextMenu(null);
+            }}
+          />
+          <div
+            className="drawing-context-menu"
+            style={{ left: contextMenu.x, top: contextMenu.y }}
+            role="menu"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className="danger"
+              onClick={() => deleteDrawing(contextMenu.id)}
+            >
+              {t("drawings.deleteThis")}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setContextMenu(null);
+                setConfirmClearAll(true);
+              }}
+            >
+              {t("drawings.deleteAll")}
+            </button>
+          </div>
+        </>
       )}
     </div>
   );

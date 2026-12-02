@@ -165,6 +165,40 @@ export function drawingsFor(list: Drawing[], symbol: string, timeframe: string):
   return list.filter((d) => d.symbol === symbol && d.timeframe === timeframe);
 }
 
+/**
+ * Hành động khi click lên một drawing có sẵn, theo tool đang cầm
+ * (B31, ADR-0044).
+ *
+ * - "erase": xóa ngay hình đó.
+ * - Mọi tool khác (cursor + các tool vẽ): chọn hình đó. Trước B31, tool
+ *   vẽ click lên hình không làm gì — người dùng không tìm ra cách xóa khi
+ *   đang cầm tool vẽ; giờ click chọn hình, hiện nút xóa + cho phép phím
+ *   Delete. Click vào vùng trống vẫn đặt điểm vẽ mới như cũ.
+ */
+export type DrawingClickAction = "delete" | "select";
+
+export function resolveDrawingClickAction(tool: string): DrawingClickAction {
+  return tool === "erase" ? "delete" : "select";
+}
+
+/** Xóa một drawing theo id (giữ nguyên các drawing khác, giữ thứ tự). */
+export function deleteDrawingById(list: Drawing[], id: string): Drawing[] {
+  return list.filter((d) => d.id !== id);
+}
+
+/**
+ * Xóa TẤT CẢ drawing của đúng mã + khung (B31). Các mã/khung khác giữ
+ * nguyên, giữ thứ tự. "Xóa tất cả" chỉ áp cho biểu đồ đang xem, không
+ * động vào drawing của mã/khung khác.
+ */
+export function deleteAllDrawingsFor(
+  list: Drawing[],
+  symbol: string,
+  timeframe: string,
+): Drawing[] {
+  return list.filter((d) => !(d.symbol === symbol && d.timeframe === timeframe));
+}
+
 /** Tạo id duy nhất cho một drawing mới (không cần crypto API). */
 export function createDrawingId(): string {
   return `dr-${Date.now().toString(36)}-${Math.floor(Math.random() * 0xffffffff).toString(36)}`;
