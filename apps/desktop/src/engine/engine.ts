@@ -36,6 +36,7 @@ import {
   RuleStore,
   SwitchableAlertLog,
   TelegramChannel,
+  defaultPreStaleMs,
 } from "@goldpulse/alerts";
 import {
   isPermissionGranted,
@@ -188,10 +189,32 @@ function alertStageLabel(stage: AlertEventStage): string {
 /**
  * Text popup ngan cho 1 event (1 dong, kem disclaimer bat buoc).
  * Dung chung cho sender popup cua Dispatcher va test wiring.
+ *
+ * V11-4a §2 (D-51/D-52): 2 nhanh theo event.kind (thieu kind thi mac
+ * dinh "condition"):
+ * - condition: "Cảnh báo điều kiện (Sớm): {tên rule} — {mã} ({khung}) @ {giá}"
+ *   + PRE them " — còn {n} giây". Khong MUA/BAN.
+ * - decision (chi format, chua co producer): "Thiết lập MUA/BÁN đạt chuẩn
+ *   ({giai đoạn}): {tên rule} — ...".
  */
 export function formatAlertPopup(event: AlertEvent, rule: AlertRule): string {
+  const kind = event.kind ?? "condition";
+  const stage = alertStageLabel(event.stage);
+  const where = `${rule.symbol} (${rule.timeframe}) @ ${event.price}`;
+  if (kind === "decision") {
+    const sideWord = rule.side === "BUY" ? "MUA" : "BÁN";
+    return (
+      `Thiết lập ${sideWord} đạt chuẩn (${stage}): ${rule.name} — ${where}` +
+      " — Không phải khuyến nghị đầu tư."
+    );
+  }
+  const remaining = event.payload?.["remainingSec"];
+  const remainingPart =
+    event.stage === "PRE" && typeof remaining === "number"
+      ? ` — còn ${Math.round(remaining)} giây`
+      : "";
   return (
-    `Cảnh báo ${alertStageLabel(event.stage)}: ${rule.symbol} ${rule.side} @ ${event.price}` +
+    `Cảnh báo điều kiện (${stage}): ${rule.name} — ${where}${remainingPart}` +
     " — Không phải khuyến nghị đầu tư."
   );
 }
@@ -1216,6 +1239,12 @@ class Engine implements EngineHandle {
           values: provider,
           gate,
           log: this.alertLog,
+          // V11-4a (D-22): wall-clock rieng cho kiem stale PRE — live =
+          // gio server (clock), demo = gio mo phong cua replay. Ma demo
+          // da bi D-41 tam dung nen kiem nay khong chay o demo; truyen
+          // theo tung key (symbol cua key nay).
+          now: () => this.nowMs(keyRules[0]?.symbol ?? ""),
+          staleMsFor: defaultPreStaleMs,
         });
         engine.start();
         this.alertEngines.set(key, engine);

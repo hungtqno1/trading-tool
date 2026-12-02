@@ -30,12 +30,14 @@ function makeRule(overrides: Partial<AlertRule> = {}): AlertRule {
 describe("TC-10 — ngat mang 30 giay giua phien (provider down roi noi lai)", () => {
   it("khong ban them / khong mat canh bao trong luc down; sau noi lai van Confirm dung", async () => {
     // Gia 3680 tu 12:03:30 -> Pre 12:03:33; ngat ngay sau tick 12:03:40.
+    // V11-4a: pin preMode "earliest" — mac dinh window thi Pre chi ban
+    // 12:04:00, SAU luc ngat 12:03:40, kich ban "ngat sau Pre" khong xay ra.
     const fixture = secondCandles(MONDAY_NOON, priceSeries(480, [[210, 3680]]));
     let pausedAtDisconnect: boolean | null = null;
     let preAtDisconnect = -1;
     const h = new ReplayHarness({
       fixture,
-      rules: [makeRule()],
+      rules: [makeRule({ preMode: "earliest" })],
       speedMs: 5,
       onTick: (t) => {
         if (pausedAtDisconnect === null && t.ts === MONDAY_NOON + 220_000) {
@@ -78,12 +80,17 @@ describe("TC-10 — ngat mang 30 giay giua phien (provider down roi noi lai)", (
     // Doan A: 12:00:00–12:03:59 (gia 3680 tu 12:03:30 -> Pre 12:03:33).
     // Nhay thoi gian sang 12:05:30: phut 12:04 khong co tick nao -> Hub
     // tao nen M1 missing=true trong nen M5 12:00. Doan B chay den 12:10:30.
+    // V11-4a: pin preMode "earliest" — mac dinh window thi Pre tren nen
+    // 12:00 chi ban 12:04:00, ma doan A dung o 12:03:59 (chua co Pre).
     const segA = secondCandles(MONDAY_NOON, priceSeries(240, [[210, 3680]]));
     const segB = secondCandles(
       MONDAY_NOON + 330_000,
       Array.from({ length: 301 }, () => 3680),
     );
-    const h = new ReplayHarness({ fixture: [...segA, ...segB], rules: [makeRule()] });
+    const h = new ReplayHarness({
+      fixture: [...segA, ...segB],
+      rules: [makeRule({ preMode: "earliest" })],
+    });
     await h.setup();
 
     // Nen M5 12:00 that su chua phut thieu, Hub danh dau khong tin cay.

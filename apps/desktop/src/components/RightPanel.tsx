@@ -27,6 +27,7 @@ import {
   planPresetApply,
 } from "@goldpulse/alerts";
 import { checkTelegramConfigured } from "./AlertDialog.js";
+import { directionLabel } from "./alert-direction.js";
 import { getCredentialStore } from "../credentials/tauriCredentialStore.js";
 
 /**
@@ -242,6 +243,7 @@ function alertStateLabel(t: (key: string) => string, st: AlertState | undefined)
  */
 function AlertsTab() {
   const t = useT();
+  const language = useAppStore((s) => s.language);
   const {
     rules,
     alertStates,
@@ -380,6 +382,16 @@ function AlertsTab() {
             : tx(t, "alert.soundOff", "Tắt âm thanh")}
         </label>
       </div>
+      {/* V11-4a §2.2: dong giai thich co dinh cua R5 — dat 1 lan o dau
+          tab Canh bao (va 1 lan trong AlertDialog), khong lap trong
+          tung thong bao. Dung lai key decision.conditionExplain. */}
+      <p className="gp-alert-note">
+        {tx(
+          t,
+          "decision.conditionExplain",
+          "Đây là cảnh báo theo quy tắc bạn tự dựng. Nó không phải thiết lập MUA/BÁN đạt chuẩn, không có điểm số và không có kế hoạch giao dịch kèm theo.",
+        )}
+      </p>
 
       <div className="gp-alert-section">{tx(t, "preset.title", "Preset chiến lược")}</div>
       <div className="gp-preset-row">
@@ -441,7 +453,9 @@ function AlertsTab() {
                 className={`gp-dot gp-dot--${st === "ARMED" || st === "PRE_ALERT" ? "green" : "grey"}`}
               />
               <strong>
-                {rule.symbol} {rule.side}
+                {/* V11-4a (D-51): the rule dung tu huong Tang/Giam (vi) /
+                    Up/Down (en), khong dung BUY/SELL tho. */}
+                {rule.symbol} {directionLabel(rule.side, language)}
               </strong>
               <span>{rule.timeframe}</span>
               <span className="gp-alert-state">{alertStateLabel(t, st)}</span>
@@ -469,13 +483,27 @@ function AlertsTab() {
                 />
                 {enabled ? tx(t, "alert.stateArmed", "Theo dõi") : tx(t, "alert.stateIdle", "Chờ")}
               </label>
-              {editDraft && (
-                <button
-                  onClick={() => openAlertDialog({ preset: editDraft.preset, editRule: rule })}
-                >
-                  {tx(t, "alert.editRule", "Sửa")}
-                </button>
-              )}
+              {/* V11-4a §3.2 (F2): LUON render nut "Sua"; rule khong sua
+                  duoc trong dialog thi nut disabled + tooltip giai thich
+                  (thay vi an nut nhu truoc — nguoi dung khong biet vi sao
+                  khong sua duoc). */}
+              <button
+                disabled={editDraft === null}
+                title={
+                  editDraft === null
+                    ? tx(
+                        t,
+                        "alert.editDisabledHint",
+                        "Quy tắc này không sửa được trong dialog — hãy xóa rồi tạo lại.",
+                      )
+                    : undefined
+                }
+                onClick={() => {
+                  if (editDraft) openAlertDialog({ preset: editDraft.preset, editRule: rule });
+                }}
+              >
+                {tx(t, "alert.editRule", "Sửa")}
+              </button>
               <button onClick={() => removeAlertRule(rule.id)}>
                 {tx(t, "alert.deleteRule", "Xóa cảnh báo")}
               </button>
@@ -493,11 +521,15 @@ function AlertsTab() {
         // tich hop GD4); entry cu chua co 2 truong nay thi tra rule theo ruleId.
         const rule =
           entry.symbol === undefined ? rules.find((r) => r.id === entry.ruleId) : undefined;
+        const logSymbol = entry.symbol ?? rule?.symbol ?? "";
+        const logSide = entry.side ?? rule?.side;
         return (
           <div key={entry.id} className="gp-alert-log-row">
             <span>{ALERT_TIME.format(new Date(entry.firedAt))}</span>
             <span>
-              {entry.symbol ?? rule?.symbol ?? ""} {entry.side ?? rule?.side ?? ""}
+              {/* V11-4a (D-51): nhat ky dung tu huong Tang/Giam (vi) /
+                  Up/Down (en) nhu the rule. */}
+              {logSymbol} {logSide !== undefined ? directionLabel(logSide, language) : ""}
             </span>
             <span>@ {formatPrice(entry.price)}</span>
             <span>

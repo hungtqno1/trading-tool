@@ -8,8 +8,8 @@ import { AlertLog } from "./log.js";
 import type { AlertLogEntry } from "./log.js";
 import type { RuleStore } from "./rules.js";
 import { AlertStateMachine } from "./state-machine.js";
-import { AlertState } from "./types.js";
-import type { AlertChannel, AlertEvent, AlertEventStage, AlertRule } from "./types.js";
+import { AlertState, DEFAULT_MIN_REACTION_SEC, DEFAULT_PRE_MODE } from "./types.js";
+import type { AlertChannel, AlertEvent, AlertEventStage, AlertRule, PreMode } from "./types.js";
 
 /**
  * AlertEngine — Giai doan 4, nhom B (doc muc 8, TC-04/05/06/07/10).
@@ -56,6 +56,29 @@ export interface AlertEngineOptions {
   gate: DataGate;
   /** Nhat ky dung chung (mac dinh engine tu tao). App truyen engine.log vao Dispatcher. */
   log?: AlertLog;
+  /**
+   * Dong ho wall-clock cho kiem stale rieng cua PRE (D-22, v1.2 §2).
+   * Mac dinh Date.now. Desktop truyen () => nowMs(symbol) theo tung key;
+   * test/backtest truyen dong ho mo phong — neu de Date.now mac dinh
+   * trong replay thi tick lich su luon bi coi la stale va khong co PRE.
+   * Can rieng vi gio danh gia (updateNowMs) CHINH la gio tick nen
+   * nowMs - lastTickMs luon ~0 neu dung gio danh gia — kiem se vo nghia.
+   */
+  now?: () => number;
+  /**
+   * Nguong stale (ms) cua PRE theo ma. Mac dinh defaultPreStaleMs:
+   * vang 5000ms, con lai 3000ms. Doc lap voi nguong stale chung cua Hub
+   * (V11-1, D-9) — hai cong AND.
+   */
+  staleMsFor?: (symbol: string) => number;
+}
+
+/**
+ * Nguong stale mac dinh cua PRE theo loai tai san (D-22, v1.2 §2):
+ * XAUUSD/XAGUSD -> 5000ms, con lai (crypto/forex) -> 3000ms.
+ */
+export function defaultPreStaleMs(symbol: string): number {
+  return symbol === "XAUUSD" || symbol === "XAGUSD" ? 5000 : 3000;
 }
 
 interface RuleRuntime {
@@ -109,6 +132,10 @@ export class AlertEngine {
   private readonly values: IndicatorValuesProvider;
   private readonly gate: DataGate;
   private readonly alertLog: AlertLog;
+  /** Wall-clock cho kiem stale PRE (D-22); mac dinh Date.now. */
+  private readonly wallNow: () => number;
+  /** Nguong stale PRE theo ma; mac dinh defaultPreStaleMs. */
+  private readonly staleMsForFn: (symbol: string) => number;
   private readonly runtimes = new Map<string, RuleRuntime>();
   private started = false;
   private unsubscribeTick: (() => void) | null = null;
@@ -119,6 +146,8 @@ export class AlertEngine {
     this.values = opts.values;
     this.gate = opts.gate;
     this.alertLog = opts.log ?? new AlertLog();
+    this.wallNow = opts.now ?? Date.now;
+    this.staleMsForFn = opts.staleMsFor ?? defaultPreStaleMs;
     this.syncRules();
   }
 
@@ -363,11 +392,24 @@ export class AlertEngine {
     const elapsedSec = rt.metSinceMs !== null ? (nowMs - rt.metSinceMs) / 1000 : 0;
     if (elapsedSec < rule.stabilitySec || rt.metCount < 3) return; // Chua du on dinh.
 
+    // V11-4a — dieu kien phat PRE theo dung pseudo-code v1.2 §2 (thay
+    // hanh vi cu: chi phat khi remainingSec >= effLead — do chinh la
+    // che do "earliest" chua dat ten). Thu tu kiem:
     const effLead = rt.machine.effectiveLeadTimeSec(rule.leadTimeSec);
-    if (remainingSec < effLead) {
-      // Da on dinh nhung qua muon trong nen nay (con lai < lead time):
-      // giu ARMED, cho dong nen reset; khong ban Som muon.
-      return;
+    const preMode: PreMode = rule.preMode ?? DEFAULT_PRE_MODE; // "window"
+    const minReaction = rule.minReactionSec ?? DEFAULT_MIN_REACTION_SEC; // 10
+    // D-22: kiem stale rieng cua PRE — so wall-clock voi timestamp tick.
+    // lastTickMs === null (engine moi start giua nen, chua co tick) thi
+    // khong PRE. CONFIRM luc dong nen khong bi kiem nay chan.
+    const staleMs = this.staleMsForFn(rule.symbol);
+    const dataOk = rt.lastTickMs !== null && this.wallNow() - rt.lastTickMs <= staleMs;
+    if (!dataOk) return; // GIU ARMED, khong reset metSince/metCount — tick sau tuoi thi xet lai.
+    if (preMode === "window") {
+      if (remainingSec > effLead) return; // Chua vao cua so — GIU ARMED, cho.
+      if (remainingSec < minReaction) return; // Qua muon trong nen nay — GIU ARMED toi luc dong nen.
+    } else {
+      // "earliest": ban ngay khi on dinh, mien con du thoi gian phan ung.
+      if (remainingSec < minReaction) return;
     }
     rt.machine.transition({ type: "stable" }); // -> PRE_ALERT
     this.fire(rt, "PRE", c, nowMs, price, kind, projected, remainingSec, effLead);
@@ -402,7 +444,24 @@ export class AlertEngine {
       return;
     }
     if (state === AlertState.ARMED) {
-      // Chua tung dat PRE_ALERT: dong nen thi reset lang, khong xac nhan.
+      // V11-4a — CONFIRM muon (TC-04c, v1.2 §2): dieu kien hinh thanh khi
+      // nen con < minReactionSec thi khong co PRE, nhung neu van thoa +
+      // on dinh luc dong nen thi CONFIRM ma khong can PRE truoc do.
+      // Chua du on dinh luc dong nen thi reset lang, khong xac nhan.
+      const elapsedSec = rt.metSinceMs !== null ? (nowMs - rt.metSinceMs) / 1000 : 0;
+      if (met && elapsedSec >= rt.rule.stabilitySec && rt.metCount >= 3) {
+        rt.machine.transition({ type: "stable" }); // ARMED -> PRE_ALERT
+        rt.machine.transition({ type: "candleCloseMet" }); // -> CONFIRMED
+        this.fire(rt, "CONFIRM", c, nowMs, price, kind, projected, 0, 0);
+        rt.machine.transition({ type: "cooldownDone" });
+        rt.cooldownLeft = rt.rule.cooldownBars;
+        if (rt.cooldownLeft <= 0) {
+          rt.machine.transition({ type: "cooldownDone" }); // COOLDOWN -> IDLE
+        }
+        rt.metSinceMs = null;
+        rt.metCount = 0;
+        return;
+      }
       this.resetSilent(rt);
     }
     // IDLE: khong co gi de lam.
@@ -426,6 +485,9 @@ export class AlertEngine {
       id: `${rule.id}-${stage}-${c.ts}`,
       ruleId: rule.id,
       stage,
+      // V11-4a §2 (D-52): engine chi phat canh bao dieu kien; event
+      // quyet dinh (kind "decision") chi co o V11-4b (chua co producer).
+      kind: "condition",
       barTs: c.ts,
       firedAt: nowMs,
       price,
@@ -464,7 +526,8 @@ export class AlertEngine {
     } else {
       busNote = kindLabel;
       if (stage === "PRE" && effectiveLeadSec > 0 && effectiveLeadSec < rule.leadTimeSec) {
-        busNote += ` — Lead time hiệu dụng ${effectiveLeadSec}s cho khung ${rule.timeframe} (yêu cầu ${rule.leadTimeSec}s)`;
+        // V11-4a §1.5 (TC-07): dong cat lead — chi khi eff < requested.
+        busNote += ` — Khung ${rule.timeframe} chỉ báo trước tối đa ${effectiveLeadSec} giây`;
       }
       if (projected) busNote += ` — ${PROJECTED_LOW_CONFIDENCE_LABEL}`;
     }

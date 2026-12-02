@@ -79,6 +79,8 @@ ký chính thức của nhà cung cấp đó.
 
 OANDA đã bỏ khỏi Cài đặt (không còn dùng làm nguồn dữ liệu từ 01/12/2026).
 
+Gói Free của AllTick chỉ gồm demo products — không xem được giá vàng live. Muốn xem giá vàng live miễn phí, lấy key Twelve Data (gói Basic, 800 credit/ngày).
+
 Chỉ cần **Twelve Data** là đã có giá vàng live; coin live dùng Binance
 (không cần key riêng cho giá công khai). Các key còn lại là tùy chọn — app
 vẫn chạy khi thiếu, chỉ mất nguồn đối chiếu hoặc kênh Telegram.
@@ -203,7 +205,7 @@ Chọn công cụ ở thanh trái rồi bấm/kéo trên biểu đồ:
 
 Bấm nút **chuông** trên thanh công cụ trái (hoặc **Alt+A**): dialog mở ra
 với giá tại vị trí con trỏ (nếu không lấy được thì dùng giá tick mới nhất
-— dialog ghi rõ nguồn giá). Nhập giá mục tiêu, chọn hướng MUA/BÁN và kênh
+— dialog ghi rõ nguồn giá). Nhập giá mục tiêu, chọn hướng Tăng/Giảm và kênh
 gửi, bấm **Tạo cảnh báo**.
 
 ### Quy tắc theo chỉ báo

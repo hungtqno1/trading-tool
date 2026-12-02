@@ -4,6 +4,7 @@ import {
   DEFAULT_ADX_THRESHOLD,
   DEFAULT_COOLDOWN_BARS,
   DEFAULT_LEAD_TIME_SEC,
+  DEFAULT_PRE_MODE,
   DEFAULT_STABILITY_SEC,
   EDITABLE_CUSTOM_LEFTS,
   createPriceRule as createPresetPriceRule,
@@ -14,7 +15,7 @@ import {
   suggestSlTp,
   suggestSlTpForRule,
 } from "@goldpulse/alerts";
-import type { AlertChannel, AlertOperator, AlertRule, AlertSide } from "@goldpulse/alerts";
+import type { AlertChannel, AlertOperator, AlertRule, AlertSide, PreMode } from "@goldpulse/alerts";
 import type { IndicatorDef } from "@goldpulse/core";
 import { computeIndicatorSeries, getDef } from "@goldpulse/indicators";
 import {
@@ -40,6 +41,18 @@ import { getLastCrosshairPrice } from "./chart-registry.js";
 function tx(t: (key: string) => string, key: string, fallback: string): string {
   const v = t(key);
   return v === key ? fallback : v;
+}
+
+/**
+ * V11-4a §1.5: dong cat lead — tx() khong co tham so nen chuoi i18n
+ * dung placeholder {tf}/{eff} roi thay so vao (theo mau ghep so cua
+ * codebase). Vi: "Khung {tf} chỉ báo trước tối đa {eff} giây";
+ * en: "Timeframe {tf} alerts at most {eff} seconds in advance".
+ */
+export function leadTimeCappedText(t: (key: string) => string, tf: string, effSec: number): string {
+  return tx(t, "alert.leadTimeCapped", `Khung {tf} chỉ báo trước tối đa {eff} giây`)
+    .replace("{tf}", tf)
+    .replace("{eff}", String(effSec));
 }
 
 /**
@@ -94,6 +107,8 @@ export interface TrendRuleInput {
   channels: AlertChannel[];
   /** B39: nguong ADX (mac dinh 20) — dialog cho doi luc tao rule xu huong. */
   adxThreshold?: number;
+  /** V11-4a: che do bao som PRE (mac dinh "window"). */
+  preMode?: PreMode;
 }
 
 /**
@@ -114,12 +129,13 @@ export function buildTrendMomentumRule(input: TrendRuleInput): AlertRule {
     leadTimeSec: input.leadTimeSec,
     cooldownBars: input.cooldownBars,
     channels: [...input.channels],
+    preMode: input.preMode ?? DEFAULT_PRE_MODE,
   };
 }
 
 /**
  * B39: ghep patch sua quy tac tu rule vua build o dialog — chi lay cac
- * truong dialog duoc sua (ten/huong/dieu kien/lead/cooldown/kenh).
+ * truong dialog duoc sua (ten/huong/dieu kien/lead/cooldown/kenh/preMode).
  * id, ma, khung, trang thai bat/tat, riskHint, proximity/projected giu
  * nguyen theo quy tac cu (updateAlertRule merge patch len rule cu,
  * luon giu id).
@@ -132,6 +148,9 @@ export function editRulePatch(built: AlertRule): Partial<AlertRule> {
     leadTimeSec: built.leadTimeSec,
     cooldownBars: built.cooldownBars,
     channels: [...built.channels],
+    // V11-4a: che do bao som cung sua duoc (rule cu thieu field thi
+    // validateRule dien mac dinh "window" khi luu).
+    preMode: built.preMode ?? DEFAULT_PRE_MODE,
   };
 }
 
@@ -153,6 +172,7 @@ export function buildPriceRule(input: PriceRuleInput): AlertRule {
     leadTimeSec: input.leadTimeSec,
     cooldownBars: input.cooldownBars,
     channels: [...input.channels],
+    preMode: input.preMode ?? DEFAULT_PRE_MODE,
   };
 }
 
@@ -173,6 +193,7 @@ export function buildCustomRule(input: CustomRuleInput): AlertRule {
     side: input.side,
     leadTimeSec: input.leadTimeSec,
     stabilitySec: DEFAULT_STABILITY_SEC,
+    preMode: input.preMode ?? DEFAULT_PRE_MODE,
     logic: "AND",
     conditions: [{ left: input.left, op: input.op, right: input.right }],
     channels: input.channels,
@@ -298,6 +319,8 @@ export function AlertDialog() {
   const [customRight, setCustomRight] = useState("50");
   const [leadTime, setLeadTime] = useState(String(DEFAULT_LEAD_TIME_SEC));
   const [cooldown, setCooldown] = useState(String(DEFAULT_COOLDOWN_BARS));
+  /** V11-4a: che do bao som PRE (mac dinh "window" — trong cua so). */
+  const [preMode, setPreMode] = useState<PreMode>(DEFAULT_PRE_MODE);
   const [chPopup, setChPopup] = useState(true);
   const [chSound, setChSound] = useState(true);
   const [chToast, setChToast] = useState(false);
@@ -327,6 +350,9 @@ export function AlertDialog() {
       setCustomRight(draft.customRight !== undefined ? String(draft.customRight) : "50");
       setLeadTime(String(draft.leadTimeSec));
       setCooldown(String(draft.cooldownBars));
+      // V11-4a: che do bao som dien san tu quy tac cu (rule cu thieu
+      // field thi ve "window" — validateRule dien mac dinh khi luu).
+      setPreMode(prefill?.editRule?.preMode ?? DEFAULT_PRE_MODE);
       setChPopup(draft.channels.includes("popup"));
       setChSound(draft.channels.includes("sound"));
       setChToast(draft.channels.includes("toast"));
@@ -342,6 +368,7 @@ export function AlertDialog() {
       setCustomRight("50");
       setLeadTime(String(DEFAULT_LEAD_TIME_SEC));
       setCooldown(String(DEFAULT_COOLDOWN_BARS));
+      setPreMode(DEFAULT_PRE_MODE);
       setChPopup(true);
       setChSound(true);
       setChToast(false);
@@ -443,6 +470,7 @@ export function AlertDialog() {
       leadTimeSec,
       cooldownBars,
       channels,
+      preMode,
     };
     let rule: AlertRule | null = null;
     if (preset === "trend-buy" || preset === "trend-sell") {
@@ -480,8 +508,10 @@ export function AlertDialog() {
       closeAlertDialog();
       setRightOpen(true);
       setRightTab("alerts");
+      // V11-4a (D-51): thong bao sau luu dung TEN rule, bo token huong
+      // (ten preset moi da mang "Tăng"/"Giảm" phan biet huong).
       setNotice(
-        `${tx(t, "alert.updated", "Đã sửa cảnh báo")}: ${rule.symbol} ${rule.side} (${rule.timeframe})`,
+        `${tx(t, "alert.updated", "Đã sửa cảnh báo")}: ${rule.name} (${rule.symbol}, ${rule.timeframe})`,
       );
       return;
     }
@@ -490,7 +520,7 @@ export function AlertDialog() {
     setRightOpen(true);
     setRightTab("alerts");
     setNotice(
-      `${tx(t, "alert.created", "Đã tạo cảnh báo")}: ${rule.symbol} ${rule.side} (${rule.timeframe})`,
+      `${tx(t, "alert.created", "Đã tạo cảnh báo")}: ${rule.name} (${rule.symbol}, ${rule.timeframe})`,
     );
   }
 
@@ -518,6 +548,16 @@ export function AlertDialog() {
             ? tx(t, "alert.editTitle", "Sửa cảnh báo")
             : tx(t, "alert.dialogTitle", "Tạo cảnh báo")}
         </h2>
+        {/* V11-4a §2.2: dong giai thich co dinh cua R5 — dat 1 lan o day
+            (va 1 lan o dau tab Canh bao), khong lap trong tung thong bao.
+            Dung lai key decision.conditionExplain (dung cau chu R5). */}
+        <p className="gp-alert-note">
+          {tx(
+            t,
+            "decision.conditionExplain",
+            "Đây là cảnh báo theo quy tắc bạn tự dựng. Nó không phải thiết lập MUA/BÁN đạt chuẩn, không có điểm số và không có kế hoạch giao dịch kèm theo.",
+          )}
+        </p>
         <div className="gp-alert-row">
           <span>
             {tx(t, "alert.symbol", "Mã")}: <strong>{editSymbol}</strong>
@@ -669,12 +709,19 @@ export function AlertDialog() {
               onChange={(e) => setCooldown(e.target.value)}
             />
           </label>
+          {/* V11-4a §3.1: che do bao som PRE — mac dinh "window". */}
+          <label className="gp-alert-field">
+            {tx(t, "alert.preModeLabel", "Chế độ báo sớm")}
+            <select value={preMode} onChange={(e) => setPreMode(e.target.value as PreMode)}>
+              <option value="window">{tx(t, "alert.preModeWindow", "Trong cửa sổ 60 giây")}</option>
+              <option value="earliest">
+                {tx(t, "alert.preModeEarliest", "Báo ngay khi ổn định")}
+              </option>
+            </select>
+          </label>
         </div>
         {leadReduced && (
-          <p className="gp-alert-note">
-            {tx(t, "alert.leadTimeAuto", "Khung ≤ M2: lead time tự giảm còn")} {effectiveLead}{" "}
-            {tx(t, "alert.leadTimeAutoUnit", "giây (TC-07)")}
-          </p>
+          <p className="gp-alert-note">{leadTimeCappedText(t, editTimeframe, effectiveLead)}</p>
         )}
 
         <fieldset className="gp-alert-channels">
@@ -714,6 +761,19 @@ export function AlertDialog() {
               ? tx(t, "alert.channelTelegram", "Telegram")
               : tx(t, "alert.telegramOff", "Chưa cấu hình Telegram — nhập ở Cài đặt")}
           </label>
+          {/* V11-4a §3.3 (F3): dang sua + rule cu co kenh telegram + key
+              da xoa o Cai dat -> giai thich (checkbox van ticked +
+              disabled, kenh duoc giu nguyen — hanh vi dung, truoc day
+              chi thieu giai thich). */}
+          {editing && editing.channels.includes("telegram") && !telegramConfigured && (
+            <p className="gp-alert-note">
+              {tx(
+                t,
+                "alert.telegramKeyRemovedHint",
+                "Đã xóa key Telegram ở Cài đặt — kênh giữ nguyên, nhập lại key để gửi được",
+              )}
+            </p>
+          )}
         </fieldset>
 
         {error && <p className="gp-alert-error">{error}</p>}

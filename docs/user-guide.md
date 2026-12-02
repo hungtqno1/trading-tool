@@ -81,6 +81,8 @@ Data) and **"Optional"** (the remaining keys). Each group has a
 
 OANDA was removed from Settings (no longer used as a data source since 01/12/2026).
 
+AllTick's Free plan only includes demo products — it cannot show live gold prices. For free live gold prices, get a Twelve Data key (Basic plan, 800 credits/day).
+
 Only **Twelve Data** is needed for live gold; live crypto uses Binance
 (no separate key needed for public prices). The rest are optional — the
 app still runs without them, you only lose a cross-check source or the
@@ -197,9 +199,15 @@ Pick a tool in the left bar, then click/drag on the chart:
 
 - A selected drawing is drawn bolder and shows handles at both ends —
   drag a handle to adjust it.
-- **Delete the selected drawing:** select it with the Cursor tool, then
-  press **Delete** (or **Backspace**), or click the **✕ Delete** button
-  next to it.
+- **Delete the selected drawing:** click a drawing to select it (you can
+  select while holding any drawing tool, not only Cursor), then press
+  **Delete** (or **Backspace**), or click the **✕ Delete** button next to
+  it. When the chart has drawings, a floating toolbar in the top-right
+  corner always shows **✕ Delete selected drawing** / **🗑 Delete all
+  drawings** (delete-all asks for confirmation in 2 steps). Right-click a
+  drawing for a **Delete this drawing** menu.
+- Mid-draw (first point placed): **Delete** cancels the first point instead
+  of deleting the previously selected drawing.
 - Drawings are saved automatically on your machine (per symbol +
   timeframe) and reappear when you reopen the app.
 
@@ -210,7 +218,7 @@ Pick a tool in the left bar, then click/drag on the chart:
 Click the **bell** button in the left toolbar (or press **Alt+A**): the
 dialog opens with the price at your cursor position (if that cannot be
 read, it uses the latest tick price — the dialog states the price source).
-Enter a target price, pick a direction (BUY/SELL) and channels, then click
+Enter a target price, pick a direction (Up/Down) and channels, then click
 **Create alert**.
 
 ### Indicator rules
@@ -323,13 +331,13 @@ How results are computed (so you read them correctly):
 
 ## 14. Keyboard shortcuts
 
-| Key                    | Action                                                                      |
-| ---------------------- | --------------------------------------------------------------------------- |
-| `/`                    | Open the indicator library                                                  |
-| `1`–`9`                | Change the active cell's timeframe (M1, M3, M5, M9, M15, M20, M30, M45, H1) |
-| `Ctrl+S`               | Save the current template                                                   |
-| `Alt+A`                | Open the price-alert dialog at the cursor price                             |
-| `Delete` / `Backspace` | Delete the selected drawing (Cursor tool, active cell)                      |
+| Key                    | Action                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------- |
+| `/`                    | Open the indicator library                                                            |
+| `1`–`9`                | Change the active cell's timeframe (M1, M3, M5, M9, M15, M20, M30, M45, H1)           |
+| `Ctrl+S`               | Save the current template                                                             |
+| `Alt+A`                | Open the price-alert dialog at the cursor price                                       |
+| `Delete` / `Backspace` | Delete the selected drawing (any tool, active cell); mid-draw cancels the first point |
 
 Shortcuts do nothing while you are typing in an input field.
 

@@ -60,6 +60,11 @@ export function createTrendMomentumRules(
     logic: "AND" as const,
     leadTimeSec: DEFAULT_LEAD_TIME_SEC,
     stabilitySec: DEFAULT_STABILITY_SEC,
+    // V11-4a: preset tao rule day du — preMode window + minReactionSec 10
+    // (mac dinh cua validateRule) de file preset xuat ra ghi ro, round-trip
+    // serialize/parse giong het (khong bi validateRule dien them sau).
+    preMode: "window" as const,
+    minReactionSec: 10,
     channels: ["popup", "sound", "toast", "telegram"] as const,
     cooldownBars: DEFAULT_COOLDOWN_BARS,
     // He so SL/TP dung chung tu sltp.ts (FR-17): SL 1,5xATR / TP 3xATR.
@@ -69,7 +74,9 @@ export function createTrendMomentumRules(
     ...base,
     channels: [...base.channels],
     id: `${symbol}-${timeframe}-trend-momentum-buy`,
-    name: `Xu hướng + Động lượng (MUA) — ${symbol} ${timeframe}`,
+    // V11-4a (D-51): ten preset dung tu huong "Tăng"/"Giảm" — MUA/BÁN
+    // chi dung cho "Thiet lap MUA/BAN dat chuan" (V11-4b).
+    name: `Xu hướng + Động lượng — Tăng — ${symbol} ${timeframe}`,
     enabled: true,
     side: "BUY",
     conditions: [
@@ -83,7 +90,8 @@ export function createTrendMomentumRules(
     ...base,
     channels: [...base.channels],
     id: `${symbol}-${timeframe}-trend-momentum-sell`,
-    name: `Xu hướng + Động lượng (BÁN) — ${symbol} ${timeframe}`,
+    // V11-4a (D-51): xem ghi chu o rule BUY.
+    name: `Xu hướng + Động lượng — Giảm — ${symbol} ${timeframe}`,
     enabled: true,
     side: "SELL",
     conditions: [
@@ -115,6 +123,9 @@ export function createPriceRule(
     side: direction === "above" ? "BUY" : "SELL",
     leadTimeSec: DEFAULT_LEAD_TIME_SEC,
     stabilitySec: DEFAULT_STABILITY_SEC,
+    // V11-4a: xem ghi chu preMode/minReactionSec o createTrendMomentumRules.
+    preMode: "window" as const,
+    minReactionSec: 10,
     logic: "AND",
     conditions: [
       direction === "above"

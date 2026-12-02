@@ -21,8 +21,25 @@ function makeRule(overrides: Partial<AlertRule> = {}): AlertRule {
 }
 
 describe("validateRule", () => {
-  it("chap nhan rule hop le va giu nguyen gia tri", () => {
-    expect(validateRule(makeRule())).toEqual(makeRule());
+  it("chap nhan rule hop le va dien mac dinh preMode/minReactionSec (V11-4a)", () => {
+    const v = validateRule(makeRule());
+    expect(v.preMode).toBe("window");
+    expect(v.minReactionSec).toBe(10);
+    expect(v).toEqual({ ...makeRule(), preMode: "window", minReactionSec: 10 });
+  });
+
+  it("V11-4a: giu nguyen preMode/minReactionSec khi da co", () => {
+    const v = validateRule(makeRule({ preMode: "earliest", minReactionSec: 0 }));
+    expect(v.preMode).toBe("earliest");
+    expect(v.minReactionSec).toBe(0);
+  });
+
+  it("V11-4a: throw khi preMode la / minReactionSec am / khong nguyen", () => {
+    expect(() => validateRule(makeRule({ preMode: "soon" as AlertRule["preMode"] }))).toThrow(
+      /preMode/,
+    );
+    expect(() => validateRule(makeRule({ minReactionSec: -1 }))).toThrow(/minReactionSec/);
+    expect(() => validateRule(makeRule({ minReactionSec: 1.5 }))).toThrow(/minReactionSec/);
   });
 
   it("dien gia tri mac dinh khi thieu: enabled=true, leadTimeSec=60, stabilitySec=3, cooldownBars=1", () => {

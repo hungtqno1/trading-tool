@@ -10,7 +10,7 @@ import {
   TelegramChannel,
 } from "@goldpulse/alerts";
 import type { DataGate } from "@goldpulse/alerts";
-import type { AlertEventStage, AlertRule } from "@goldpulse/alerts";
+import type { AlertEvent, AlertEventStage, AlertRule } from "@goldpulse/alerts";
 import { AlertValuesProvider, formatAlertPopup } from "./engine.js";
 import { useAppStore } from "../store.js";
 
@@ -78,7 +78,17 @@ describe("alert wiring that (provider + engine + dispatcher)", () => {
       paused: (s) => hub.alertsPaused(s, lastTickTs ?? undefined),
       hasRealData: (s) => hub.candles(s, 1).some((c) => c.missing !== true),
     };
-    const engine = new AlertEngine({ rules: ruleStore, bus, values, gate, log });
+    const engine = new AlertEngine({
+      rules: ruleStore,
+      bus,
+      values,
+      gate,
+      log,
+      // V11-4a (D-22): truyen dong ho mo phong (tick cuoi) nhu gate —
+      // khong truyen thi engine dung Date.now, tick fixture (2026-11-30)
+      // bi coi la stale va khong bao gio co PRE.
+      now: () => lastTickTs ?? Date.now(),
+    });
     const telegram = new TelegramChannel({ store: { getCredentials: async () => null } });
     const dispatcher = new NotificationDispatcher({
       senders: {
@@ -159,5 +169,73 @@ describe("alert wiring that (provider + engine + dispatcher)", () => {
 
     engine.stop();
     hub.stop("XAUUSD");
+  });
+});
+
+describe("formatAlertPopup — 2 nhanh (V11-4a §2)", () => {
+  const rule: AlertRule = {
+    id: "r-popup",
+    name: "Test M1",
+    enabled: true,
+    symbol: "XAUUSD",
+    timeframe: "M1",
+    side: "BUY",
+    leadTimeSec: 60,
+    stabilitySec: 3,
+    logic: "AND",
+    conditions: [{ left: "rsi.value", op: ">", right: 60 }],
+    channels: ["popup"],
+    cooldownBars: 1,
+  };
+
+  function event(stage: AlertEventStage, overrides: Partial<AlertEvent> = {}): AlertEvent {
+    return {
+      id: `evt-${stage}`,
+      ruleId: "r-popup",
+      stage,
+      barTs: MONDAY_NOON,
+      firedAt: MONDAY_NOON + 240_000,
+      price: 3680,
+      deliveredChannels: [],
+      ...overrides,
+    };
+  }
+
+  it("condition PRE: 1 dong, co 'còn N giây', khong MUA/BAN, co disclaimer", () => {
+    const text = formatAlertPopup(event("PRE", { payload: { remainingSec: 37 } }), rule);
+    expect(text).toBe(
+      "Cảnh báo điều kiện (Sớm): Test M1 — XAUUSD (M1) @ 3680 — còn 37 giây — Không phải khuyến nghị đầu tư.",
+    );
+    expect(text).not.toMatch(/MUA|BÁN|BUY|SELL/);
+    expect(text.split("\n")).toHaveLength(1);
+  });
+
+  it("condition CONFIRM/CANCEL: khong 'còn N giây'", () => {
+    expect(formatAlertPopup(event("CONFIRM"), rule)).toBe(
+      "Cảnh báo điều kiện (Xác nhận): Test M1 — XAUUSD (M1) @ 3680 — Không phải khuyến nghị đầu tư.",
+    );
+    expect(formatAlertPopup(event("CANCEL"), rule)).toBe(
+      "Cảnh báo điều kiện (Hủy): Test M1 — XAUUSD (M1) @ 3680 — Không phải khuyến nghị đầu tư.",
+    );
+  });
+
+  it("decision (event gia, D-52): 'Thiết lập MUA đạt chuẩn (Sớm)'", () => {
+    const text = formatAlertPopup(
+      event("PRE", { kind: "decision", payload: { buyScore: 78 } }),
+      rule,
+    );
+    expect(text).toBe(
+      "Thiết lập MUA đạt chuẩn (Sớm): Test M1 — XAUUSD (M1) @ 3680 — Không phải khuyến nghị đầu tư.",
+    );
+    const sellRule: AlertRule = { ...rule, side: "SELL" };
+    expect(formatAlertPopup(event("CONFIRM", { kind: "decision" }), sellRule)).toContain(
+      "Thiết lập BÁN đạt chuẩn (Xác nhận)",
+    );
+  });
+
+  it("thieu kind -> mac dinh condition", () => {
+    const text = formatAlertPopup(event("PRE", { payload: { remainingSec: 60 } }), rule);
+    expect(text).toContain("Cảnh báo điều kiện");
+    expect(text).not.toContain("đạt chuẩn");
   });
 });

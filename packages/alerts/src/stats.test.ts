@@ -247,12 +247,14 @@ describe("computeAlertStats — tich hop voi AlertLog that + replay nen (FR-16)"
   });
 
   it("PRE + CANCEL tu replay (TC-05): % huy 100, % xac nhan 0", async () => {
-    // 3680 tu 12:03:30 (Pre 12:03:33), roi xuong 3660 tu 12:04:00 den dong.
+    // 3680 tu 12:03:30 (Pre 12:04:00 — window 60s), roi xuong 3660 tu
+    // 12:04:30 den dong. (V11-4a: gia rot phai sau Pre — rot 12:04:00
+    // thi chua co Pre nao vi chua vao cua so.)
     const fixture = secondCandles(
       MONDAY_NOON,
       priceSeries(480, [
         [210, 3680],
-        [240, 3660],
+        [270, 3660],
       ]),
     );
     const h = new ReplayHarness({ fixture, rules: [makeRule()] });

@@ -168,33 +168,104 @@ describe("NotificationDispatcher", () => {
     expect(delivered).toEqual(["toast"]);
   });
 
-  it("formatText: đủ mã, hướng, giá, giai đoạn, tên rule, thời gian; kết thúc bằng disclaimer", () => {
+  it("formatText (condition, V11-4a): đủ mã, giá, giai đoạn, tên rule, thời gian; 'còn N giây' chỉ ở PRE; không MUA/BÁN; kết thúc bằng disclaimer", () => {
     const d = new NotificationDispatcher({ senders: {} });
-    const text = d.formatText(makeEvent("PRE"), makeRule(["popup"]));
+    const rule = makeRule(["popup"]);
+    const pre = makeEvent("PRE");
+    pre.payload = { remainingSec: 37, requestedLeadTimeSec: 60, effectiveLeadTimeSec: 60 };
+    const text = d.formatText(pre, rule);
+    expect(text).toContain("[SỚM]");
+    expect(text).toContain("Cảnh báo điều kiện");
     expect(text).toContain("XAUUSD");
     expect(text).toContain("M9");
-    expect(text).toContain("MUA");
     expect(text).toContain("3669.13");
-    expect(text).toContain("Sớm");
+    expect(text).toContain("còn 37 giây");
     expect(text).toContain("Cảnh báo mẫu");
-    expect(text).toContain("alr_001");
-    expect(text.trimEnd().endsWith("Không phải khuyến nghị đầu tư.")).toBe(true);
+    // D-51: nhanh dieu kien KHONG dung MUA/BAN/BUY/SELL (ke ca SELL).
+    expect(text).not.toMatch(/MUA|BÁN|BUY|SELL/);
     expect(text).not.toContain("Dự phóng");
+    // eff == requested -> khong dong cat lead.
+    expect(text).not.toContain("chỉ báo trước tối đa");
+    expect(text.trimEnd().endsWith("Không phải khuyến nghị đầu tư.")).toBe(true);
 
-    const confirmText = d.formatText(makeEvent("CONFIRM"), makeRule(["popup"]));
-    expect(confirmText).toContain("Xác nhận");
-    const cancelText = d.formatText(makeEvent("CANCEL"), makeRule(["popup"]));
-    expect(cancelText).toContain("Đã hủy");
+    // CONFIRM: tag [XÁC NHẬN], khong "còn N giây".
+    const confirmText = d.formatText(makeEvent("CONFIRM"), rule);
+    expect(confirmText).toContain("[XÁC NHẬN]");
+    expect(confirmText).not.toContain("còn");
+    // CANCEL: tag [HỦY], khong "còn N giây", khong bia ma ly do.
+    const cancelText = d.formatText(makeEvent("CANCEL"), rule);
+    expect(cancelText).toContain("[HỦY]");
+    expect(cancelText).not.toContain("còn");
+    expect(cancelText).not.toMatch(/SCORE_DROP|GATE_DATA|RR_FAILED|MTF_CONFLICT/);
   });
 
-  it("formatText: SELL → BÁN; payload.projected → nhãn dự phóng", () => {
+  it("formatText (condition, V11-4a): eff < requested -> dong cat lead; SELL van khong BAN; payload.projected -> nhan du phong", () => {
     const d = new NotificationDispatcher({ senders: {} });
     const rule = { ...makeRule(["popup"]), side: "SELL" as const };
     const event = makeEvent("PRE");
-    event.payload = { projected: true };
+    event.payload = {
+      projected: true,
+      remainingSec: 30,
+      requestedLeadTimeSec: 60,
+      effectiveLeadTimeSec: 30,
+    };
     const text = d.formatText(event, rule);
-    expect(text).toContain("BÁN");
+    expect(text).toContain("Khung M9 chỉ báo trước tối đa 30 giây");
     expect(text).toContain("Dự phóng — độ tin cậy thấp");
+    expect(text).not.toMatch(/MUA|BÁN|BUY|SELL/);
     expect(text.trimEnd().endsWith("Không phải khuyến nghị đầu tư.")).toBe(true);
+  });
+
+  it("formatText (decision, V11-4a D-52): mau R5 §1.2 — event gia, chua co producer", () => {
+    const d = new NotificationDispatcher({ senders: {} });
+    const rule = makeRule(["popup"]);
+    const pre: AlertEvent = {
+      ...makeEvent("PRE"),
+      kind: "decision",
+      payload: { buyScore: 78, tradeEntry: 3669.13, tradeSl: 3660, tradeTp: 3690, tradeRr: 2.4 },
+    };
+    const text = d.formatText(pre, rule);
+    expect(text).toContain("Thiết lập MUA đạt chuẩn — Ứng viên, chờ xác nhận (PRE)");
+    expect(text).toContain("Điểm MUA 78/100");
+    expect(text).toContain("Điểm số là mức độ đồng thuận của tín hiệu, không phải xác suất thắng.");
+    expect(text).toContain("Kế hoạch giao dịch:");
+    expect(text).toContain("Vào lệnh: 3669.13");
+    expect(text).toContain("Cắt lỗ: 3660");
+    expect(text).toContain("Chốt lời: 3690");
+    expect(text).toContain("R:R: 2.4");
+    expect(text.trimEnd().endsWith("Không phải khuyến nghị đầu tư.")).toBe(true);
+
+    const confirm: AlertEvent = {
+      ...makeEvent("CONFIRM"),
+      kind: "decision",
+      payload: { buyScore: 82 },
+    };
+    expect(d.formatText(confirm, rule)).toContain("Thiết lập MUA đạt chuẩn — Đã xác nhận");
+    // Thieu truong -> bo dong, khong bia so (khong co "Kế hoạch giao dịch:").
+    expect(d.formatText(confirm, rule)).not.toContain("Kế hoạch giao dịch:");
+
+    const cancel: AlertEvent = {
+      ...makeEvent("CANCEL"),
+      kind: "decision",
+      payload: { cancelReason: "Điểm giảm dưới ngưỡng" },
+    };
+    const cancelText = d.formatText(cancel, rule);
+    expect(cancelText).toContain("Thiết lập MUA đã hủy — Điểm giảm dưới ngưỡng");
+    expect(cancelText).toContain(
+      "Hủy không có nghĩa là bạn đã thua một lệnh. Nghĩa là thiết lập này không còn đủ điều kiện.",
+    );
+    // CANCEL khong ma ly do -> khong bia ma.
+    const cancelNoReason: AlertEvent = { ...makeEvent("CANCEL"), kind: "decision" };
+    expect(d.formatText(cancelNoReason, rule)).toContain("Thiết lập MUA đã hủy");
+    expect(d.formatText(cancelNoReason, rule)).not.toMatch(
+      /SCORE_DROP|GATE_DATA|RR_FAILED|MTF_CONFLICT/,
+    );
+  });
+
+  it("formatText: thieu kind -> mac dinh condition (event cu van chay)", () => {
+    const d = new NotificationDispatcher({ senders: {} });
+    const text = d.formatText(makeEvent("PRE"), makeRule(["popup"]));
+    expect(text).toContain("Cảnh báo điều kiện");
+    expect(text).not.toMatch(/MUA|BÁN/);
   });
 });

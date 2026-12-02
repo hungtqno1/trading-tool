@@ -88,6 +88,8 @@ describe("editRulePatch (B39 B)", () => {
       leadTimeSec: 60,
       cooldownBars: 1,
       channels: ["popup"],
+      // V11-4a: patch mang ca preMode (mac dinh window).
+      preMode: "window",
     });
     expect("id" in patch).toBe(false);
     expect(patch.conditions?.[3]).toEqual({ left: "adx.adx", op: ">", right: 25 });
