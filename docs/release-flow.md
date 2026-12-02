@@ -112,7 +112,19 @@ Job `release` trong `.github/workflows/windows.yml` chạy khi push tag
    đủ `signature`, rồi tạo GitHub Release **không phải prerelease,
    không phải draft** bằng `gh release create`, đính kèm cùng lúc:
    file `.msi`, file `.msi.sig` tương ứng, và `latest.json`.
-7. Không commit khóa riêng tư, không in khóa ra log CI.
+7. Tự kiểm trong job (ADR-0039, thêm sau lỗi R-01 của v0.1.0): trước
+   khi phát hành, bước "Kiem tra chu ky updater" xác minh `.msi.sig`
+   bằng pubkey trong `tauri.conf.json` (minisign `-V`, cài qua
+   Chocolatey) trên đúng file `.msi` cuối cùng — file `.sig` phải
+   giải mã base64 ra text trước khi đưa cho minisign `-V` (C-01);
+   sai cặp khóa hay `.sig` không khớp thì job fail; sau khi
+   `gh release create`, job tải lại `latest.json` vừa phát hành và
+   kiểm tra URL trong đó trả về HTTP 200 + trường `signature` khớp
+   nội dung file `.sig` local.
+   Nếu bước sau phát hành fail thì Release đã tồn tại nhưng updater
+   sẽ hỏng — sửa `latest.json` (upload lại qua trang Release, API
+   upload không dùng được) hoặc xóa release rồi chạy lại job.
+8. Không commit khóa riêng tư, không in khóa ra log CI.
 
 ## 4. Updater kiểm tra cái gì
 

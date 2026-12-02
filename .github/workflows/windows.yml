@@ -113,7 +113,7 @@ jobs:
           if-no-files-found: error
 
   # Job phat hanh (FR-21, GĐ6 — ADR-0027): chi chay khi push tag v*.
-  # Tao GitHub Release kem .msi + artifact updater (.msi.zip + .sig) +
+  # Tao GitHub Release kem .msi + .msi.sig +
   # latest.json de updater trong app tu kiem tra. Job nay KHONG tao tag —
   # tag do nguoi dung tao (git tag -a vX.Y.Z + push), job chi phan hoi
   # lai tag do. Can secret TAURI_SIGNING_PRIVATE_KEY (xem
@@ -201,6 +201,42 @@ jobs:
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
         run: "echo 'CHUA KY: chua co secret WINDOWS_CERTIFICATE — .msi se khong co chu ky so, Windows co the hien SmartScreen. Xem ADR-0022.'"
 
+      # Tu kiem chu ky updater (R-01, ADR-0039): xac minh .msi.sig bang
+      # pubkey trong tauri.conf.json TRUOC khi phat hanh, de loi cap khoa
+      # (B36: khoa rieng trong secret khong khop pubkey trong app) hay
+      # .sig khong khop .msi khong bao gio lot ra Release. Dat SAU buoc
+      # ky Authenticode de kiem dung file .msi CUOI CUNG se phat hanh:
+      # neu ky Authenticode sua .msi sau khi Tauri ky updater thi buoc
+      # nay fail dung — luc do phai doi thu tu ky, khong duoc bo qua
+      # buoc kiem. minisign -V tu xu ly dinh dang "ED" (prehash
+      # Blake2b-512) cua Tauri. Cai minisign qua Chocolatey (co san
+      # tren windows-latest; README chinh thuc cua minisign ghi
+      # `choco install minisign`).
+      # LUU Y (C-01, QC PR #14): file .sig cua Tauri KHONG phai text chu
+      # ky truc tiep — noi dung cua no la base64 cua text chu ky
+      # minisign (4 dong). Dua thang file .sig cho minisign -V se fail
+      # "Untrusted signature comment too long" (exit 2) du chu ky dung
+      # — phai giai ma ra text truoc (giong cach giai ma pubkey o duoi).
+      - name: Kiem tra chu ky updater (.msi.sig)
+        shell: pwsh
+        run: |
+          choco install minisign -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Cai minisign that bai (exit $LASTEXITCODE)." }
+          if (-not (Get-Command minisign -ErrorAction SilentlyContinue)) { throw "Khong goi duoc minisign sau khi cai qua Chocolatey." }
+          $conf = Get-Content "apps/desktop/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
+          $pubkeyB64 = $conf.plugins.updater.pubkey
+          if ([string]::IsNullOrWhiteSpace($pubkeyB64)) { throw "tauri.conf.json thieu plugins.updater.pubkey." }
+          $pubPath = Join-Path $env:RUNNER_TEMP "goldpulse-updater.pub"
+          [IO.File]::WriteAllBytes($pubPath, [Convert]::FromBase64String($pubkeyB64))
+          $msi = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi/*.msi" | Select-Object -First 1
+          if (-not $msi) { throw "Khong tim thay file .msi." }
+          $sigFile = "$($msi.FullName).sig"
+          if (-not (Test-Path $sigFile)) { throw "Khong tim thay file .sig cho $($msi.Name)." }
+          $sigDecoded = Join-Path $env:RUNNER_TEMP "goldpulse-updater.sig.txt"
+          [IO.File]::WriteAllBytes($sigDecoded, [Convert]::FromBase64String((Get-Content $sigFile -Raw).Trim()))
+          & minisign -V -p $pubPath -m $msi.FullName -x $sigDecoded
+          if ($LASTEXITCODE -ne 0) { throw "Chu ky updater KHONG hop le: .msi.sig khong khop .msi voi pubkey trong tauri.conf.json (sai cap khoa hoac .msi bi sua sau khi ky) — DUNG phat hanh, xem ADR-0039." }
+
       # Soan latest.json roi tao GitHub Release (khong phai prerelease,
       # khong phai draft — updater chi doc release chinh thuc moi nhat).
       # Tauri v2 + createUpdaterArtifacts:true KHONG tao .msi.zip — file
@@ -237,3 +273,27 @@ jobs:
           if (-not $check.platforms."windows-x86_64".signature) { throw "latest.json thieu signature." }
           gh release create $tag --title "GoldPulse Desktop $tag" --notes "GoldPulse Desktop $tag — huong dan su dung: docs/huong-dan-su-dung.md." $msi.FullName $sigFile "latest.json"
           if ($LASTEXITCODE -ne 0) { throw "gh release create that bai (exit $LASTEXITCODE) — neu release da ton tai (chay lai sau khi loi), xoa release cu roi chay lai job." }
+          # Tu kiem sau phat hanh (R-01, ADR-0039): tai latest.json vua
+          # phat hanh ve va kiem tra URL + signature. Neu fail, Release
+          # DA TON TAI nhung updater se hong — sua latest.json (upload lai
+          # qua trang Release, API upload khong dung duoc) hoac xoa
+          # release roi chay lai job; KHONG de loi nay lang le qua.
+          # Luu y: `curl` trong PowerShell la alias cua Invoke-WebRequest
+          # nen goi thang `curl.exe`; URL download cua GitHub tra 302 ve
+          # CDN nen bat buoc -L, ma 200 cuoi cung moi la dat.
+          $publishedUrl = "https://github.com/hungtqno1/trading-tool/releases/download/$tag/latest.json"
+          $tmpLatest = Join-Path $env:RUNNER_TEMP "latest-published.json"
+          $dlCode = ""
+          for ($i = 1; $i -le 3; $i++) {
+            $dlCode = curl.exe -s -o $tmpLatest -w "%{http_code}" -L $publishedUrl
+            if ($dlCode -eq "200") { break }
+            if ($i -lt 3) { Start-Sleep -Seconds 10 }
+          }
+          if ($dlCode -ne "200") { throw "Khong tai duoc latest.json vua phat hanh ($publishedUrl): HTTP $dlCode sau 3 lan thu. Release DA TON TAI nhung updater se hong — sua latest.json (upload lai qua trang Release) hoac xoa release roi chay lai job." }
+          $pub = Get-Content $tmpLatest -Raw | ConvertFrom-Json
+          $pubUrl = $pub.platforms."windows-x86_64".url
+          $code = curl.exe -s -o $null -w "%{http_code}" -L $pubUrl
+          if ($code -ne "200") { throw "URL trong latest.json tra ve HTTP $code, khong phai 200: $pubUrl (loi lop R-01)." }
+          $pubSig = $pub.platforms."windows-x86_64".signature
+          if ($pubSig -ne $signature) { throw "Signature trong latest.json vua phat hanh khac noi dung file .sig local. Release DA TON TAI nhung updater se hong — sua latest.json (upload lai qua trang Release) hoac xoa release roi chay lai job." }
+          Write-Host "Tu kiem sau phat hanh OK: URL tra ve 200, signature khop file .sig."
