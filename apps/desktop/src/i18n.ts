@@ -208,7 +208,7 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "alert.channelTelegram": "Telegram",
     "alert.leadTime": "Báo trước (giây)",
     "alert.preModeLabel": "Chế độ báo sớm",
-    "alert.preModeWindow": "Trong cửa sổ 60 giây",
+    "alert.preModeWindow": "Trong cửa sổ {eff} giây",
     "alert.preModeEarliest": "Báo ngay khi ổn định",
     "alert.leadTimeCapped": "Khung {tf} chỉ báo trước tối đa {eff} giây",
     "alert.editDisabledHint": "Quy tắc này không sửa được trong dialog — hãy xóa rồi tạo lại.",
@@ -523,7 +523,7 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "alert.channelTelegram": "Telegram",
     "alert.leadTime": "Lead time (seconds)",
     "alert.preModeLabel": "Early alert mode",
-    "alert.preModeWindow": "In the 60-second window",
+    "alert.preModeWindow": "In the {eff}-second window",
     "alert.preModeEarliest": "As soon as stable",
     "alert.leadTimeCapped": "Timeframe {tf} alerts at most {eff} seconds in advance",
     "alert.editDisabledHint":

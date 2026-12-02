@@ -56,6 +56,17 @@ export function leadTimeCappedText(t: (key: string) => string, tf: string, effSe
 }
 
 /**
+ * V11-4a R5 fix: nhan window dong theo eff — tx() khong co tham so nen
+ * chuoi i18n dung placeholder {eff} roi thay so vao (theo mau
+ * leadTimeCappedText). Vi: "Trong cửa sổ {eff} giây";
+ * en: "In the {eff}-second window". eff la effectiveLead dialog da
+ * tinh live (min(lead yeu cau, khung/2)).
+ */
+export function preModeWindowText(t: (key: string) => string, effSec: number): string {
+  return tx(t, "alert.preModeWindow", "Trong cửa sổ {eff} giây").replace("{eff}", String(effSec));
+}
+
+/**
  * HOTFIX #3 addendum — Telegram (01/12/2026): checkbox Telegram trong dialog
  * truoc day hardcode `checked={false} disabled` nen khong bao gio tick duoc,
  * du nguoi dung da nhap bot token + chatId o Cai dat.
@@ -574,10 +585,10 @@ export function AlertDialog() {
             onChange={(e) => handlePresetChange(e.target.value as AlertPreset)}
           >
             <option value="trend-buy">
-              {tx(t, "alert.presetTrendBuy", "Xu hướng + Động lượng — MUA")}
+              {tx(t, "alert.presetTrendBuy", "Xu hướng + Động lượng — Tăng")}
             </option>
             <option value="trend-sell">
-              {tx(t, "alert.presetTrendSell", "Xu hướng + Động lượng — BÁN")}
+              {tx(t, "alert.presetTrendSell", "Xu hướng + Động lượng — Giảm")}
             </option>
             <option value="price">{tx(t, "alert.presetPrice", "Cảnh báo giá")}</option>
             <option value="custom">{tx(t, "alert.presetCustom", "Tùy chỉnh")}</option>
@@ -620,8 +631,8 @@ export function AlertDialog() {
             <label className="gp-alert-field">
               {tx(t, "alert.side", "Hướng")}
               <select value={side} onChange={(e) => setSide(e.target.value as AlertSide)}>
-                <option value="BUY">{tx(t, "alert.buy", "MUA")}</option>
-                <option value="SELL">{tx(t, "alert.sell", "BÁN")}</option>
+                <option value="BUY">{tx(t, "alert.buy", "Tăng")}</option>
+                <option value="SELL">{tx(t, "alert.sell", "Giảm")}</option>
               </select>
             </label>
             {preset === "price" ? (
@@ -713,7 +724,7 @@ export function AlertDialog() {
           <label className="gp-alert-field">
             {tx(t, "alert.preModeLabel", "Chế độ báo sớm")}
             <select value={preMode} onChange={(e) => setPreMode(e.target.value as PreMode)}>
-              <option value="window">{tx(t, "alert.preModeWindow", "Trong cửa sổ 60 giây")}</option>
+              <option value="window">{preModeWindowText(t, effectiveLead)}</option>
               <option value="earliest">
                 {tx(t, "alert.preModeEarliest", "Báo ngay khi ổn định")}
               </option>

@@ -21,9 +21,11 @@ import {
   buildTrendMomentumRule,
   editRulePatch,
   leadTimeCappedText,
+  preModeWindowText,
 } from "./AlertDialog.js";
 import { useAppStore } from "../store.js";
 import { STRINGS } from "../i18n.js";
+import { AlertStateMachine } from "@goldpulse/alerts";
 import type { AlertRule } from "@goldpulse/alerts";
 
 function tVi(key: string): string {
@@ -111,6 +113,29 @@ describe("leadTimeCappedText (V11-4a §3.1)", () => {
   });
 });
 
+describe("preModeWindowText (V11-4a R5 fix §2.1 — nhan window dong theo eff)", () => {
+  /** eff that = min(lead yeu cau, khung/2), tinh qua state machine that. */
+  const eff = (tf: string, lead: number): number =>
+    new AlertStateMachine(tf).effectiveLeadTimeSec(lead);
+
+  it("M1/lead 60 -> eff 30: nhan 30 giay, khong con placeholder {eff}", () => {
+    const vi = preModeWindowText(tVi, eff("M1", 60));
+    expect(vi).toBe("Trong cửa sổ 30 giây");
+    expect(vi).not.toContain("{");
+    expect(preModeWindowText(tEn, eff("M1", 60))).toBe("In the 30-second window");
+  });
+
+  it("M5/lead 20 -> eff 20: nhan 20 giay (khong co dong cat lead dinh chinh)", () => {
+    expect(preModeWindowText(tVi, eff("M5", 20))).toBe("Trong cửa sổ 20 giây");
+    expect(preModeWindowText(tEn, eff("M5", 20))).toBe("In the 20-second window");
+  });
+
+  it("M5/lead 60 -> eff 60: nhan 60 giay", () => {
+    expect(preModeWindowText(tVi, eff("M5", 60))).toBe("Trong cửa sổ 60 giây");
+    expect(preModeWindowText(tEn, eff("M5", 60))).toBe("In the 60-second window");
+  });
+});
+
 describe("luu rule co preMode qua store that", () => {
   it("tao rule earliest -> store giu earliest; sua lai window qua patch", () => {
     const s = () => useAppStore.getState();
@@ -193,6 +218,68 @@ describe("AlertDialog — render SSR (V11-4a §3)", () => {
     openDialog({ preset: "trend-buy", editRule: rule });
     const html = renderToStaticMarkup(createElement(AlertDialog));
     expect(html).not.toContain("chỉ báo trước tối đa");
+  });
+
+  it("R5 fix §2.1: sua rule M1/lead 60 -> nhan window hien 30 giay (eff live)", () => {
+    const rule = buildTrendMomentumRule({
+      symbol: "XAUUSD",
+      timeframe: "M1",
+      side: "BUY",
+      leadTimeSec: 60,
+      cooldownBars: 1,
+      channels: ["popup"],
+    });
+    openDialog({ preset: "trend-buy", editRule: rule });
+    const html = renderToStaticMarkup(createElement(AlertDialog));
+    expect(html).toContain("Trong cửa sổ 30 giây");
+    expect(html).not.toContain("Trong cửa sổ 60 giây");
+  });
+
+  it("R5 fix §2.1: sua rule M5/lead 60 -> nhan window hien 60 giay", () => {
+    const rule = buildTrendMomentumRule({
+      symbol: "XAUUSD",
+      timeframe: "M5",
+      side: "BUY",
+      leadTimeSec: 60,
+      cooldownBars: 1,
+      channels: ["popup"],
+    });
+    openDialog({ preset: "trend-buy", editRule: rule });
+    const html = renderToStaticMarkup(createElement(AlertDialog));
+    expect(html).toContain("Trong cửa sổ 60 giây");
+    expect(html).not.toContain("chỉ báo trước tối đa");
+  });
+
+  it("R5 fix §2.1 (en): sua rule M1/lead 60 -> nhan window 'In the 30-second window'", () => {
+    const rule = buildTrendMomentumRule({
+      symbol: "XAUUSD",
+      timeframe: "M1",
+      side: "BUY",
+      leadTimeSec: 60,
+      cooldownBars: 1,
+      channels: ["popup"],
+    });
+    openDialog({ preset: "trend-buy", editRule: rule });
+    useAppStore.getInitialState().language = "en";
+    const html = renderToStaticMarkup(createElement(AlertDialog));
+    expect(html).toContain("In the 30-second window");
+    expect(html).toContain("Timeframe M1 alerts at most 30 seconds in advance");
+    expect(html).not.toContain("In the 60-second window");
+  });
+
+  it("R5 fix §2.2 (guard fallback): thieu key i18n -> fallback hien Tăng/Giảm, khong MUA/BÁN", () => {
+    // Prime ngon ngu khong co dict: useT() tra key, tx() tra fallback —
+    // dung truong hop R5 lo (key bi xoa nham sau nay). Chi khang dinh
+    // o option preset/huong; dong giai thich R5 van duoc phep co MUA/BÁN.
+    openDialog({ preset: "price" });
+    (useAppStore.getInitialState() as { language: string }).language = "xx";
+    const html = renderToStaticMarkup(createElement(AlertDialog));
+    expect(html).toContain("Xu hướng + Động lượng — Tăng");
+    expect(html).toContain("Xu hướng + Động lượng — Giảm");
+    expect(html).not.toContain("Xu hướng + Động lượng — MUA");
+    expect(html).not.toContain("Xu hướng + Động lượng — BÁN");
+    expect(html).not.toContain(">MUA</option>");
+    expect(html).not.toContain(">BÁN</option>");
   });
 
   it("F3: sua rule co kenh telegram + key da xoa (SSR: telegramConfigured=false) -> hien hint", () => {
