@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   DRAWINGS_STORAGE_KEY,
   createDrawingId,
+  deleteAllDrawingsFor,
+  deleteDrawingById,
   drawingsFor,
   fibPrices,
   loadDrawings,
   measureInfo,
+  resolveDrawingClickAction,
   saveDrawings,
   type Drawing,
   type DrawingStorage,
@@ -165,5 +168,114 @@ describe("createDrawingId", () => {
     const b = createDrawingId();
     expect(a.startsWith("dr-")).toBe(true);
     expect(a).not.toBe(b);
+  });
+});
+
+describe("resolveDrawingClickAction (B31)", () => {
+  it("erase -> delete; cursor -> select", () => {
+    expect(resolveDrawingClickAction("erase")).toBe("delete");
+    expect(resolveDrawingClickAction("cursor")).toBe("select");
+  });
+
+  it("moi tool ve (hline/vline/trend/rect/fib/text/measure) -> select, khong phai khong lam gi", () => {
+    for (const tool of ["hline", "vline", "trend", "rect", "fib", "text", "measure"]) {
+      expect(resolveDrawingClickAction(tool)).toBe("select");
+    }
+  });
+});
+
+describe("deleteDrawingById (B31)", () => {
+  const list: Drawing[] = [
+    {
+      id: "a",
+      type: "hline",
+      symbol: "XAUUSD",
+      timeframe: "M9",
+      points: [p(0, 1)],
+      color: "#2962FF",
+      createdAt: 1,
+    },
+    {
+      id: "b",
+      type: "trend",
+      symbol: "XAUUSD",
+      timeframe: "M9",
+      points: [p(0, 1), p(1, 2)],
+      color: "#2962FF",
+      createdAt: 2,
+    },
+  ];
+
+  it("xoa dung id, giu lai cac drawing khac theo dung thu tu", () => {
+    expect(deleteDrawingById(list, "a").map((d) => d.id)).toEqual(["b"]);
+    expect(deleteDrawingById(list, "b").map((d) => d.id)).toEqual(["a"]);
+  });
+
+  it("id khong ton tai -> tra lai danh sach nguyen ven (mang moi)", () => {
+    const out = deleteDrawingById(list, "khong-co");
+    expect(out.map((d) => d.id)).toEqual(["a", "b"]);
+    expect(out).not.toBe(list);
+  });
+
+  it("danh sach rong -> rong", () => {
+    expect(deleteDrawingById([], "a")).toEqual([]);
+  });
+});
+
+describe("deleteAllDrawingsFor (B31)", () => {
+  const list: Drawing[] = [
+    {
+      id: "a",
+      type: "hline",
+      symbol: "XAUUSD",
+      timeframe: "M9",
+      points: [p(0, 1)],
+      color: "#2962FF",
+      createdAt: 1,
+    },
+    {
+      id: "b",
+      type: "trend",
+      symbol: "XAUUSD",
+      timeframe: "M9",
+      points: [p(0, 1), p(1, 2)],
+      color: "#2962FF",
+      createdAt: 2,
+    },
+    {
+      id: "c",
+      type: "hline",
+      symbol: "XAUUSD",
+      timeframe: "M15",
+      points: [p(0, 1)],
+      color: "#2962FF",
+      createdAt: 3,
+    },
+    {
+      id: "d",
+      type: "hline",
+      symbol: "BTCUSDT",
+      timeframe: "M9",
+      points: [p(0, 1)],
+      color: "#2962FF",
+      createdAt: 4,
+    },
+  ];
+
+  it("xoa het drawing cua dung ma + khung, giu lai ma/khung khac", () => {
+    expect(deleteAllDrawingsFor(list, "XAUUSD", "M9").map((d) => d.id)).toEqual(["c", "d"]);
+  });
+
+  it("khong co drawing nao khop -> tra lai danh sach nguyen ven", () => {
+    expect(deleteAllDrawingsFor(list, "XAUUSD", "H1").map((d) => d.id)).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+    ]);
+  });
+
+  it("danh sach rong -> rong", () => {
+    expect(deleteAllDrawingsFor([], "XAUUSD", "M9")).toEqual([]);
   });
 });

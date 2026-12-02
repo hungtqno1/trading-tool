@@ -78,7 +78,7 @@
   pointer-events: auto;
 }
 
-/* Nút xóa drawing đang chọn (tool cursor). */
+/* Nút xóa drawing đang chọn (hiện với mọi tool khi có hình được chọn — B31). */
 .drawings-overlay .drawing-delete-btn {
   position: absolute;
   z-index: 6;
@@ -94,5 +94,108 @@
 }
 
 .drawings-overlay .drawing-delete-btn:hover {
+  background: #fdecea;
+}
+
+/* B31: thanh công cụ xóa nổi — luôn thấy khi biểu đồ có hình vẽ. Đặt
+   lệch trái 80px để không che trục giá bên phải của chart. */
+.drawings-overlay .drawing-actions-bar {
+  position: absolute;
+  top: 8px;
+  right: 80px;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: calc(100% - 90px);
+  pointer-events: auto;
+}
+
+.drawings-overlay .drawing-actions-bar button {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-family: inherit;
+  color: #131722;
+  background: #ffffff;
+  border: 1px solid #9aa0a6;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.drawings-overlay .drawing-actions-bar button:hover:not(:disabled) {
+  background: #eef2ff;
+}
+
+.drawings-overlay .drawing-actions-bar button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.drawings-overlay .drawing-actions-bar .drawing-actions-danger {
+  color: #d32f2f;
+  border-color: #d32f2f;
+}
+
+.drawings-overlay .drawing-actions-bar .drawing-actions-danger:hover {
+  background: #fdecea;
+}
+
+.drawings-overlay .drawing-actions-confirm-text {
+  align-self: center;
+  font-size: 11px;
+  font-family: inherit;
+  color: #131722;
+  background: #fff8e1;
+  border: 1px solid #e6a700;
+  border-radius: 4px;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+
+/* B31: menu chuột phải trên một hình vẽ. */
+.drawings-overlay .drawing-context-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: auto;
+}
+
+.drawings-overlay .drawing-context-menu {
+  position: absolute;
+  z-index: 7;
+  min-width: 170px;
+  padding: 4px;
+  background: #ffffff;
+  border: 1px solid #d0d0d0;
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  pointer-events: auto;
+}
+
+.drawings-overlay .drawing-context-menu button {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-family: inherit;
+  text-align: left;
+  color: #131722;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.drawings-overlay .drawing-context-menu button:hover {
+  background: #eef2ff;
+}
+
+.drawings-overlay .drawing-context-menu button.danger {
+  color: #d32f2f;
+}
+
+.drawings-overlay .drawing-context-menu button.danger:hover {
   background: #fdecea;
 }

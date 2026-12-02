@@ -168,8 +168,14 @@ Chọn công cụ ở thanh trái rồi bấm/kéo trên biểu đồ:
 
 - Hình đã chọn hiện đậm hơn và có tay nắm ở hai đầu — kéo tay nắm để
   chỉnh.
-- **Xóa hình đã chọn:** chọn hình bằng tool Con trỏ rồi bấm phím
-  **Delete** (hoặc **Backspace**), hoặc bấm nút **✕ Xóa** hiện cạnh hình.
+- **Xóa hình đã chọn:** bấm vào hình để chọn nó (chọn được cả khi đang
+  cầm tool vẽ, không riêng tool Con trỏ), rồi bấm phím **Delete** (hoặc
+  **Backspace**), hoặc bấm nút **✕ Xóa** hiện cạnh hình. Khi biểu đồ có
+  hình vẽ, góc trên phải chart luôn có thanh công cụ **✕ Xóa hình đã
+  chọn** / **🗑 Xóa tất cả hình vẽ** (xóa tất cả hỏi xác nhận 2 bước).
+  Chuột phải lên một hình vẽ cũng có menu **Xóa hình vẽ này**.
+- Đang vẽ dở (đã đặt điểm đầu): phím **Delete** hủy điểm đầu thay vì
+  xóa hình đã chọn trước đó.
 - Hình vẽ được lưu tự động trên máy (theo mã + khung) và hiện lại khi mở
   app.
 
@@ -285,13 +291,13 @@ Quy tắc tính toán (để đọc kết quả đúng):
 
 ## 14. Phím tắt
 
-| Phím                   | Tác dụng                                                             |
-| ---------------------- | -------------------------------------------------------------------- |
-| `/`                    | Mở thư viện chỉ báo                                                  |
-| `1`–`9`                | Đổi khung của ô đang active (M1, M3, M5, M9, M15, M20, M30, M45, H1) |
-| `Ctrl+S`               | Lưu template hiện tại                                                |
-| `Alt+A`                | Mở dialog cảnh báo giá tại vị trí con trỏ                            |
-| `Delete` / `Backspace` | Xóa hình vẽ đang chọn (tool Con trỏ, ô đang active)                  |
+| Phím                   | Tác dụng                                                                     |
+| ---------------------- | ---------------------------------------------------------------------------- |
+| `/`                    | Mở thư viện chỉ báo                                                          |
+| `1`–`9`                | Đổi khung của ô đang active (M1, M3, M5, M9, M15, M20, M30, M45, H1)         |
+| `Ctrl+S`               | Lưu template hiện tại                                                        |
+| `Alt+A`                | Mở dialog cảnh báo giá tại vị trí con trỏ                                    |
+| `Delete` / `Backspace` | Xóa hình vẽ đang chọn (mọi tool, ô đang active); đang vẽ dở thì hủy điểm đầu |
 
 Phím tắt không hoạt động khi đang gõ trong ô nhập.
 

@@ -235,6 +235,11 @@ export const STRINGS: Record<Language, Record<string, string>> = {
       "% đúng hướng sau N nến chưa tính ở đây — cần dữ liệu nến, xem Backtest (GĐ5).",
     "alert.toastFallback": "Toast chưa khả dụng — đã gửi popup trong app thay thế",
     "drawings.deleteHint": "Xóa hình đã chọn (phím Delete)",
+    "drawings.deleteSelected": "Xóa hình đã chọn",
+    "drawings.deleteAll": "Xóa tất cả hình vẽ",
+    "drawings.deleteThis": "Xóa hình vẽ này",
+    "drawings.deleteAllConfirm": "Xóa tất cả hình vẽ trên biểu đồ này?",
+    "drawings.deleteAllGo": "Xóa hết",
     disclaimer: "Không phải khuyến nghị đầu tư.",
   },
   en: {
@@ -467,6 +472,11 @@ export const STRINGS: Record<Language, Record<string, string>> = {
       "Direction accuracy after N bars is not computed here — it needs candle data, see Backtest (Phase 5).",
     "alert.toastFallback": "Toast unavailable — sent in-app popup instead",
     "drawings.deleteHint": "Delete selected drawing (Delete key)",
+    "drawings.deleteSelected": "Delete selected drawing",
+    "drawings.deleteAll": "Delete all drawings",
+    "drawings.deleteThis": "Delete this drawing",
+    "drawings.deleteAllConfirm": "Delete all drawings on this chart?",
+    "drawings.deleteAllGo": "Delete all",
     disclaimer: "Not investment advice.",
   },
 };
