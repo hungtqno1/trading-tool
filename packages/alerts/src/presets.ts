@@ -3,6 +3,35 @@ import { DEFAULT_COOLDOWN_BARS, DEFAULT_LEAD_TIME_SEC, DEFAULT_STABILITY_SEC } f
 import type { AlertRule } from "./types.js";
 
 /**
+ * Nguong ADX mac dinh cua preset "Xu huong + Dong luong" (B39: truoc day
+ * ghi cung 20 trong code, khong cho doi). ADX > nguong = xu huong du manh.
+ */
+export const DEFAULT_ADX_THRESHOLD = 20;
+
+/**
+ * ADX theo dinh nghia chay 0–100; nguong > 100 tao quy tac khong bao
+ * gio bao (R5 ra B39, 2026-12-02). Dialog chan > 100, tang pure kep
+ * toi da 100 de khong caller nao dung duoc quy tac "chet".
+ */
+export const MAX_ADX_THRESHOLD = 100;
+
+/** Nguong ADX hop le de luu: so huu han tu 1 den 100. */
+export function isValidAdxThreshold(value: number): boolean {
+  return Number.isFinite(value) && value > 0 && value <= MAX_ADX_THRESHOLD;
+}
+
+/**
+ * Chuan hoa nguong ADX do nguoi dung nhap: so huu han > 0 giu nguyen
+ * nhung kep toi da 100; con lai (undefined/NaN/0/am/vo cuc) thi ve
+ * mac dinh 20.
+ */
+export function normalizeAdxThreshold(value: number | undefined): number {
+  return value !== undefined && Number.isFinite(value) && value > 0
+    ? Math.min(value, MAX_ADX_THRESHOLD)
+    : DEFAULT_ADX_THRESHOLD;
+}
+
+/**
  * Preset "Xu huong + Dong luong" (tai lieu muc 8, JSON cau hinh mau).
  *
  * Key output DA KIEM CHUNG trong registry/defs (packages/indicators/src):
@@ -14,8 +43,17 @@ import type { AlertRule } from "./types.js";
  * Leech so voi JSON mau trong tai lieu: bo `proximity.zone: "orderBlock.buy"`
  * vi order-block that khong co output "buy" (chi buyTop/buyBottom/
  * sellTop/sellBottom) — them vao se la ref chet, resolveOperand luon null.
+ *
+ * B39: `adxThreshold` (mac dinh 20) cho phep dialog "Tao canh bao" cho
+ * nguoi dung doi nguong ADX luc tao rule; khong truyen thi hanh vi cu
+ * giu nguyen (ADX > 20).
  */
-export function createTrendMomentumRules(symbol: string, timeframe: string): AlertRule[] {
+export function createTrendMomentumRules(
+  symbol: string,
+  timeframe: string,
+  adxThreshold: number = DEFAULT_ADX_THRESHOLD,
+): AlertRule[] {
+  const adx = normalizeAdxThreshold(adxThreshold);
   const base = {
     symbol,
     timeframe,
@@ -38,7 +76,7 @@ export function createTrendMomentumRules(symbol: string, timeframe: string): Ale
       { left: "ema-cloud.fast", op: ">", right: "ema-cloud.slow" },
       { left: "supertrend.dir", op: "==", right: 1 },
       { left: "rsi.value", op: "crossAbove", right: "rsi.ma" },
-      { left: "adx.adx", op: ">", right: 20 },
+      { left: "adx.adx", op: ">", right: adx },
     ],
   };
   const sell: AlertRule = {
@@ -52,7 +90,7 @@ export function createTrendMomentumRules(symbol: string, timeframe: string): Ale
       { left: "ema-cloud.fast", op: "<", right: "ema-cloud.slow" },
       { left: "supertrend.dir", op: "==", right: -1 },
       { left: "rsi.value", op: "crossBelow", right: "rsi.ma" },
-      { left: "adx.adx", op: ">", right: 20 },
+      { left: "adx.adx", op: ">", right: adx },
     ],
   };
   return [buy, sell];

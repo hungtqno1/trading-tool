@@ -72,6 +72,12 @@ export interface AlertDialogPrefill {
   preset: "trend-buy" | "trend-sell" | "price" | "custom";
   price?: number;
   priceSource?: "crosshair" | "tick" | "none";
+  /**
+   * B39: quy tac dang sua (che do sua thay vi tao moi). Dialog dien san
+   * cac truong tu quy tac nay (qua draftRuleEdit) va luu bang
+   * updateAlertRule — id giu nguyen. Khong co thi dialog tao rule moi.
+   */
+  editRule?: AlertRule;
 }
 
 /** Doc rule da luu qua RuleStore (nhom A): validate + dien mac dinh. */
