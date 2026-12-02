@@ -76,16 +76,45 @@ const EXPECTED_IDS = [
   "order-block",
 ] as const;
 
-describe("Doi chieu tham chieu doc lap — 15 chi bao tren 5000 nen (TC-02)", () => {
+/**
+ * Danh sach chuan day du (V11-2): 15 id tren + 4 chi bao volume moi
+ * (volume/obv/mfi/cmf, sau adx, theo thu tu registry). Chi 15 id
+ * trong EXPECTED_IDS co gia tri ky vong trong file JSON 5000 nen;
+ * 4 chi bao moi duoc kiem bang fixture tinh tay trong file test
+ * rieng (volume/obv/mfi/cmf.test.ts), chua co trong file tham chieu.
+ */
+const STANDARD_IDS = [
+  "sma",
+  "ema",
+  "ema-cloud",
+  "supertrend",
+  "psar",
+  "vwap",
+  "bollinger",
+  "atr",
+  "rsi",
+  "stochastic",
+  "macd",
+  "adx",
+  "volume",
+  "obv",
+  "mfi",
+  "cmf",
+  "pivot",
+  "liquidity",
+  "order-block",
+] as const;
+
+describe("Doi chieu tham chieu doc lap — 19 chi bao chuan, 15 co gia tri tham chieu tren 5000 nen (TC-02)", () => {
   it("fixture va file ky vong co du 5000 nen", () => {
     expect(CANDLES).toHaveLength(5000);
     expect(EXPECTED.meta.candles).toBe(5000);
     expect(EXPECTED.meta.fixture).toBe("xauusd_m1_5000.csv");
   });
 
-  it("defs co du 15 chi bao chuan, dung id va thu tu registry (2 chi bao AI\n   ai-trend/ai-score dung sau danh sach chuan, doi chieu rieng o\n   ai-reference.test.ts — khong nam trong file ky vong 5000 nen nay)", () => {
-    expect(INDICATOR_DEFS.slice(0, 15).map((d) => d.id)).toEqual([...EXPECTED_IDS]);
-    expect(INDICATOR_DEFS.map((d) => d.id).slice(15)).toEqual(["ai-trend", "ai-score"]);
+  it("defs co du 19 chi bao chuan, dung id va thu tu registry (2 chi bao AI\n   ai-trend/ai-score dung sau danh sach chuan, doi chieu rieng o\n   ai-reference.test.ts — khong nam trong file ky vong 5000 nen nay)", () => {
+    expect(INDICATOR_DEFS.slice(0, 19).map((d) => d.id)).toEqual([...STANDARD_IDS]);
+    expect(INDICATOR_DEFS.map((d) => d.id).slice(19)).toEqual(["ai-trend", "ai-score"]);
   });
 
   // Chi 15 chi bao chuan co gia tri ky vong trong file nay; 2 chi bao AI

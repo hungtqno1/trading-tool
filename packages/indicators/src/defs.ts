@@ -4,10 +4,13 @@ import { aiScoreDef } from "./ai/ai-score.js";
 import { aiTrendDef } from "./ai/ai-trend.js";
 import { atrDef } from "./atr.js";
 import { bollingerDef } from "./bollinger.js";
+import { cmfDef } from "./cmf.js";
 import { emaCloudDef } from "./ema-cloud.js";
 import { emaDef } from "./ema.js";
 import { liquidityDef } from "./liquidity.js";
 import { macdDef } from "./macd.js";
+import { mfiDef } from "./mfi.js";
+import { obvDef } from "./obv.js";
 import { orderBlockDef } from "./order-block.js";
 import { pivotDef } from "./pivot.js";
 import { psarDef } from "./psar.js";
@@ -15,6 +18,7 @@ import { rsiDef } from "./rsi.js";
 import { smaDef } from "./sma.js";
 import { stochasticDef } from "./stochastic.js";
 import { supertrendDef } from "./supertrend.js";
+import { volumeDef } from "./volume.js";
 import { vwapDef } from "./vwap.js";
 
 /**
@@ -36,6 +40,10 @@ export const INDICATOR_DEFS: readonly IndicatorDef<unknown>[] = [
   stochasticDef,
   macdDef,
   adxDef,
+  volumeDef,
+  obvDef,
+  mfiDef,
+  cmfDef,
   pivotDef,
   liquidityDef,
   orderBlockDef,

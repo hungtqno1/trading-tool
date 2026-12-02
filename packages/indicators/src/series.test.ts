@@ -90,10 +90,10 @@ describe("computeIndicatorSeries", () => {
     expect(series.map((p) => p.time)).toEqual(candles.map((c) => c.ts));
   });
 
-  it("ca 17 def chay duoc tren fixture 1 ngay (1440 nen) khong throw", () => {
+  it("ca 21 def chay duoc tren fixture 1 ngay (1440 nen) khong throw", () => {
     const fixture = loadFixture();
     expect(fixture).toHaveLength(1440);
-    expect(INDICATOR_DEFS).toHaveLength(17);
+    expect(INDICATOR_DEFS).toHaveLength(21);
     for (const def of INDICATOR_DEFS) {
       const typed = def as IndicatorDef<Record<string, number | string>>;
       const series = computeIndicatorSeries(

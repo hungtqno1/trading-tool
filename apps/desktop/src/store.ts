@@ -305,6 +305,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
       set({ notice: `Không tìm thấy chỉ báo: ${defId}` });
       return false;
     }
+    // Chi bao chi hien thi (V11-2 — CMF): khong cho them vao bieu do.
+    if (meta.unavailableReason !== undefined) {
+      set({ notice: meta.unavailableReason });
+      return false;
+    }
     const color = INDICATOR_COLORS[cell.indicators.length % INDICATOR_COLORS.length] ?? "#2962FF";
     const indicator: ActiveIndicator = {
       instanceId: nextInstanceId(state.cells),

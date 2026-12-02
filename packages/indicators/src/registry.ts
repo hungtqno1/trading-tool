@@ -4,7 +4,7 @@ import type { IndicatorOutputType, IndicatorPlacement } from "@goldpulse/core";
 export const MAX_INDICATORS_PER_CHART = 10;
 
 export type IndicatorGroup =
-  "Xu hướng" | "Biến động" | "Động lượng" | "Sức mạnh xu hướng" | "Cấu trúc" | "AI";
+  "Xu hướng" | "Biến động" | "Động lượng" | "Sức mạnh xu hướng" | "Khối lượng" | "Cấu trúc" | "AI";
 
 /**
  * Metadata cua 1 chi bao (doc muc 7). Cong thuc toan day du
@@ -24,6 +24,12 @@ export interface IndicatorMeta {
   warmup: number;
   /** Dieu kien canh bao mau (muc 7) — chi mo ta, khong phai khuyen nghi giao dich. */
   signalNote: string;
+  /**
+   * Ly do chi bao khong kha dung (V11-2 — CMF): co truong nay thi thu
+   * vien chi bao tat nut "Them" va hien ly do thay vi duong ve; def
+   * tuong ung chi tra null. Khong dat cho chi bao tinh duoc.
+   */
+  unavailableReason?: string;
 }
 
 export const INDICATOR_REGISTRY: readonly IndicatorMeta[] = [
@@ -170,6 +176,51 @@ export const INDICATOR_REGISTRY: readonly IndicatorMeta[] = [
     ],
     warmup: 28,
     signalNote: "+DI cắt −DI khi ADX > 20",
+  },
+  {
+    id: "volume",
+    name: "Volume",
+    group: "Khối lượng",
+    placement: "pane",
+    defaults: { period: 20 },
+    outputs: [
+      { key: "value", type: "histogram" },
+      { key: "sma", type: "line" },
+    ],
+    warmup: 20,
+    signalNote: "Volume tăng đột biến so với SMA20 (RVOL ≥ 1,2)",
+  },
+  {
+    id: "obv",
+    name: "OBV — On-Balance Volume",
+    group: "Khối lượng",
+    placement: "pane",
+    defaults: {},
+    outputs: [{ key: "value", type: "line" }],
+    warmup: 1,
+    signalNote: "OBV vượt EMA20 của OBV",
+  },
+  {
+    id: "mfi",
+    name: "MFI — Money Flow Index",
+    group: "Khối lượng",
+    placement: "pane",
+    defaults: { period: 14 },
+    outputs: [{ key: "value", type: "line" }],
+    warmup: 15,
+    signalNote: "MFI14 vượt 50",
+  },
+  {
+    id: "cmf",
+    name: "CMF — Chaikin Money Flow",
+    group: "Khối lượng",
+    placement: "pane",
+    defaults: { period: 20 },
+    outputs: [{ key: "value", type: "line" }],
+    warmup: 20,
+    signalNote: "Dòng tiền theo vùng đóng cửa và volume",
+    unavailableReason:
+      "Không khả dụng — cần khối lượng khớp lệnh thật để tính dòng tiền; tick volume không đủ tin cậy cho CMF",
   },
   {
     id: "pivot",
