@@ -298,6 +298,15 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
                 )}
               </div>
             )}
+            {credit.silverPoll.stoppedReason === "plan-error" && (
+              <div className="gp-decision-note">
+                {tx(
+                  t,
+                  "decision.silverPlanError",
+                  "Bạc không có trong gói Basic — giá bạc đứng yên, cảnh báo bạc tạm dừng",
+                )}
+              </div>
+            )}
           </>
         )}
       </Section>

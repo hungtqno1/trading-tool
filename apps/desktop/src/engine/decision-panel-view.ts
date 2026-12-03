@@ -87,7 +87,7 @@ export interface DecisionPanelView {
       lastPollAtMs: number | null;
       /** Lan poll ke tiep (lastPollAt + 180s, hoac sau cooldown); null khi chua poll bao gio. */
       nextPollAtMs: number | null;
-      stoppedReason: "none" | "key-error" | "exceeded" | "cooldown";
+      stoppedReason: "none" | "key-error" | "plan-error" | "exceeded" | "cooldown";
     };
   };
 

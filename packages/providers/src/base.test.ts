@@ -152,6 +152,109 @@ describe("fetchJson — onResponse hook (V11-1b §6.2, M7)", () => {
   });
 });
 
+describe("fetchJson — P1b: giu message loi API (D-55)", () => {
+  const TWELVE_DATA_PLAN_404_BODY = {
+    code: 404,
+    message:
+      "This symbol is available starting with the Grow or Venture plan. Consider upgrading now at https://twelvedata.com/pricing",
+    status: "error",
+  };
+
+  it("404 + body loi Twelve Data -> message dung bang message do, khong retry", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(404, TWELVE_DATA_PLAN_404_BODY));
+    const err = await fetchJson(
+      fetchImpl as unknown as typeof fetch,
+      "https://example.test/quote",
+    ).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: "HttpError", status: 404 });
+    expect((err as Error).message).toBe(TWELVE_DATA_PLAN_404_BODY.message);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("404 + body khong co message -> roi ve chuoi chung chung", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(404, { msg: "no" }));
+    const err = await fetchJson(
+      fetchImpl as unknown as typeof fetch,
+      "https://example.test/quote",
+    ).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: "HttpError", status: 404 });
+    expect((err as Error).message).toBe("Request failed with status 404");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("404 + body khong phai JSON -> roi ve chuoi chung chung", async () => {
+    const badJson = {
+      ok: false,
+      status: 404,
+      headers: { get: () => null },
+      json: async () => {
+        throw new Error("not json");
+      },
+    } as unknown as Response;
+    const fetchImpl = vi.fn(async () => badJson);
+    const err = await fetchJson(
+      fetchImpl as unknown as typeof fetch,
+      "https://example.test/quote",
+    ).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: "HttpError", status: 404 });
+    expect((err as Error).message).toBe("Request failed with status 404");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("404 + message rong / toan khoang trang -> roi ve chuoi chung chung", async () => {
+    for (const message of ["", "   "]) {
+      const fetchImpl = vi.fn(async () =>
+        jsonResponse(404, { code: 404, message, status: "error" }),
+      );
+      const err = await fetchJson(
+        fetchImpl as unknown as typeof fetch,
+        "https://example.test/quote",
+      ).catch((e: unknown) => e);
+      expect(err).toMatchObject({ name: "HttpError", status: 404 });
+      expect((err as Error).message).toBe("Request failed with status 404");
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("500 het retry + body co message -> message tu body duoc giu", async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse(500, { code: 500, message: "Internal error", status: "error" }),
+    );
+    const err = await fetchJson(
+      fetchImpl as unknown as typeof fetch,
+      "https://example.test/x",
+      undefined,
+      {
+        retries: 1,
+      },
+    ).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: "HttpError", status: 500 });
+    expect((err as Error).message).toBe("Internal error");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("onResponse van khong goi khi loi co message trong body", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(404, TWELVE_DATA_PLAN_404_BODY));
+    const seen: Response[] = [];
+    await expect(
+      fetchJson(fetchImpl as unknown as typeof fetch, "https://example.test/x", undefined, {
+        onResponse: (r) => seen.push(r),
+      }),
+    ).rejects.toMatchObject({ name: "HttpError", status: 404 });
+    expect(seen).toEqual([]);
+  });
+
+  it("message khong kem URL du body co message", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(404, TWELVE_DATA_PLAN_404_BODY));
+    const url = "https://example.test/secret?apikey=SHOULD-NOT-LEAK";
+    const err = await fetchJson(fetchImpl as unknown as typeof fetch, url).catch((e: unknown) => e);
+    expect((err as Error).message).toBe(TWELVE_DATA_PLAN_404_BODY.message);
+    expect((err as Error).message).not.toContain("SHOULD-NOT-LEAK");
+    expect((err as Error).message).not.toContain("example.test/secret");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("createThrottledFetch (V11-1b §5.1, D-29)", () => {
   it("8 request dau qua ngay; request thu 9 cho ~7,5s (dong ho gia, khong sleep that)", async () => {
     let nowMs = 0;
