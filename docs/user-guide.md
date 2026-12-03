@@ -83,6 +83,8 @@ OANDA was removed from Settings (no longer used as a data source since 01/12/202
 
 AllTick's Free plan only includes demo products — it cannot show live gold prices. For free live gold prices, get a Twelve Data key (Basic plan, 800 credits/day).
 
+Twelve Data's Basic (free) plan **does not include silver (XAG/USD) data** — neither live prices nor history. The silver chart stays empty, the silver price is frozen and silver alerts are paused; the app shows a 'Silver isn't included in the Basic plan' note and makes no further calls. To see live silver, upgrade Twelve Data to Grow or higher, then **restart the app** to retry (or re-enter the key in Settings).
+
 Only **Twelve Data** is needed for live gold; live crypto uses Binance
 (no separate key needed for public prices). The rest are optional — the
 app still runs without them, you only lose a cross-check source or the

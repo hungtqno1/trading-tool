@@ -68,6 +68,8 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "decision.silverPollNext": "Lần poll tới",
     "decision.silverPollNever": "Chưa poll lần nào",
     "decision.silverKeyError": "Key Twelve Data lỗi — poll bạc đã dừng, kiểm tra key ở Cài đặt",
+    "decision.silverPlanError":
+      "Bạc không có trong gói Basic — giá bạc đứng yên, cảnh báo bạc tạm dừng",
     "decision.risk": "Rủi ro",
     "decision.riskPerTrade": "Rủi ro/lệnh",
     "decision.dailyLoss": "Lỗ ngày tối đa",
@@ -383,6 +385,8 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "decision.silverPollNever": "Never polled",
     "decision.silverKeyError":
       "Twelve Data key error — silver polling stopped, check the key in Settings",
+    "decision.silverPlanError":
+      "Silver isn't included in the Basic plan — silver price is frozen, silver alerts are paused",
     "decision.risk": "Risk",
     "decision.riskPerTrade": "Risk/trade",
     "decision.dailyLoss": "Max daily loss",

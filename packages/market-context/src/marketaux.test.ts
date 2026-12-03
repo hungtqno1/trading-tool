@@ -107,9 +107,15 @@ describe("MarketAuxNewsSource", () => {
   });
 
   it("HTTP 401 -> throw HttpError (khong retry, khong lo token)", async () => {
-    const { fetchImpl } = mockFetch({ message: "unauthorized" }, 401);
+    const { fetchImpl, urls } = mockFetch({ message: "unauthorized" }, 401);
     const src = new MarketAuxNewsSource({ apiKeyStore: keyStore, fetchImpl });
-    await expect(src.fetchNews({ symbols: ["XAUUSD"] })).rejects.toThrow(/status 401/);
+    const err = await src.fetchNews({ symbols: ["XAUUSD"] }).catch((e: unknown) => e);
+    // P1b (D-55): fetchJson giu message that tu body loi thay cho chuoi
+    // chung chung — status van 401, khong retry, khong lo token.
+    expect(err).toMatchObject({ name: "HttpError", status: 401 });
+    expect((err as Error).message).toBe("unauthorized");
+    expect((err as Error).message).not.toContain("test-token-123");
+    expect(urls).toHaveLength(1);
   });
 
   it("dong loi bi bo qua thay vi crash; data khong phai mang -> []", async () => {

@@ -63,8 +63,10 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
- * Goi fetch + parse JSON. Non-2xx thi throw HttpError(status, message chung
- * chung — KHONG kem URL vi URL co the chua apikey, KHONG log URL).
+ * Goi fetch + parse JSON. Non-2xx thi throw HttpError(status, message
+ * loi that tu body neu co (P1b, D-55 — cat 300 ky tu), khong thi
+ * message chung chung — KHONG kem URL vi URL co the chua apikey,
+ * KHONG log URL).
  * Retry toi da opts.retries (mac dinh 2) khi gap 429 (ton trong header
  * Retry-After tinh bang giay, khong co thi dung nextBackoffDelayMs) hoac
  * loi 5xx / loi mang, moi lan retry doi theo backoff.
@@ -100,7 +102,7 @@ export async function fetchJson(
     const status = res.status;
     const retryable = status === 429 || status >= 500;
     if (!retryable || attempt >= retries) {
-      throw new HttpError(status, `Request failed with status ${status}`);
+      throw new HttpError(status, await readErrorMessage(res, status));
     }
     let delayMs = nextBackoffDelayMs(attempt);
     if (status === 429) {
@@ -111,6 +113,23 @@ export async function fetchJson(
     await sleep(delayMs);
     attempt += 1;
   }
+}
+
+/**
+ * Doc message loi tu body (neu co) — khong kem URL/key. Chi goi o diem
+ * throw cuoi (P1b, D-55): loi khong retry, hoac da het retry. Body
+ * khong phai JSON / khong co message / message rong -> chuoi chung.
+ */
+async function readErrorMessage(res: Response, status: number): Promise<string> {
+  try {
+    const data = (await res.json()) as { message?: unknown };
+    if (typeof data?.message === "string" && data.message.trim() !== "") {
+      return data.message.trim().slice(0, 300);
+    }
+  } catch {
+    // Body khong phai JSON / doc loi — roi ve chuoi chung.
+  }
+  return `Request failed with status ${status}`;
 }
 
 export type WebSocketFactory = (url: string) => WebSocket;

@@ -18,6 +18,14 @@ vi.mock("sql.js", () => ({
 const FAKE_KEY = "FAKE-TWELVE-DATA-KEY-V113";
 const WEDNESDAY = Date.UTC(2026, 11, 9, 12, 0, 0); // thu Tu — vang mo cua
 const SUNDAY = Date.UTC(2026, 11, 6, 12, 0, 0); // Chu nhat — vang dong cua
+const THURSDAY = Date.UTC(2026, 11, 10, 12, 0, 0); // thu Nam — ngay ledger moi (sau test vuot han)
+// Body loi 404 that cua Twelve Data (probe P0, R4 03/12): bac chi co tu goi Grow.
+const TWELVE_DATA_PLAN_404_BODY = {
+  code: 404,
+  message:
+    "This symbol is available starting with the Grow or Venture plan. Consider upgrading now at https://twelvedata.com/pricing",
+  status: "error",
+};
 // CAUTION: phai nhay thoi gian TIEN (Chu nhat 06/12 -> Thu Tu 09/12).
 // Nhay nguoc (ve 02/12) lam CreditQueue.refill() ket vi elapsed <= 0:
 // bucket 8 token dung het sau 8 lan fetch -> poll sau cho token mai,
@@ -213,5 +221,51 @@ describe("engine V11-3 — pollSilver (D-33)", () => {
   it("nguong stale bac = 540s (3x180s), vang giu mac dinh 10s", () => {
     expect(engine.hub.staleThresholdMs("XAGUSD")).toBe(540_000);
     expect(engine.hub.staleThresholdMs("XAUUSD")).toBe(10_000);
+  });
+
+  it("404 -> dung poll han; panel bao plan-error; note o bac chua 'goi Basic'", async () => {
+    // Test "vuot han" truoc do da nap ledger ngay Thu Tu len 800 —
+    // dung ma roi nhay TIEN sang Thu Nam 12:00 de ledger ngay moi ve 0,
+    // chay lai ma thi poller moi chay lai duoc de do 404. (Chi nhay
+    // tien, khong nhay nguoc — xem CAUTION o dau file.)
+    fetchHandler = async () => jsonResponse(404, TWELVE_DATA_PLAN_404_BODY);
+    engine.stopSymbol("XAGUSD");
+    vi.setSystemTime(THURSDAY);
+    expect(engine.hub.creditUsage().used).toBe(0);
+    await engine.startSymbol("XAGUSD");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(quoteCalls).toBe(11);
+    expect(engine.hub.creditUsage().used).toBe(0);
+    const view = engine.buildDecisionPanelView("XAGUSD");
+    expect(view.credit.silverPoll.stoppedReason).toBe("plan-error");
+    expect(useAppStore.getState().sourceStates["XAGUSD"]?.note).toContain("gói Basic");
+  });
+
+  it("404 -> 1 gio sau khong goi lai", async () => {
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(quoteCalls).toBe(11);
+    expect(engine.hub.creditUsage().used).toBe(0);
+  });
+
+  it("nhap key moi -> poll thu lai (reset plan-error)", async () => {
+    await engine.refreshCredentialStatus();
+    fetchHandler = async () => quoteOk();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(quoteCalls).toBe(12);
+    expect(engine.hub.creditUsage().used).toBe(1);
+    const view = engine.buildDecisionPanelView("XAGUSD");
+    expect(view.credit.silverPoll.stoppedReason).toBe("none");
+  });
+
+  it("404 khong nham voi 401: sau reset, 401 -> key-error", async () => {
+    await engine.refreshCredentialStatus();
+    fetchHandler = async () =>
+      jsonResponse(200, { code: 401, message: "Invalid API key", status: "error" });
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(quoteCalls).toBe(13);
+    expect(engine.hub.creditUsage().used).toBe(1);
+    const view = engine.buildDecisionPanelView("XAGUSD");
+    expect(view.credit.silverPoll.stoppedReason).toBe("key-error");
+    expect(useAppStore.getState().sourceStates["XAGUSD"]?.note).toContain("Key Twelve Data lỗi");
   });
 });

@@ -81,6 +81,8 @@ OANDA đã bỏ khỏi Cài đặt (không còn dùng làm nguồn dữ liệu t
 
 Gói Free của AllTick chỉ gồm demo products — không xem được giá vàng live. Muốn xem giá vàng live miễn phí, lấy key Twelve Data (gói Basic, 800 credit/ngày).
 
+Gói Basic (miễn phí) của Twelve Data **không có dữ liệu bạc (XAG/USD)** — cả giá live lẫn lịch sử. Biểu đồ bạc sẽ trống, giá bạc đứng yên và cảnh báo bạc tạm dừng; app hiện ghi chú 'Bạc không có trong gói Basic' và không gọi thêm. Muốn xem bạc live, nâng gói Twelve Data lên Grow trở lên rồi **khởi động lại app** để thử lại (hoặc nhập lại key ở Cài đặt).
+
 Chỉ cần **Twelve Data** là đã có giá vàng live; coin live dùng Binance
 (không cần key riêng cho giá công khai). Các key còn lại là tùy chọn — app
 vẫn chạy khi thiếu, chỉ mất nguồn đối chiếu hoặc kênh Telegram.

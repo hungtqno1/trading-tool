@@ -382,6 +382,8 @@ class Engine implements EngineHandle {
   private silverPollInFlight = false;
   /** 401/403: key loi — dung poll han toi khi key doi (§1.4). */
   private silverPollKeyError = false;
+  /** 404: bac khong co trong goi Basic — dung poll han toi khi khoi dong lai / nhap lai key (P1, D-54). */
+  private silverPollPlanError = false;
   /** Moc som nhat duoc poll lai sau loi tam thoi (cooldown 30s). */
   private nextSilverPollNotBefore = 0;
   /** Engine chi bao volume (OBV/MFI) cho Decision Panel — cache theo `${symbol}|${defId}` (tang dan). */
@@ -672,6 +674,7 @@ class Engine implements EngineHandle {
     if (provider === undefined || typeof provider.latestQuote !== "function") return;
     if (!this.hasTwelveDataKey) return;
     if (this.silverPollKeyError) return;
+    if (this.silverPollPlanError) return;
     const now = this.clock.now();
     if (now < this.nextSilverPollNotBefore) return;
     if (this.hub.marketStatus("XAGUSD", now) !== "open") return;
@@ -690,6 +693,14 @@ class Engine implements EngineHandle {
         // Key sai/het han: dung poll han toi khi key doi (§1.4).
         this.silverPollKeyError = true;
         console.warn(`[V11-3] Poll bac dung han: key Twelve Data loi (HTTP ${err.status}).`);
+        this.refreshSourceState("XAGUSD");
+      } else if (err instanceof HttpError && err.status === 404) {
+        // P1 (D-54): bac khong co trong goi Basic — 404 la loi vinh vien
+        // voi key nay, retry khong giup gi. Dung han trong phien.
+        this.silverPollPlanError = true;
+        console.warn(
+          `[V11-3] Poll bạc dừng hẳn: bạc không có trong gói Basic (HTTP 404) — nâng gói Grow/Venture rồi khởi động lại app để thử lại.`,
+        );
         this.refreshSourceState("XAGUSD");
       } else {
         // 429 / loi mang / tick khong hop le (latestQuote throw khi
@@ -835,6 +846,7 @@ class Engine implements EngineHandle {
   private silverPollStoppedReason(
     now: number,
   ): DecisionPanelView["credit"]["silverPoll"]["stoppedReason"] {
+    if (this.silverPollPlanError) return "plan-error";
     if (this.silverPollKeyError) return "key-error";
     if (this.hub.creditUsage(now).exceeded) return "exceeded";
     if (now < this.nextSilverPollNotBefore) return "cooldown";
@@ -926,6 +938,7 @@ class Engine implements EngineHandle {
     // van sai. Khong co key thi gate 2 cua pollSilver chan san.
     if (this.hasTwelveDataKey) {
       this.silverPollKeyError = false;
+      this.silverPollPlanError = false;
       this.nextSilverPollNotBefore = 0;
     }
     for (const symbol of this.wantedSymbols()) {
@@ -1537,6 +1550,11 @@ class Engine implements EngineHandle {
     // ngay vi nguoi dung co the khong mo tab Quyet dinh.
     if (symbol === "XAGUSD" && this.silverPollKeyError) {
       return "Key Twelve Data lỗi — poll bạc đã dừng, kiểm tra key ở Cài đặt";
+    }
+    // P1 (D-54): bac khong co trong goi Basic (404) — nguyen nhan goc,
+    // hien truoc historyFailed (lich su bac cung 404 vi cung ly do).
+    if (symbol === "XAGUSD" && this.silverPollPlanError) {
+      return "Bạc không có trong gói Basic — giá bạc đứng yên, cảnh báo bạc tạm dừng";
     }
     // HOTFIX #2 bo sung (ADR-0032): preload lich su that bai thi bao
     // ro cho nguoi dung thay vi im lang (hub van chay voi nen live).
