@@ -157,8 +157,8 @@ function makeService(
 }
 
 /** Dat 1 lenh Paper day du: alert -> confirm -> FILLED. Tra intent da fill. */
-async function fillOne(h: Harness, price = 3650) {
-  const out = await h.service.onAlertConfirm(confirmPayload({ price }), xauRule(), "evt-1", NOW);
+async function fillOne(h: Harness, price = 3650, eventId = "evt-1") {
+  const out = await h.service.onAlertConfirm(confirmPayload({ price }), xauRule(), eventId, NOW);
   expect(out.kind).toBe("pending-confirm");
   if (out.kind !== "pending-confirm") throw new Error("expected pending-confirm");
   const confirmed = await h.service.confirmIntent(out.intentId, undefined, NOW + 1000);
@@ -179,18 +179,18 @@ describe("parseTimeframeMinutes", () => {
 });
 
 describe("onAlertConfirm — luong chinh", () => {
-  it("alert CONFIRM -> AWAITING_CONFIRM, lot 0.06, risk 100 USD, SL 3635 / TP 3680", async () => {
+  it("alert CONFIRM -> AWAITING_CONFIRM, lot 0.03, risk 50 USD, SL 3635 / TP 3680", async () => {
     const h = makeService();
     const out = await h.service.onAlertConfirm(confirmPayload(), xauRule(), "evt-1", NOW);
     expect(out.kind).toBe("pending-confirm");
     if (out.kind !== "pending-confirm") return;
     const intent = h.store.getIntent(out.intentId);
     expect(intent?.state).toBe("AWAITING_CONFIRM");
-    expect(intent?.lot).toBeCloseTo(0.06, 6);
+    expect(intent?.lot).toBeCloseTo(0.03, 6);
     // riskAmount theo contract cua packages/risk (calcLot): = equity x riskPct
-    // (ngan sach rui ro 100 USD), KHONG phai lot x riskPer1Lot (90 USD sau
-    // khi lam tron lot xuong). Hop xac nhan hien 100 USD = 1% equity.
-    expect(intent?.riskAmount).toBeCloseTo(100, 6);
+    // (ngan sach rui ro 50 USD — D-2: paper 0,5%), KHONG phai lot x riskPer1Lot
+    // (45 USD sau khi lam tron lot xuong). Hop xac nhan hien 50 USD = 0,5% equity.
+    expect(intent?.riskAmount).toBeCloseTo(50, 6);
     expect(intent?.stopLoss).toBe(3635);
     expect(intent?.takeProfit).toBe(3680);
     expect(intent?.isPaper).toBe(true);
@@ -204,7 +204,7 @@ describe("onAlertConfirm — luong chinh", () => {
     expect(events.map((e) => e.toState)).toEqual(["DRAFT", "PENDING_RISK", "AWAITING_CONFIRM"]);
   });
 
-  it("MT5-15P: hop xac nhan du 8 truong — ky quy uoc tinh 219 USD (lot 0.06 x 100 oz x 3650 / don bay mo phong 100)", async () => {
+  it("MT5-15P: hop xac nhan du 8 truong — ky quy uoc tinh 109,5 USD (lot 0.03 x 100 oz x 3650 / don bay mo phong 100)", async () => {
     const h = makeService();
     const out = await h.service.onAlertConfirm(confirmPayload(), xauRule(), "evt-1", NOW);
     expect(out.kind).toBe("pending-confirm");
@@ -214,13 +214,13 @@ describe("onAlertConfirm — luong chinh", () => {
     // 8 truong MT5-15P: ma, huong, lot, gia vao, SL, TP, ky quy uoc tinh, rui ro.
     expect(view.intent.symbol).toBe("XAUUSD");
     expect(view.intent.side).toBe("BUY");
-    expect(view.intent.lot).toBeCloseTo(0.06, 6);
+    expect(view.intent.lot).toBeCloseTo(0.03, 6);
     expect(view.intent.entryPrice).toBe(3650);
     expect(view.intent.stopLoss).toBe(3635);
     expect(view.intent.takeProfit).toBe(3680);
     expect(view.marginLeverage).toBe(100);
-    expect(view.estimatedMargin).toBeCloseTo(219, 6);
-    expect(view.intent.riskAmount).toBeCloseTo(100, 6);
+    expect(view.estimatedMargin).toBeCloseTo(109.5, 6);
+    expect(view.intent.riskAmount).toBeCloseTo(50, 6);
   });
 
   it("stage PRE -> ignored, khong tao Intent", async () => {
@@ -282,8 +282,8 @@ describe("onAlertConfirm — luong chinh", () => {
     if (!withSl.ok) return;
     expect(withSl.intent.state).toBe("FILLED");
     expect(withSl.intent.fillPrice).toBe(3650);
-    expect(withSl.intent.lot).toBeCloseTo(0.1, 6);
-    expect(withSl.intent.riskAmount).toBeCloseTo(100, 6);
+    expect(withSl.intent.lot).toBeCloseTo(0.05, 6);
+    expect(withSl.intent.riskAmount).toBeCloseTo(50, 6);
     expect(h.store.listOpenPositions(true)).toHaveLength(1);
   });
 
@@ -353,7 +353,7 @@ describe("confirmIntent — khop Paper + vi the", () => {
     const positions = h.store.listOpenPositions(true);
     expect(positions).toHaveLength(1);
     expect(positions[0]?.ticket).toBe(res.intent.brokerTicket);
-    expect(positions[0]?.volume).toBeCloseTo(0.06, 6);
+    expect(positions[0]?.volume).toBeCloseTo(0.03, 6);
     expect(h.service.getSnapshot().pendingConfirm).toBeNull();
   });
 
@@ -375,13 +375,13 @@ describe("confirmIntent — khop Paper + vi the", () => {
 });
 
 describe("onTick — TP/SL tu dong chot + daily loss", () => {
-  it("cham TP 3680 -> dong vi the, journal PnL +180 USD, pnlR 1.8, intent CLOSED", async () => {
+  it("cham TP 3680 -> dong vi the, journal PnL +90 USD, pnlR 1.8, intent CLOSED", async () => {
     const h = makeService();
     const filled = await fillOne(h);
     const closed = h.service.onTick("XAUUSD", 3680, NOW + 2000);
     expect(closed).toHaveLength(1);
-    expect(closed[0]?.pnl).toBeCloseTo(180, 6);
-    // pnlR = 180 / riskAmount(100) = 1.8 (riskAmount = equity x riskPct).
+    expect(closed[0]?.pnl).toBeCloseTo(90, 6);
+    // pnlR = 90 / riskAmount(50) = 1.8 (riskAmount = equity x riskPct — D-2: paper 0,5%).
     expect(closed[0]?.pnlR).toBeCloseTo(1.8, 6);
     expect(closed[0]?.isPaper).toBe(true);
     expect(h.store.getIntent(filled.id)?.state).toBe("CLOSED");
@@ -390,18 +390,18 @@ describe("onTick — TP/SL tu dong chot + daily loss", () => {
     expect(stats.count).toBe(1);
     expect(stats.wins).toBe(1);
     expect(stats.winRate).toBe(1);
-    expect(stats.totalPnl).toBeCloseTo(180, 6);
-    // Dang lai 180 -> daily loss am (khong cham nguong).
-    expect(h.service.getSnapshot().dailyLossPaper.used).toBeCloseTo(-180, 6);
+    expect(stats.totalPnl).toBeCloseTo(90, 6);
+    // Dang lai 90 -> daily loss am (khong cham nguong).
+    expect(h.service.getSnapshot().dailyLossPaper.used).toBeCloseTo(-90, 6);
   });
 
-  it("cham SL 3635 -> dong vi the, PnL -90 USD, daily loss 90", async () => {
+  it("cham SL 3635 -> dong vi the, PnL -45 USD, daily loss 45", async () => {
     const h = makeService();
     await fillOne(h);
     const closed = h.service.onTick("XAUUSD", 3635, NOW + 2000);
     expect(closed).toHaveLength(1);
-    expect(closed[0]?.pnl).toBeCloseTo(-90, 6);
-    expect(h.service.getSnapshot().dailyLossPaper.used).toBeCloseTo(90, 6);
+    expect(closed[0]?.pnl).toBeCloseTo(-45, 6);
+    expect(h.service.getSnapshot().dailyLossPaper.used).toBeCloseTo(45, 6);
     expect(h.service.getSnapshot().dailyLossPaper.limit).toBeCloseTo(200, 6);
   });
 
@@ -411,17 +411,20 @@ describe("onTick — TP/SL tu dong chot + daily loss", () => {
     const closed = h.service.onTick("XAUUSD", 3655, NOW + 2000);
     expect(closed).toHaveLength(0);
     const pos = h.service.getSnapshot().positions[0];
-    expect(pos?.profit).toBeCloseTo(30, 6); // (3655-3650)/0.01*1*0.06 = 30
+    expect(pos?.profit).toBeCloseTo(15, 6); // (3655-3650)/0.01*1*0.03 = 15
   });
 
   it("daily loss vuot nguong -> alert moi bi REJECTED DAILY_LOSS_LIMIT", async () => {
     const h = makeService();
-    // Ha nguong daily loss xuong 0.5% (50 USD) de 1 lenh thua SL (-90) la vuot.
+    // Ha nguong daily loss xuong 0.5% (50 USD). D-2: paper 0,5% -> lot
+    // 0.03, 1 lenh thua SL chi lo 45 USD (< 50) nen can 2 lenh thua
+    // (2 x 45 = 90 USD) moi vuot nguong.
     const policy = h.service.getPolicy("PAPER");
     const saved = h.service.savePolicy({ ...policy, dailyLossLimitPct: 0.005 }, "user", NOW);
     expect(saved.ok).toBe(true);
     await fillOne(h);
-    h.service.onTick("XAUUSD", 3635, NOW + 2000); // -90 USD
+    await fillOne(h, 3650, "evt-1b");
+    h.service.onTick("XAUUSD", 3635, NOW + 2000); // -90 USD (2 lenh)
     expect(h.service.getSnapshot().dailyLossPaper.used).toBeCloseTo(90, 6);
     const out = await h.service.onAlertConfirm(confirmPayload(), xauRule(), "evt-2", NOW + 3000);
     expect(out.kind).toBe("rejected");
@@ -528,12 +531,12 @@ describe("policy + tai khoan Paper", () => {
   it("doi dailyLossLimitPct -> snapshot limit doi theo (tracker dung lai, giu realized)", async () => {
     const h = makeService();
     await fillOne(h);
-    h.service.onTick("XAUUSD", 3635, NOW + 2000); // -90
+    h.service.onTick("XAUUSD", 3635, NOW + 2000); // -45 (D-2: lot 0.03)
     const policy = h.service.getPolicy("PAPER");
     h.service.savePolicy({ ...policy, dailyLossLimitPct: 0.01 }, "user", NOW + 3000);
     const snap = h.service.getSnapshot();
     expect(snap.dailyLossPaper.limit).toBeCloseTo(100, 6);
-    expect(snap.dailyLossPaper.used).toBeCloseTo(90, 6);
+    expect(snap.dailyLossPaper.used).toBeCloseTo(45, 6);
   });
 
   it("setPaperAccount: 5000 ok; 0 hoac am -> loi", () => {
@@ -553,10 +556,13 @@ describe("MT5-19 — noi gioi han chi co hieu luc tu ngay mai", () => {
   it("tang dailyLossLimitPct khi dang bi chan -> van REJECTED trong ngay; sang ngay moi moi co hieu luc", async () => {
     const h = makeService();
     const base = h.service.getPolicy("PAPER");
-    // Siet gioi han xuong 0.5% (50 USD) — ap dung ngay.
+    // Siet gioi han xuong 0.5% (50 USD) — ap dung ngay. (D-2: lot 0.03
+    // nen 1 lenh thua SL chi lo 45 USD — can 2 lenh (2 x 45 = 90) moi
+    // vuot nguong 50 USD.)
     expect(h.service.savePolicy({ ...base, dailyLossLimitPct: 0.005 }, "user", NOW).ok).toBe(true);
-    // Gay lo 90 USD: mo 1 lenh roi tick cham SL 3635.
+    // Gay lo 90 USD: mo 2 lenh roi tick cham SL 3635 (dong ca 2).
     await fillOne(h);
+    await fillOne(h, 3650, "evt-1b");
     h.service.onTick("XAUUSD", 3635, NOW + 2000);
     expect(h.service.getSnapshot().dailyLossPaper.used).toBeCloseTo(90, 6);
     expect(h.service.getSnapshot().dailyLossPaper.limit).toBeCloseTo(50, 6);
@@ -658,7 +664,8 @@ describe("MT5-19 — noi gioi han chi co hieu luc tu ngay mai", () => {
     const base = h1.service.getPolicy("PAPER");
     h1.service.savePolicy({ ...base, dailyLossLimitPct: 0.005 }, "user", NOW);
     await fillOne(h1);
-    h1.service.onTick("XAUUSD", 3635, NOW + 2000);
+    await fillOne(h1, 3650, "evt-1b");
+    h1.service.onTick("XAUUSD", 3635, NOW + 2000); // -90 USD (2 lenh x 45)
     h1.service.savePolicy(
       { ...h1.service.getPolicy("PAPER"), dailyLossLimitPct: 0.05 },
       "user",
@@ -753,7 +760,7 @@ describe("init — khoi phuc sau restart", () => {
     // Vi the khoi phuc van chot TP/SL duoc.
     const closed = h2.service.onTick("XAUUSD", 3680, NOW + 6000);
     expect(closed).toHaveLength(1);
-    expect(closed[0]?.pnl).toBeCloseTo(180, 6);
+    expect(closed[0]?.pnl).toBeCloseTo(90, 6);
   });
 });
 

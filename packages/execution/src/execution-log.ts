@@ -169,6 +169,8 @@ CREATE TABLE IF NOT EXISTS risk_policies (
   news_pause_min INTEGER NOT NULL DEFAULT 15,
   allowed_symbols TEXT NOT NULL DEFAULT '["XAUUSD","XAGUSD","BTCUSDT","ETHUSDT"]',
   pending_json TEXT,
+  max_total_open_risk_pct REAL,
+  max_drawdown_pct REAL,
   updated_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS kill_switch_state (
@@ -207,6 +209,14 @@ export function ensureExecutionSchema(db: SqlJsDb): void {
   const cols = db.all("PRAGMA table_info(risk_policies)");
   if (!cols.some((c) => c["name"] === "pending_json")) {
     db.exec("ALTER TABLE risk_policies ADD COLUMN pending_json TEXT");
+  }
+  // V11-4b §6.4 (D-2): 2 cot gioi han moi cua RiskPolicy (preset nguoi
+  // moi). DB cu: cot NULL -> policyFromRow dien mac dinh 0,02 / 0,10.
+  if (!cols.some((c) => c["name"] === "max_total_open_risk_pct")) {
+    db.exec("ALTER TABLE risk_policies ADD COLUMN max_total_open_risk_pct REAL");
+  }
+  if (!cols.some((c) => c["name"] === "max_drawdown_pct")) {
+    db.exec("ALTER TABLE risk_policies ADD COLUMN max_drawdown_pct REAL");
   }
 }
 
@@ -345,8 +355,10 @@ function journalFromRow(row: SqlRow): JournalTrade {
  * max_open_positions <- maxOpenPositions, max_pending_intents <-
  * maxPendingIntents (cot THEM ngoai R3 §5 — RiskPolicy that co truong
  * nay, bang R3 khong co), max_lot <- maxLot, news_pause_min <-
- * newsPauseMin, allowed_symbols <- allowedSymbols (JSON). RiskPolicy that
- * KHONG co updatedAt — cot updated_at duoc dong dau Date.now() khi ghi.
+ * newsPauseMin, allowed_symbols <- allowedSymbols (JSON).
+ * V11-4b §6.4: max_total_open_risk_pct <- maxTotalOpenRiskPct,
+ * max_drawdown_pct <- maxDrawdownPct (NULL o DB cu -> mac dinh 0,02/0,10).
+ * RiskPolicy that KHONG co updatedAt — cot updated_at duoc dong dau Date.now() khi ghi.
  */
 function policyFromRow(row: SqlRow): RiskPolicy {
   return {
@@ -359,6 +371,8 @@ function policyFromRow(row: SqlRow): RiskPolicy {
     newsPauseMin: asNum(row["news_pause_min"], 0),
     allowedSymbols: parseAllowedSymbols(row["allowed_symbols"]),
     pendingIncrease: pendingFromJson(row["pending_json"]),
+    maxTotalOpenRiskPct: asNum(row["max_total_open_risk_pct"], 0.02),
+    maxDrawdownPct: asNum(row["max_drawdown_pct"], 0.1),
   };
 }
 
@@ -375,6 +389,8 @@ function policyToParams(policy: RiskPolicy): SqlValue[] {
     policy.pendingIncrease === undefined || policy.pendingIncrease === null
       ? null
       : JSON.stringify(policy.pendingIncrease),
+    policy.maxTotalOpenRiskPct ?? 0.02,
+    policy.maxDrawdownPct ?? 0.1,
     Date.now(),
   ];
 }
@@ -611,8 +627,9 @@ export class SqlJsExecutionLog implements ExecutionStore {
     this.db.run(
       `INSERT OR REPLACE INTO risk_policies
        (mode, risk_pct, daily_loss_limit_pct, max_open_positions,
-        max_pending_intents, max_lot, news_pause_min, allowed_symbols, pending_json, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        max_pending_intents, max_lot, news_pause_min, allowed_symbols, pending_json,
+        max_total_open_risk_pct, max_drawdown_pct, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       policyToParams(policy),
     );
   }

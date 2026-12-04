@@ -1,5 +1,7 @@
 {
-  "dependencies": {},
+  "dependencies": {
+    "@goldpulse/regime": "workspace:*"
+  },
   "description": "Contract MTF v1.1 (V11-0): kieu TimeframeAlignment (dong thuan da khung) cho Decision Engine. Chi kieu + validate, khong logic dong bo khung (V11-4).",
   "main": "./src/index.ts",
   "name": "@goldpulse/mtf",

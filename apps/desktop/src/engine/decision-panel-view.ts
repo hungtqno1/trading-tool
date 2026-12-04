@@ -1,14 +1,16 @@
 import type { AlertState } from "@goldpulse/alerts";
 import type { ContractSpec, VolumeKind, WsCloseInfo } from "@goldpulse/core";
+import type { Decision, RiskAccountSource, ScoreBreakdown, TradePlan } from "@goldpulse/decision";
+import type { Regime } from "@goldpulse/regime";
 
 /**
  * View-model Decision Panel (V11-3 §4.2, R3) — engine xay tu Hub +
  * store, component DecisionPanel.tsx chi doc store, khong cham Hub.
  *
  * Quy tac vang (§4.3): moi muc chua co du lieu that hien trang thai
- * trong trung thuc (null / "chua co" / "o V11-4b"), khong mock, khong
- * so gia. V11-3 chi co WAIT — chua co Decision Engine (V11-4b) nen
- * khong co diem so, khong co MUA/BAN, khong co Trade Plan.
+ * trung thuc (null / "chua co" / "o V11-4b"), khong mock, khong
+ * so gia. V11-4b (ADR-0049): Decision Engine chay that — co diem so,
+ * MUA/BAN, Trade Plan, regime, tai khoan rui ro.
  */
 export interface DecisionPanelView {
   symbol: string;
@@ -30,8 +32,68 @@ export interface DecisionPanelView {
    */
   circuitBreaker: { remainingSec: number } | null;
   marketClosed: boolean;
-  /** V11-3: luon WAIT. */
-  decision: "WAIT";
+  /** Quyet dinh hien tai (D-56: them "INSUFFICIENT_DATA", hien nhu WAIT kem ly do). */
+  decision: Decision;
+  /** Diem MUA/BAN da chuan hoa (0-100); null khi chua tinh duoc (INSUFFICIENT_DATA). */
+  buyScore: number | null;
+  sellScore: number | null;
+  /** Chi tiet diem theo nhom (6 nhom, khong co dataQuality); null khi chua tinh duoc. */
+  breakdownBuy: ScoreBreakdown | null;
+  breakdownSell: ScoreBreakdown | null;
+  /**
+   * true khi goi Pro Full — panel moi hien chi tiet tung nhom diem;
+   * Free chi thay diem tong + nhom bi loai (D-4, §10.4).
+   */
+  breakdownAllowed: boolean;
+  /**
+   * Nhom co du lieu va duoc tinh vao diem (vd. ["trend","momentum",
+   * "structure","volatility","mtf"] khi thieu Volume); [] khi chua tinh.
+   */
+  applicableGroups: string[];
+  /** Regime 3 khung (entry/setup/trend); null tung khung khi chua tinh duoc. */
+  regime: {
+    entry: Regime | null;
+    setup: Regime | null;
+    trend: Regime | null;
+  };
+  /** Ma ly do cua quyet dinh (vd. "MTF_CONFLICT", "RISK_DAILY_LOSS"); [] khi khong co. */
+  reasons: string[];
+  /** Muc gia lam kich ban mat hieu luc; null khi khong co. */
+  invalidation: number | null;
+  /** Ke hoach giao dich khi co thiet lap (PRE/CONFIRM); null khi khong co. */
+  tradePlan: TradePlan | null;
+  /** Giai thich F4 (§10.2) — mot cau, hien duoi diem so; null khi khong co. */
+  explanation: string | null;
+  /**
+   * Trang thai may trang thai cua thiet lap hien tai (PRE = ung vien
+   * da bao truoc; CONFIRMED = da xac nhan; NONE = chua co thiet lap).
+   */
+  setupState: "NONE" | "PRE" | "CONFIRMED";
+  /** true khi candidate dang duoc giu nho hysteresis 70/10 (TC-33). */
+  hysteresisApplied: boolean;
+  /**
+   * Chi tiet xung dot da khung khi reasons co "MTF_CONFLICT":
+   * khung doi chieu (nhan vd. "H1"), huong cua khung do (down = giam
+   * khi xet MUA; up = tang khi xet BAN) va phia dang xet. Null khi
+   * khong co xung dot.
+   */
+  mtfConflict: {
+    tfLabel: string;
+    dir: "up" | "down";
+    side: "BUY" | "SELL";
+  } | null;
+  /**
+   * Tai khoan rui ro (§6): label da dich theo i18n (vi/en) o tang
+   * engine; warning = dong canh bao R5 (vd. source none / manual chua
+   * ghi SL) hoac null; enforced = false khi goi Free (chi hien thi,
+   * khong chan thiet lap — R7 O-V11-4b-6).
+   */
+  riskAccount: {
+    source: RiskAccountSource;
+    label: string;
+    warning: string | null;
+    enforced: boolean;
+  };
 
   /** Chat luong du lieu (K-U7); null khi ma chua chay. */
   dataQuality: {

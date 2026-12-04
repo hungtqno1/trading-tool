@@ -18,6 +18,11 @@ describe("engine demo (tich hop GD3)", () => {
     vi.useRealTimers();
   });
 
+  // Timeout 30s (khong phai mac dinh 5s): test replay tron 1 ngay
+  // (1440 nen dong) trong 1 burst dong bo — duoi tai song song cua
+  // full suite, VM dung chung CPU co the vuot 5s du test dung rieng
+  // chi ~4s. Timeout nay chi chong treo, khong phai gioi han hieu
+  // nang: chi phi / lan chay Decision do TC-35 (<= 100ms) quan ly.
   it("stream het fixture demo: M1 1440 nen, M9 160 nen, chi bao tang dan khop", async () => {
     const engine = createEngine();
     // Cho sync khoi dong (async) roi phat 10 giay: dang stream -> den xanh.
@@ -59,5 +64,5 @@ describe("engine demo (tich hop GD3)", () => {
     expect(state?.note).toContain("demo");
     expect(state?.light).toBe("yellow");
     engine.dispose();
-  });
+  }, 30_000);
 });

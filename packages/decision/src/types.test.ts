@@ -5,8 +5,10 @@ import {
   isDecision,
   isValidDecisionSnapshot,
   isValidScoreBreakdown,
+  isValidTradePlan,
   type DecisionSnapshot,
   type ScoreBreakdown,
+  type TradePlan,
 } from "./index.js";
 
 function validQuality(): DataQuality {
@@ -30,7 +32,6 @@ function validBreakdown(overrides: Partial<ScoreBreakdown> = {}): ScoreBreakdown
     structure: 75,
     volatility: 50,
     mtf: 65,
-    dataQuality: 90,
     ...overrides,
   };
 }
@@ -51,7 +52,7 @@ function validSnapshot(overrides: Partial<DecisionSnapshot> = {}): DecisionSnaps
     reasonsFor: ["EMA9 > EMA50", "RSI 62"],
     reasonsAgainst: ["Spread cao"],
     invalidation: "Gia dong duoi EMA50 H1",
-    strategyVersion: "v11.1.0",
+    strategyVersion: "v1.2.0",
     dataSnapshotId: "ms-1",
     quality: validQuality(),
     ...overrides,
@@ -59,8 +60,8 @@ function validSnapshot(overrides: Partial<DecisionSnapshot> = {}): DecisionSnaps
 }
 
 describe("Decision", () => {
-  it("co dung 4 quyet dinh: BUY / SELL / WAIT / NO_TRADE", () => {
-    expect([...DECISIONS]).toEqual(["BUY", "SELL", "WAIT", "NO_TRADE"]);
+  it("co dung 5 quyet dinh: BUY / SELL / WAIT / NO_TRADE / INSUFFICIENT_DATA (D-56)", () => {
+    expect([...DECISIONS]).toEqual(["BUY", "SELL", "WAIT", "NO_TRADE", "INSUFFICIENT_DATA"]);
     for (const d of DECISIONS) expect(isDecision(d)).toBe(true);
     expect(isDecision("HOLD")).toBe(false);
     expect(isDecision("buy")).toBe(false);
@@ -69,9 +70,9 @@ describe("Decision", () => {
 });
 
 describe("isValidScoreBreakdown", () => {
-  it("du 7 nhom, moi nhom 0-100 thi hop le", () => {
+  it("du 6 nhom, moi nhom 0-100 thi hop le (D-16: khong dataQuality)", () => {
     expect(isValidScoreBreakdown(validBreakdown())).toBe(true);
-    expect(isValidScoreBreakdown(validBreakdown({ trend: 0, dataQuality: 100 }))).toBe(true);
+    expect(isValidScoreBreakdown(validBreakdown({ trend: 0, mtf: 100 }))).toBe(true);
   });
 
   it("thieu nhom, vuot 0-100 hoac sai kieu thi khong hop le", () => {
@@ -130,5 +131,87 @@ describe("isValidDecisionSnapshot", () => {
     ).toBe(false);
     expect(isValidDecisionSnapshot(null)).toBe(false);
     expect(isValidDecisionSnapshot("snapshot")).toBe(false);
+  });
+});
+
+describe("isValidTradePlan — V11-4b §5.1", () => {
+  function validPlan(overrides: Partial<TradePlan> = {}): TradePlan {
+    return {
+      id: "tp-1",
+      decisionId: "dec-1",
+      side: "BUY",
+      entry: 3000,
+      sl: 2995,
+      tp1: 3010,
+      tp2: 3020,
+      rr: 1.8,
+      riskAmount: 50,
+      size: 0.1,
+      sizeMissingReason: null,
+      invalidation: 2995,
+      expiryTs: 1_700_000_360_000,
+      assumptions: {
+        spreadUsd: 0.35,
+        slippageUsd: 0,
+        feeUsd: 0,
+        method: "zone",
+        spreadNote: null,
+      },
+      strategyVersion: "v1.2.0",
+      ...overrides,
+    };
+  }
+
+  it("plan du truong hop le", () => {
+    expect(isValidTradePlan(validPlan())).toBe(true);
+    expect(isValidTradePlan(JSON.parse(JSON.stringify(validPlan())) as unknown)).toBe(true);
+  });
+
+  it("SPEC_MISSING: size + riskAmount null van hop le", () => {
+    expect(
+      isValidTradePlan(
+        validPlan({ size: null, riskAmount: null, sizeMissingReason: "SPEC_MISSING" }),
+      ),
+    ).toBe(true);
+  });
+
+  it("spread null + ghi chu D-21 van hop le; fee phai = 0", () => {
+    expect(
+      isValidTradePlan(
+        validPlan({
+          assumptions: {
+            spreadUsd: null,
+            slippageUsd: 0,
+            feeUsd: 0,
+            method: "atr-fallback",
+            spreadNote: "không cộng spread (không có dữ liệu spread)",
+          },
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isValidTradePlan(
+        validPlan({
+          assumptions: {
+            spreadUsd: 0.35,
+            slippageUsd: 0,
+            feeUsd: 5 as unknown as 0,
+            method: "zone",
+            spreadNote: null,
+          },
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it("thieu truong hoac sai kieu thi khong hop le", () => {
+    expect(isValidTradePlan(validPlan({ entry: Number.NaN }))).toBe(false);
+    expect(isValidTradePlan(validPlan({ side: "HOLD" as TradePlan["side"] }))).toBe(false);
+    expect(
+      isValidTradePlan(
+        validPlan({ sizeMissingReason: "NO_SPEC" as TradePlan["sizeMissingReason"] }),
+      ),
+    ).toBe(false);
+    expect(isValidTradePlan(null)).toBe(false);
   });
 });

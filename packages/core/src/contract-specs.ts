@@ -145,3 +145,78 @@ export function usableContractSpec(
   if (spec === undefined || spec === null) return null;
   return isContractSpecFresh(spec, maxAgeMs, nowMs) ? spec : null;
 }
+
+/**
+ * true khi spec dung duoc de tinh size cho Trade Plan (D-20): con
+ * han (<= 7 ngay) VA da duoc nguoi dung xac nhan theo broker.
+ * Spec preset chua xac nhan / spec het han / khong co spec -> false
+ * (Trade Plan an size + riskAmount, ly do SPEC_MISSING).
+ * Ham nay KHONG thay usableContractSpec (V11-1 chi kiem han su dung,
+ * dung cho chi bao "present" o panel) — day la dieu kien chat hon
+ * rieng cho viec tinh size.
+ */
+export function isSpecConfirmedForSizing(
+  spec: ContractSpec | null | undefined,
+  maxAgeMs: number = DEFAULT_CONTRACT_SPEC_MAX_AGE_MS,
+  nowMs: number = Date.now(),
+): boolean {
+  const usable = usableContractSpec(spec, maxAgeMs, nowMs);
+  return usable !== null && usable.verifiedByUser === true;
+}
+
+/**
+ * Nhan hien thi cho spec preset chua xac nhan (R5 §2.6, nguyen van).
+ * Form "Thong so hop dong" hien nhan nay khi source = "preset" va
+ * verifiedByUser = false; sau khi user tick xac nhan thi hien
+ * "Đã xác nhận theo broker [ten broker] — cập nhật [ngay/gio]".
+ */
+export const PRESET_CONTRACT_SPEC_LABEL = "Mẫu — phải đối chiếu với broker";
+
+/**
+ * Thong so hop dong MAU (D-60, R6 da chot so lieu mau 2026-12-03).
+ * Chi co XAUUSD + XAGUSD; crypto nhap tay qua form (O-V11-4b-1).
+ * So lieu mau lay tu docx §4 + TC-31 — gia tri mau thong dung,
+ * KHONG PHAI spec that cua bat ky broker nao; user phai doi chieu
+ * voi broker roi tick xac nhan (verifiedByUser = true) moi dung
+ * de tinh size (xem isSpecConfirmedForSizing).
+ */
+export const PRESET_CONTRACT_SPECS: Readonly<Record<string, Omit<ContractSpec, "fetchedAt">>> = {
+  XAUUSD: {
+    symbol: "XAUUSD",
+    brokerSymbol: "XAUUSD",
+    tickSize: 0.01,
+    tickValue: 1,
+    contractSize: 100,
+    volumeMin: 0.01,
+    volumeMax: 10,
+    volumeStep: 0.01,
+    quoteCurrency: "USD",
+    accountCurrency: "USD",
+    source: "preset",
+    verifiedByUser: false,
+  },
+  XAGUSD: {
+    symbol: "XAGUSD",
+    brokerSymbol: "XAGUSD",
+    tickSize: 0.01,
+    tickValue: 5,
+    contractSize: 5000,
+    volumeMin: 0.01,
+    volumeMax: 10,
+    volumeStep: 0.01,
+    quoteCurrency: "USD",
+    accountCurrency: "USD",
+    source: "preset",
+    verifiedByUser: false,
+  },
+};
+
+/** Lay ban sao spec mau cho 1 symbol (fetchedAt = nowMs); null khi khong co mau. */
+export function presetContractSpec(
+  symbol: string,
+  nowMs: number = Date.now(),
+): ContractSpec | null {
+  const preset = PRESET_CONTRACT_SPECS[symbol];
+  if (preset === undefined) return null;
+  return { ...preset, fetchedAt: nowMs };
+}

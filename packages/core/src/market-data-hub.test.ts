@@ -1172,7 +1172,10 @@ describe("V11-1b — HTF + warm-start + TC-30 (D-27/D-26/D-29)", () => {
     const provider = new FakeHtfProvider();
     provider.throwsTf.add("4h");
     provider.historyByTf["1h"] = htfCandles(NOW - 10 * H1, 10, H1);
-    provider.historyByTf["1day"] = htfCandles(NOW - 10 * 24 * H1, 10, 24 * H1);
+    // M-01 (V11-4b): 10 nen D1 lien tuc luon vuot qua cuoi tuan (2 nen
+    // roi vao cua so dong) nen dung 5 nen D1 ngay trong tuan Mon-Fri
+    // (23-27/11) de test nay chi do viec 1 khung loi, khong do loc filler.
+    provider.historyByTf["1day"] = htfCandles(Date.UTC(2026, 10, 23, 12, 0, 0), 5, 24 * H1);
     const { hub } = setup(provider);
     await expect(hub.start("XAUUSD", provider)).resolves.toBeUndefined();
     expect(hub.warmupStatus("XAUUSD", "H4")).toMatchObject({
@@ -1181,7 +1184,7 @@ describe("V11-1b — HTF + warm-start + TC-30 (D-27/D-26/D-29)", () => {
       closedCount: 0,
     });
     expect(hub.warmupStatus("XAUUSD", "H1")).toMatchObject({ failed: false, closedCount: 10 });
-    expect(hub.warmupStatus("XAUUSD", "D1")).toMatchObject({ failed: false, closedCount: 10 });
+    expect(hub.warmupStatus("XAUUSD", "D1")).toMatchObject({ failed: false, closedCount: 5 });
   });
 
   it("m1Count 6000 (D-26): goi history M1 voi from = now - 6000 phut", async () => {
@@ -1287,7 +1290,14 @@ describe("V11-1b — HTF + warm-start + TC-30 (D-27/D-26/D-29)", () => {
     function divergenceSetup(m1Base: number, m1Count: number, h1LastClose: number) {
       const provider = new FakeHtfProvider();
       provider.historyByTf["1m"] = m1Candles(NOW - H1, m1Count, m1Base);
-      const h1 = htfCandles(NOW - 20 * H1, 20, H1, 4000);
+      // M-01 (V11-4b): 20 nen H1 lien tuc ket thuc thu Hai 11:00 luon
+      // chua nen Chu nhat ban ngay (toan bo trong cua so dong) nen bi
+      // loc -> ATR14 khong tinh duoc. Dung 22 nen ngay trong tuan:
+      // thu Sau 27/11 12:00-21:00 (10 nen) + thu Hai 30/11 00:00-11:00
+      // (12 nen), close lien tuc 3998..4019 -> ATR14 = 10 nhu cu.
+      const fri = htfCandles(Date.UTC(2026, 10, 27, 12, 0, 0), 10, H1, 3998);
+      const mon = htfCandles(Date.UTC(2026, 10, 30, 0, 0, 0), 12, H1, 4008);
+      const h1 = [...fri, ...mon];
       const last = h1[h1.length - 1];
       if (last) last.c = h1LastClose;
       provider.historyByTf["1h"] = h1;

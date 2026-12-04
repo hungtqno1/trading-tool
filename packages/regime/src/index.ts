@@ -3,3 +3,4 @@
  * Chi kieu Regime dung chung + validate. Khong logic phan loai (V11-4).
  */
 export * from "./types.js";
+export * from "./detector.js";

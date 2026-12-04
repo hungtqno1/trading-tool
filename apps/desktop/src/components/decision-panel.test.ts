@@ -41,6 +41,26 @@ function fullView(): DecisionPanelView {
     circuitBreaker: null,
     marketClosed: false,
     decision: "WAIT",
+    buyScore: null,
+    sellScore: null,
+    breakdownBuy: null,
+    breakdownSell: null,
+    breakdownAllowed: false,
+    applicableGroups: [],
+    regime: { entry: null, setup: null, trend: null },
+    reasons: [],
+    invalidation: null,
+    tradePlan: null,
+    explanation: null,
+    setupState: "NONE",
+    hysteresisApplied: false,
+    mtfConflict: null,
+    riskAccount: {
+      source: "paper",
+      label: "Tài khoản rủi ro: Paper Trading (vốn giả lập 10.000 USD)",
+      warning: null,
+      enforced: false,
+    },
     dataQuality: {
       provider: "twelvedata",
       dataAgeSec: 3,
@@ -109,6 +129,26 @@ function emptyView(): DecisionPanelView {
     circuitBreaker: null,
     marketClosed: false,
     decision: "WAIT",
+    buyScore: null,
+    sellScore: null,
+    breakdownBuy: null,
+    breakdownSell: null,
+    breakdownAllowed: false,
+    applicableGroups: [],
+    regime: { entry: null, setup: null, trend: null },
+    reasons: [],
+    invalidation: null,
+    tradePlan: null,
+    explanation: null,
+    setupState: "NONE",
+    hysteresisApplied: false,
+    mtfConflict: null,
+    riskAccount: {
+      source: "paper",
+      label: "Tài khoản rủi ro: Paper Trading (vốn giả lập 10.000 USD)",
+      warning: null,
+      enforced: false,
+    },
     dataQuality: null,
     fingerprint: null,
     warmup: [
@@ -240,8 +280,11 @@ describe("DecisionPanel render V11-3", () => {
   it("vi: hien WAIT + cac muc du lieu that, dung tu ngu R5 nguyen van", () => {
     const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
     expect(html).toContain("CHỜ — chưa có quyết định");
+    // V11-4b: waitExplain moi (text V11-3 "Decision Engine ở V11-4b..."
+    // da loi thoi — Decision Engine chay that, WAIT co nghia la chua du
+    // dieu kien chu khong phai "panel chi hien thi du lieu").
     expect(html).toContain(
-      "Decision Engine ở V11-4b. Panel hiện chỉ hiển thị dữ liệu — chưa có điểm số, chưa có thiết lập MUA/BÁN, chưa có kế hoạch giao dịch.",
+      "Chưa đủ điều kiện để có thiết lập — điểm chưa đạt ngưỡng, đang chờ thêm dữ liệu, hoặc thiết lập đã bị chặn bởi một cổng kiểm tra.",
     );
     expect(html).toContain("Chất lượng dữ liệu");
     expect(html).toContain("Twelve Data");

@@ -49,6 +49,16 @@ export interface RiskPolicy {
   maxLot: number | null;
   /** Số phút tạm hoãn lệnh quanh tin high-impact (0 = tắt). */
   newsPauseMin: number;
+  /**
+   * Tong rui ro mo toi da (% equity) — V11-4b §6.2 (preset nguoi moi:
+   * 2%). Tuy chon: undefined = mac dinh 0,02.
+   */
+  maxTotalOpenRiskPct?: number;
+  /**
+   * Drawdown toi da tu dinh von (% equity) — V11-4b §6.2 (preset
+   * nguoi moi: 10%). Tuy chon: undefined = mac dinh 0,10.
+   */
+  maxDrawdownPct?: number;
   /** Symbol được phép giao dịch (tên GoldPulse, map sang broker symbol ở S3). */
   allowedSymbols: string[];
   /** Gia tri noi long dang cho duyet (MT5-19); null/undefined = khong co. */
@@ -66,10 +76,13 @@ export const DEFAULT_ALLOWED_SYMBOLS: readonly string[] = [
 /**
  * Policy mặc định cho PAPER — R3 §3.3: risk 1%/lệnh, daily loss 2%/ngày,
  * tối đa 3 vị thế, tối đa 1 Intent chờ / symbol, news pause 15 phút.
+ *
+ * D-2 (V11-4b §6.4): risk/lệnh của PAPER là **0,5%** (người mới /
+ * Decision), khác LIVE giữ 1% (Q1 MT5 live). Các field khác giữ nguyên.
  */
 export const DEFAULT_RISK_POLICY_PAPER: RiskPolicy = {
   mode: "PAPER",
-  riskPct: 0.01,
+  riskPct: 0.005,
   dailyLossLimitPct: 0.02,
   maxOpenPositions: 3,
   maxPendingIntents: 1,
@@ -77,11 +90,16 @@ export const DEFAULT_RISK_POLICY_PAPER: RiskPolicy = {
   newsPauseMin: 15,
   allowedSymbols: [...DEFAULT_ALLOWED_SYMBOLS],
   pendingIncrease: null,
+  maxTotalOpenRiskPct: 0.02,
+  maxDrawdownPct: 0.1,
 };
 
 /**
  * Policy mặc định cho LIVE — giống hệt PAPER (theo brief GD8 S2):
  * thói quen test phải giống thói quen live, không nới Paper hơn Live.
+ *
+ * D-2 (V11-4b §6.4): LIVE giữ risk 1%/lệnh (Q1 MT5 live) — chi
+ * PAPER doi xuong 0,5% (preset nguoi moi / Decision).
  */
 export const DEFAULT_RISK_POLICY_LIVE: RiskPolicy = {
   mode: "LIVE",
@@ -93,6 +111,8 @@ export const DEFAULT_RISK_POLICY_LIVE: RiskPolicy = {
   newsPauseMin: 15,
   allowedSymbols: [...DEFAULT_ALLOWED_SYMBOLS],
   pendingIncrease: null,
+  maxTotalOpenRiskPct: 0.02,
+  maxDrawdownPct: 0.1,
 };
 
 /** Phạm vi cho phép người dùng sửa RiskPolicy (R3 §3.3). */
@@ -103,7 +123,15 @@ export const RISK_POLICY_LIMITS = {
   /** maxPendingIntents cố định 1, không cho sửa ở lát cắt 1. */
   maxPendingIntents: 1,
   newsPauseMin: { min: 0, max: 60 },
+  /** V11-4b §6.4: 0 < pct <= 0,5 (gioi han duoi loai tru 0). */
+  maxTotalOpenRiskPct: { min: 0, max: 0.5 },
+  /** V11-4b §6.4: 0 < pct <= 0,5 (gioi han duoi loai tru 0). */
+  maxDrawdownPct: { min: 0, max: 0.5 },
 } as const;
+
+/** Gia tri mac dinh khi RiskPolicy khong ghi 2 field moi (V11-4b §6.2). */
+export const DEFAULT_MAX_TOTAL_OPEN_RISK_PCT = 0.02;
+export const DEFAULT_MAX_DRAWDOWN_PCT = 0.1;
 
 /**
  * Kiểm tra RiskPolicy. Trả về danh sách lỗi bằng tiếng Việt;
@@ -186,6 +214,31 @@ export function validateRiskPolicy(policy: RiskPolicy): string[] {
       }
       seen.add(symbol);
     }
+  }
+
+  // V11-4b §6.4: 2 field moi tuy chon; khi co thi phai thoa 0 < pct <= 0,5.
+  if (
+    policy.maxTotalOpenRiskPct !== undefined &&
+    (!Number.isFinite(policy.maxTotalOpenRiskPct) ||
+      policy.maxTotalOpenRiskPct <= RISK_POLICY_LIMITS.maxTotalOpenRiskPct.min ||
+      policy.maxTotalOpenRiskPct > RISK_POLICY_LIMITS.maxTotalOpenRiskPct.max)
+  ) {
+    errors.push(
+      `Tổng rủi ro mở tối đa (maxTotalOpenRiskPct) phải lớn hơn 0% và không quá ` +
+        `${RISK_POLICY_LIMITS.maxTotalOpenRiskPct.max * 100}% equity.`,
+    );
+  }
+
+  if (
+    policy.maxDrawdownPct !== undefined &&
+    (!Number.isFinite(policy.maxDrawdownPct) ||
+      policy.maxDrawdownPct <= RISK_POLICY_LIMITS.maxDrawdownPct.min ||
+      policy.maxDrawdownPct > RISK_POLICY_LIMITS.maxDrawdownPct.max)
+  ) {
+    errors.push(
+      `Drawdown tối đa (maxDrawdownPct) phải lớn hơn 0% và không quá ` +
+        `${RISK_POLICY_LIMITS.maxDrawdownPct.max * 100}% equity.`,
+    );
   }
 
   if (policy.pendingIncrease !== undefined && policy.pendingIncrease !== null) {

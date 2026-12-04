@@ -1,5 +1,7 @@
 import {
   CreditQueue,
+  DEFAULT_CONTRACT_SPEC_MAX_AGE_MS,
+  DEFAULT_PAPER_CAPITAL_USD,
   EventBus,
   HTF_TIMEFRAMES,
   InMemoryCandleStore,
@@ -10,6 +12,7 @@ import {
   SwitchableDiagnosticEventsStore,
   htfTimeframeMinutes,
   htfTimeframeMs,
+  isSpecConfirmedForSizing,
   isValidContractSpec,
   migrateCandleStore,
   parseMarketSnapshotQuality,
@@ -18,11 +21,13 @@ import {
   type Candle,
   type CandleStore,
   type ContractSpec,
+  type DecisionEventRecord,
   type DiagnosticEventKind,
   type DiagnosticEventPayload,
   type HtfTimeframe,
   type IMarketDataProvider,
   type IndicatorDef,
+  type TradePlanRecord,
 } from "@goldpulse/core";
 import type {
   AlertEvent,
@@ -33,14 +38,47 @@ import type {
   IndicatorSnapshot,
   IndicatorValuesProvider,
 } from "@goldpulse/alerts";
+import type { AlertChannel } from "@goldpulse/alerts";
 import {
   AlertEngine,
   NotificationDispatcher,
   RuleStore,
   SwitchableAlertLog,
   TelegramChannel,
-  defaultPreStaleMs,
 } from "@goldpulse/alerts";
+import {
+  applyRegimeCap,
+  calculateScores,
+  checkRiskAccountLimits,
+  createDefaultStrategyConfig,
+  decisionParamsOf,
+  DecisionService,
+  nearestResistanceLevelAbove,
+  nearestResistanceTop,
+  nearestSupportBottom,
+  nearestSupportLevelBelow,
+  thresholdsOf,
+  weightsOf,
+  type DecisionRunOutput,
+  type OpenPositionInput,
+  type RiskAccountCheckResult,
+  type RiskAccountSource,
+  type ScoreCandle,
+  type ScoreInput,
+} from "@goldpulse/decision";
+import { detectRegime, type Regime, type RegimeInput } from "@goldpulse/regime";
+import { analyzeMtf, mtfRequiredTimeframes, mtfRowFor } from "@goldpulse/mtf";
+import { canUse } from "@goldpulse/licensing";
+import { DEFAULT_RISK_POLICY_PAPER, VN_UTC_OFFSET_MS } from "@goldpulse/risk";
+import {
+  bollingerBandwidth,
+  createOrderBlockZoneTracker,
+  ma9Rsi,
+  percentileRank,
+  rvol,
+  type OrderBlockZone,
+  type OrderBlockZoneTracker,
+} from "@goldpulse/indicators";
 import {
   isPermissionGranted,
   requestPermission,
@@ -60,6 +98,7 @@ import {
   createTelegramCredentialStore,
 } from "@goldpulse/providers/src/credentials.js";
 import { getCredentialStore, isTauriRuntime } from "../credentials/tauriCredentialStore.js";
+import { STRINGS } from "../i18n.js";
 import { useAppStore, readPersistedSourceMode, type SourceMode } from "../store.js";
 import { formatDemoDateLabel, loadDemoCandles } from "./demo-data.js";
 import { openDesktopStorage, type DesktopStorage } from "./sqlite-store.js";
@@ -166,6 +205,17 @@ export interface EngineHandle {
    * + dua vao Hub (bo nho). Spec khong hop le thi throw, khong ghi.
    */
   saveContractSpec(spec: ContractSpec): void;
+  /**
+   * Doi nguon tai khoan rui ro (V11-4b §6, D-59): reset bo dem ngay +
+   * ghi log risk_config_log; candidate PRE dang chay khong bi huy
+   * (Gate danh gia lai o lan chay 1 giay tiep theo). Chi goi tu
+   * Settings — khong goi truc tiep store.setRiskAccountSource.
+   */
+  setRiskAccountSource(source: RiskAccountSource): void;
+  /** Von tu khai cho source manual (USD, > 0); ghi log manual-capital. */
+  setManualCapital(capitalUsd: number): void;
+  /** Von tu khai da luu (null khi chua nhap hoac storage chua mo). */
+  getManualCapital(): number | null;
   onCandlesChanged(cb: () => void): () => void; // goi khi candle:update/close/patched
   /** Snapshot chi bao hien tai cho 1 ma/khung (gia + ATR(14) + cac output). */
   indicatorSnapshot(symbol: string, timeframeMinutes: number): AlertIndicatorSnapshot | null;
@@ -344,6 +394,165 @@ function isTauri(): boolean {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Decision Engine (V11-4b, ADR-0049) — helper thuan, dung chung cho driver.
+// ---------------------------------------------------------------------------
+
+/** Phut cua khung vao lenh ("M9" -> 9, "H1" -> 60, "D1" -> 1440). */
+function tfMinutesOf(timeframe: string): number {
+  return Math.round(timeframeToMs(timeframe) / 60_000);
+}
+
+/** Nhan khung theo phut (60 -> "H1", 240 -> "H4", 1440 -> "D1"). */
+function tfLabelOf(minutes: number): string {
+  if (minutes === 60) return "H1";
+  if (minutes === 240) return "H4";
+  if (minutes === 1440) return "D1";
+  return `M${minutes}`;
+}
+
+/** So huu han hoac null (khong bao gio NaN/Infinity vao ScoreInput). */
+function numOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Fingerprint O(1) cua 1 mang nen (V11-4b, hieu nang): do dai + nen
+ * dau + nen giua + nen cuoi (day du OHLCV + closed). Dung de bo qua
+ * IndicatorEngine.advance() khi mang nen khong doi ke tu lan goi
+ * truoc — advance() chay checksum 2 lan tren toan bo nen dong nen
+ * goi thua rat dat. Khong thay the checksum cua engine (checksum van
+ * chay moi khi advance that su chay, va bat moi thay doi lich su ma
+ * fingerprint bo sot); fingerprint chi tranh goi advance khi chac
+ * chan khong co gi doi: them nen (length), nen chay doi gia tri
+ * (last), cat bot (first/mid), va gap (candle:patched xoa engine).
+ */
+function decisionCandlesFingerprint(candles: readonly Candle[]): string {
+  if (candles.length === 0) return "empty";
+  const first = candles[0] as Candle;
+  const mid = candles[Math.floor(candles.length / 2)] as Candle;
+  const last = candles[candles.length - 1] as Candle;
+  return (
+    `${candles.length}|${first.ts}|${first.c}|${mid.ts}|${mid.c}|` +
+    `${last.ts}|${last.o}|${last.h}|${last.l}|${last.c}|${last.v}|${last.closed === true}`
+  );
+}
+
+/**
+ * EMA tren 1 chuoi so (khop cong thuc ema.ts: seed = SMA(period),
+ * k = 2/(period+1)). Dung cho EMA20(OBV) — OBV khong phai nen nen
+ * khong qua duoc IndicatorEngine.
+ *
+ * `committed` = cac gia tri da dong (theo thu tu thoi gian); `live` =
+ * gia tri cua nen dang chay (neu co) — ap dung 1 buoc EMA nua ma
+ * khong doi trang thai. Seed lay SMA(period) cua `period` gia tri
+ * dau tien trong cua so 200 gia tri gan nhat roi chay tiep — sai so
+ * so voi EMA that (seed tu dau lich su) giam theo (1-k)^n, voi n=180
+ * buoc thi ~1e-8, khong anh huong phep so sanh OBV > EMA20.
+ * Null khi chua du `period` gia tri da dong.
+ */
+function emaOfSeries(
+  committed: readonly (number | null)[],
+  period: number,
+  live: number | null,
+): number | null {
+  if (!Number.isInteger(period) || period < 1) return null;
+  const vals: number[] = [];
+  for (const v of committed) {
+    if (v === null || v === undefined || !Number.isFinite(v)) continue;
+    vals.push(v);
+  }
+  const win = vals.slice(-200);
+  if (win.length < period) return null;
+  const k = 2 / (period + 1);
+  let ema = 0;
+  for (let i = 0; i < period; i++) ema += win[i] as number;
+  ema /= period;
+  for (let i = period; i < win.length; i++) {
+    ema = (win[i] as number) * k + ema * (1 - k);
+  }
+  if (live !== null && Number.isFinite(live)) {
+    ema = live * k + ema * (1 - k);
+  }
+  return ema;
+}
+
+/** Chuoi i18n theo ngon ngu (fallback vi khi thieu key). */
+function decisionStrings(lang: string): Record<string, string> {
+  return lang === "en" ? STRINGS.en : STRINGS.vi;
+}
+
+/**
+ * Cau giai thich F4 (§10.2, nguyen van R5) theo phia + giai doan.
+ * Tra null khi khong phai PRE/CONFIRM.
+ */
+function decisionExplanationFor(
+  side: "BUY" | "SELL",
+  stage: "PRE" | "CONFIRM",
+  lang: string,
+): string | null {
+  const key =
+    stage === "PRE"
+      ? side === "BUY"
+        ? "decision.explanationBuyPre"
+        : "decision.explanationSellPre"
+      : side === "BUY"
+        ? "decision.explanationBuyConfirmed"
+        : "decision.explanationSellConfirmed";
+  const dict = decisionStrings(lang);
+  const v = dict[key];
+  if (typeof v === "string" && v !== "") return v;
+  const fallback = STRINGS.vi[key];
+  return typeof fallback === "string" && fallback !== "" ? fallback : null;
+}
+
+/**
+ * Ly do huy (tieng Viet) cho payload dispatcher — dich ma CANCEL cua
+ * DecisionService sang chu R5 (decision.cancel*). Ma la tra nguyen ma.
+ */
+function decisionCancelReasonVi(code: string | null): string | null {
+  if (code === null) return null;
+  const dict = STRINGS.vi;
+  const key =
+    code === "SCORE_DROP"
+      ? "decision.cancelScoreDrop"
+      : code === "GATE_DATA"
+        ? "decision.cancelGateData"
+        : code === "RR_FAILED"
+          ? "decision.cancelRrFailed"
+          : code === "MTF_CONFLICT"
+            ? "decision.cancelMtfConflict"
+            : code === "RISK_DAILY_LOSS"
+              ? "decision.cancelRiskDailyLoss"
+              : code === "RISK_OPEN_EXPOSURE"
+                ? "decision.cancelRiskOpenExposure"
+                : code === "RISK_DRAWDOWN"
+                  ? "decision.cancelRiskDrawdown"
+                  : code === "RISK_MAX_POSITIONS"
+                    ? "decision.cancelRiskMaxPositions"
+                    : null;
+  if (key === null) return code;
+  const v = dict[key];
+  return typeof v === "string" && v !== "" ? v : code;
+}
+
+/** Nhan tai khoan rui ro (R5 §2.4, nguyen van) theo nguon. */
+function riskAccountLabel(source: RiskAccountSource, lang: string): string {
+  const dict = decisionStrings(lang);
+  const key =
+    source === "paper"
+      ? "risk.sourcePaper"
+      : source === "manual"
+        ? "risk.sourceManual"
+        : source === "mt5"
+          ? "risk.sourceMt5"
+          : "risk.sourceNone";
+  const v = dict[key];
+  if (typeof v === "string" && v !== "") return v;
+  const fallback = STRINGS.vi[key];
+  return typeof fallback === "string" && fallback !== "" ? fallback : source;
+}
+
 class Engine implements EngineHandle {
   readonly hub: MarketDataHub;
   readonly bus = new EventBus();
@@ -358,6 +567,55 @@ class Engine implements EngineHandle {
   private syncChain: Promise<void> = Promise.resolve();
   private lastSyncKey = "";
   private disposed = false;
+  // --- Decision Engine (V11-4b, ADR-0049) ---
+  /** Cau hinh chien luoc duy nhat o desktop: mac dinh v1.2.0 (chua co UI sua weights/thresholds — xem ADR-0049). */
+  private readonly decisionConfig = createDefaultStrategyConfig(
+    "default",
+    "Mặc định v1.2.0",
+    Date.now(),
+  );
+  private readonly decisionService = new DecisionService(this.decisionConfig);
+  /** IndicatorEngine rieng cua driver, theo `${symbol}|${tf}|${defId}|${paramsJson}`. */
+  private readonly decisionEngines = new Map<string, IndicatorEngine>();
+  /** Fingerprint mang nen o lan advance gan nhat cua tung engine (xem decisionCandlesFingerprint). */
+  private readonly decisionEngineFingerprints = new Map<string, string>();
+  /** Chuoi diem cua tung engine (cap 600 diem moi nhat) — dung cho percentile + OBV EMA20 + MACD prev. */
+  private readonly decisionEngineSeries = new Map<
+    string,
+    { time: number; closed: boolean; values: Record<string, number | null> }[]
+  >();
+  /** Rule gia cua Dispatcher cho decision events, theo `${symbol}|${tf}|${side}` (khong ghi vao store). */
+  private readonly decisionRules = new Map<string, AlertRule>();
+  /** Moc dong (ts + tfMs) cua nen vao lenh da dong gan nhat ma driver da thay, theo `${symbol}|${tf}`. */
+  private readonly decisionLastClosedTs = new Map<string, number>();
+  /** Ket qua lan chay Decision gan nhat theo symbol (panel doc). */
+  private readonly decisionLastRun = new Map<
+    string,
+    {
+      output: DecisionRunOutput;
+      entryTfMinutes: number;
+      setupRegime: Regime | null;
+      trendRegime: Regime | null;
+      mtfConflict: { tfLabel: string; dir: "up" | "down"; side: "BUY" | "SELL" } | null;
+      hysteresisApplied: boolean;
+      explanation: string | null;
+    }
+  >();
+  /** Cache regime HTF theo `${symbol}|${tf}` — tinh lai chi khi nen HTF dong moi (thiet ke §2). */
+  private readonly decisionHtfRegime = new Map<string, { closeTs: number; regime: Regime }>();
+  /** Tracker vung order-block tang dan theo `${symbol}|${tf}` (D-57) — chi step nen moi, khong replay lich su (xem order-block.ts). */
+  private readonly decisionZoneTrackers = new Map<string, OrderBlockZoneTracker>();
+  /**
+   * true khi Hub vua va gap (candle:patched) — nen cu da doi gia tri
+   * nen tracker phai reset + replay o lan goi sau (neu khong, vung
+   * tinh tu nen cu se sai).
+   */
+  private decisionZonesDirty = false;
+  /** Dinh von (peak equity) da thay theo nguon — ghi DB chi khi dinh moi tang. */
+  private readonly decisionRiskPeak = new Map<string, number>();
+  /** Records/plan chua ghi duoc vi storage chua mo (flush o initStorage). */
+  private readonly decisionPendingRecords: DecisionEventRecord[] = [];
+  private readonly decisionPendingPlans: TradePlanRecord[] = [];
   // ---- Canh bao GD4 (nhom D) ----
   /**
    * Nhat ky dung chung cho AlertEngine + Dispatcher (nhom B).
@@ -447,10 +705,17 @@ class Engine implements EngineHandle {
       senders: {
         popup: (e) => {
           const store = useAppStore.getState();
-          const rule = store.rules.find((r) => r.id === e.ruleId);
+          // V11-4b: rule gia cua Decision khong co trong store —
+          // fallback vao decisionRules (chi dung de dinh dang + gui).
+          const rule =
+            store.rules.find((r) => r.id === e.ruleId) ?? this.decisionRules.get(e.ruleId);
           if (!rule) throw new Error("rule not found");
-          // V11-3 §4.4: popup canh bao dieu kien = xanh (kind "condition").
-          store.setNotice(formatAlertPopup(e, rule), "condition");
+          // V11-3 §4.4: popup canh bao dieu kien = xanh (kind "condition");
+          // V11-4b: decision PRE = vang (kind "decision").
+          store.setNotice(
+            formatAlertPopup(e, rule),
+            e.kind === "decision" ? "decision" : "condition",
+          );
         },
         sound: (e) => {
           const store = useAppStore.getState();
@@ -463,7 +728,9 @@ class Engine implements EngineHandle {
         },
         toast: async (e) => {
           const store = useAppStore.getState();
-          const rule = store.rules.find((r) => r.id === e.ruleId);
+          // V11-4b: fallback rule gia cua Decision nhu popup.
+          const rule =
+            store.rules.find((r) => r.id === e.ruleId) ?? this.decisionRules.get(e.ruleId);
           if (!rule) throw new Error("rule not found");
           const ok = await this.sendToast(
             `GoldPulse — Cảnh báo ${alertStageLabel(e.stage)}`,
@@ -493,7 +760,19 @@ class Engine implements EngineHandle {
       this.bus.on("diagnostic", (p) => this.persistDiagnostic(p)),
       this.bus.on("candle:update", () => this.notifyCandlesChanged()),
       this.bus.on("candle:close", () => this.notifyCandlesChanged()),
-      this.bus.on("candle:patched", () => this.notifyCandlesChanged()),
+      this.bus.on("candle:patched", () => {
+        this.notifyCandlesChanged();
+        // V11-4b: Hub vua va gap — nen cu da doi gia tri: tracker
+        // order-block phai reset + replay, cache regime HTF phai xoa
+        // (ts HTF dong gan nhat suy tu nen M1 co the khong con dung).
+        this.decisionZonesDirty = true;
+        this.decisionHtfRegime.clear();
+        // V11-4b: lich su nen da doi — engine chi bao phai replay tu
+        // dau (fingerprint cu khong con dung; xoa ca series cache).
+        this.decisionEngines.clear();
+        this.decisionEngineSeries.clear();
+        this.decisionEngineFingerprints.clear();
+      }),
       // V11-3 §4.2: nen dong -> lam moi Decision Panel (cung timer 1s).
       this.bus.on("candle:close", () => this.refreshDecisionPanels()),
       // Canh bao GD6 (nhom C): luu nen M1 da dong vao kho ben (chi live).
@@ -550,6 +829,10 @@ class Engine implements EngineHandle {
     this.storage = storage;
     // GD8: kho execution mo cung storage (ca ban ben lan fallback bo nho).
     this.initExecutionService();
+    // V11-4b: tao dong risk_accounts mac dinh + ghi cac decision_events
+    // da cho doi tu truoc khi storage mo xong.
+    this.ensureRiskAccountRows();
+    this.flushPendingDecisionRecords();
     if (!storage.durable) return;
     migrateCandleStore(this.candleStore, storage.candles);
     this.alertLog.switchTo(storage.alertLog);
@@ -770,6 +1053,9 @@ class Engine implements EngineHandle {
     const paperPolicy = execState.policies?.PAPER ?? null;
     const spec = this.hub.contractSpec(symbol);
     const usableSpec = this.hub.usableContractSpec(symbol, now);
+    // V11-4b: ket qua Decision lan chay gan nhat (runDecision da chay
+    // truoc khi build view — xem refreshDecisionPanels).
+    const lastRun = this.decisionLastRun.get(symbol);
     // Hotfix WS (ADR-0050): dong breaker chi hien khi provider dang
     // o trang thai "circuit-open" (tham do mo socket thi status ve
     // "connected" — khong hien "tam dung" trong luc dang tham do).
@@ -798,7 +1084,43 @@ class Engine implements EngineHandle {
       lastWsClose: src.lastWsClose,
       circuitBreaker,
       marketClosed: src.marketClosed,
-      decision: "WAIT",
+      // V11-4b: dien cac truong Decision tu lan chay gan nhat
+      // (decisionLastRun); chua chay thi WAIT + null (khong mock).
+      decision: lastRun?.output.result.decision ?? "WAIT",
+      buyScore: lastRun?.output.result.buyScore ?? null,
+      sellScore: lastRun?.output.result.sellScore ?? null,
+      breakdownBuy: lastRun?.output.result.breakdownBuy ?? null,
+      breakdownSell: lastRun?.output.result.breakdownSell ?? null,
+      breakdownAllowed: this.isProFull(),
+      applicableGroups: lastRun?.output.result.applicableGroups ?? [],
+      regime: {
+        entry: lastRun?.output.result.regime ?? null,
+        setup: lastRun?.setupRegime ?? null,
+        trend: lastRun?.trendRegime ?? null,
+      },
+      reasons: lastRun?.output.result.reasons ?? [],
+      invalidation: lastRun?.output.result.invalidation ?? null,
+      tradePlan: lastRun?.output.plan ?? null,
+      explanation: lastRun?.explanation ?? null,
+      setupState:
+        lastRun === undefined
+          ? "NONE"
+          : lastRun.output.machineState === "PRE"
+            ? "PRE"
+            : lastRun.output.machineState === "CONFIRMED"
+              ? "CONFIRMED"
+              : "NONE",
+      hysteresisApplied: lastRun?.hysteresisApplied ?? false,
+      mtfConflict: lastRun?.mtfConflict ?? null,
+      riskAccount: (() => {
+        const rs = this.decisionRiskState(symbol, now);
+        return {
+          source: rs.source,
+          label: rs.label,
+          warning: rs.warning,
+          enforced: rs.enforced,
+        };
+      })(),
       dataQuality:
         quality === null
           ? null
@@ -880,6 +1202,1163 @@ class Engine implements EngineHandle {
     };
   }
 
+  // ==========================================================================
+  // Decision Engine driver (V11-4b, ADR-0049 §10)
+  // ==========================================================================
+
+  /** D-22: staleMs cho AlertEngine lay tu StrategyConfig (thay defaultPreStaleMs). */
+  private decisionStaleMsFor(symbol: string): number {
+    const params = decisionParamsOf(this.decisionConfig);
+    return GOLD_SYMBOLS.has(symbol) ? params.preStaleMs.gold : params.preStaleMs.crypto;
+  }
+
+  /**
+   * "Pro Full" theo D-64: khong co feature decision.* trong licensing
+   * (khong duoc sua packages/licensing) nen dung "scanner.realtime" —
+   * feature Pro Full hien co — lam dai dien. Khi tach tang
+   * pro-execution/pro-full o v2.0 GĐ1 (Q2) thi thay bang feature
+   * decision rieng. Day la phep doc quyen chi hien thi/cuong che
+   * (khong phai hanh dong dat lenh) nen khong ghi audit; cong rui ro
+   * van ap dung cho ca admin (GD7: admin bypass license, khong
+   * bypass cong rui ro/an toan).
+   */
+  private isProFull(): boolean {
+    try {
+      return canUse("scanner.realtime", loadLicenseState(), loadSessionState(), Date.now()).allowed;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Chuoi diem cua 1 chi bao cho 1 ma/khung (tang dan, cache theo
+   * engine). advance() chi tra diem moi/thay doi nen driver giu lai
+   * chuoi (cap 600 diem) de tinh percentile, OBV EMA20, MACD prev.
+   */
+  private decisionIndicatorSeries(
+    symbol: string,
+    tfMinutes: number,
+    defId: string,
+    params: Record<string, number | string>,
+    candles: readonly Candle[],
+  ): { time: number; closed: boolean; values: Record<string, number | null> }[] {
+    const key = `${symbol}|${tfMinutes}|${defId}|${JSON.stringify(params)}`;
+    const def = getDef(defId) as unknown as
+      IndicatorDef<Record<string, number | string>> | undefined;
+    if (!def) return [];
+    // Fingerprint O(1) cua mang nen: neu giong lan advance truoc thi
+    // bo qua advance() (advance chay checksum 2 lan tren toan bo nen
+    // dong — dat nhat khi runDecision goi cung engine 2 lan / lan chay:
+    // regime inputs roi khoi chi bao). An toan vi lich su chi doi bang
+    // 3 cach: them nen moi (length doi), nen chay doi gia tri (last
+    // doi), va gap (candle:patched — xoa engine, xem subscription).
+    // Cat bot lich su doi firstTs/mid; doi khung/ma doi key.
+    const cachedSeries = this.decisionEngineSeries.get(key);
+    const fp = decisionCandlesFingerprint(candles);
+    if (cachedSeries !== undefined && this.decisionEngineFingerprints.get(key) === fp) {
+      return cachedSeries;
+    }
+    let engine = this.decisionEngines.get(key);
+    if (!engine) {
+      engine = createIndicatorEngine(def, { ...params });
+      this.decisionEngines.set(key, engine);
+    }
+    const { points } = engine.advance(candles);
+    this.decisionEngineFingerprints.set(key, fp);
+    // closed cua 1 diem suy truc tiep tu nen cuoi: diem chi co the la
+    // nen chay (time == ts nen cuoi + chua dong -> closed=false) hoac
+    // nen da dong (closed=true) — khong can Map tra cuu O(n) nhu truoc
+    // (xay Map 1440 entry moi lan goi chi de tra 1-2 diem la phan lon
+    // chi phi merge: do duoc 4,1s / 21376 lan goi).
+    const lastCandle = candles.length > 0 ? (candles[candles.length - 1] as Candle) : null;
+    let series = this.decisionEngineSeries.get(key) ?? [];
+    for (const p of points) {
+      const closed =
+        lastCandle !== null && p.time === lastCandle.ts ? lastCandle.closed === true : true;
+      const last = series[series.length - 1];
+      if (last !== undefined && last.time === p.time) {
+        last.values = { ...p.values };
+        last.closed = closed;
+      } else {
+        series.push({ time: p.time, closed, values: { ...p.values } });
+      }
+    }
+    // Lich su bi cat bot (doi khung/ma, patch) -> bo diem cu hon nen dau tien.
+    // Chi filter khi that su co diem cu (truoc day filter 600 diem moi lan goi).
+    const firstTs = candles.length > 0 ? (candles[0] as Candle).ts : null;
+    if (firstTs !== null && series.length > 0 && (series[0] as { time: number }).time < firstTs) {
+      series = series.filter((p) => p.time >= firstTs);
+    }
+    if (series.length > 600) series = series.slice(-600);
+    this.decisionEngineSeries.set(key, series);
+    return series;
+  }
+
+  private decisionSeriesLastValue(
+    series: readonly { values: Record<string, number | null> }[],
+    outputKey: string,
+  ): number | null {
+    const last = series[series.length - 1];
+    if (!last) return null;
+    return numOrNull(last.values[outputKey]);
+  }
+
+  private decisionSeriesValues(
+    series: readonly { values: Record<string, number | null> }[],
+    outputKey: string,
+  ): (number | null)[] {
+    return series.map((p) => numOrNull(p.values[outputKey]));
+  }
+
+  private decisionIndicatorValue(
+    symbol: string,
+    tfMinutes: number,
+    defId: string,
+    params: Record<string, number | string>,
+    candles: readonly Candle[],
+    outputKey: string,
+  ): number | null {
+    const series = this.decisionIndicatorSeries(symbol, tfMinutes, defId, params, candles);
+    return this.decisionSeriesLastValue(series, outputKey);
+  }
+
+  /**
+   * Dau vao Regime detector cho 1 khung (entry hoac HTF). `close` la
+   * gia dong cua nen DA DONG gan nhat (khong phai gia live).
+   */
+  private decisionRegimeInputs(
+    symbol: string,
+    tfMinutes: number,
+    candles: readonly Candle[],
+    close: number | null,
+    spread: number | null,
+  ): {
+    regime: Regime;
+    confidence: number | null;
+    atr14: number | null;
+  } {
+    const ema50 = this.decisionIndicatorValue(
+      symbol,
+      tfMinutes,
+      "ema",
+      { period: 50 },
+      candles,
+      "value",
+    );
+    const ema200 = this.decisionIndicatorValue(
+      symbol,
+      tfMinutes,
+      "ema",
+      { period: 200 },
+      candles,
+      "value",
+    );
+    const adxSeries = this.decisionIndicatorSeries(
+      symbol,
+      tfMinutes,
+      "adx",
+      { period: 14, threshold: 20 },
+      candles,
+    );
+    const adx14 = this.decisionSeriesLastValue(adxSeries, "adx");
+    const diPlus = this.decisionSeriesLastValue(adxSeries, "plusDi");
+    const diMinus = this.decisionSeriesLastValue(adxSeries, "minusDi");
+    const atrSeries = this.decisionIndicatorSeries(
+      symbol,
+      tfMinutes,
+      "atr",
+      { period: 14 },
+      candles,
+    );
+    const atr14 = this.decisionSeriesLastValue(atrSeries, "value");
+    const atrPercentile = percentileRank(this.decisionSeriesValues(atrSeries, "value"), 100);
+    const bbSeries = this.decisionIndicatorSeries(
+      symbol,
+      tfMinutes,
+      "bollinger",
+      { period: 20, stdDev: 2 },
+      candles,
+    );
+    const bbBandwidths = bbSeries.map((p) =>
+      bollingerBandwidth(
+        numOrNull(p.values["upper"]),
+        numOrNull(p.values["middle"]),
+        numOrNull(p.values["lower"]),
+      ),
+    );
+    const bbPercentile = percentileRank(bbBandwidths, 100);
+    const input: RegimeInput = {
+      close,
+      ema50,
+      ema200,
+      adx14,
+      diPlus,
+      diMinus,
+      atrPercentile,
+      bollingerBandwidthPercentile: bbPercentile,
+      spread,
+      atr14,
+    };
+    const { regime, confidence } = detectRegime(input);
+    return { regime, confidence, atr14 };
+  }
+
+  /** Regime 1 khung HTF — tinh lai chi khi nen HTF dong moi (thiet ke §2). */
+  private decisionHtfRegimeFor(
+    symbol: string,
+    tfMinutes: number,
+    spread: number | null,
+    /** Cuoi nen vao lenh dong gan nhat (ts + do dai khung vao lenh). */
+    closedThroughMs: number,
+  ): Regime | null {
+    const key = `${symbol}|${tfMinutes}`;
+    const tfMs = tfMinutes * 60_000;
+    // Nen HTF dong gan nhat: bucket truoc bucket chua dong hien tai.
+    // Tap nen HTF dong chi doi khi 1 nen HTF dong moi nen neu ts nay
+    // trung cache thi tra ngay, KHONG aggregate Hub (hub.candles gop
+    // toan bo M1 moi lan goi — 2 lan / runDecision). Dung khi bucket
+    // HTF can lich epoch (Hub gop theo epoch) va M1 lien tuc; nen cu
+    // bi va (candle:patched) thi cache da bi xoa (xem subscription).
+    const lastHtfCloseTs = Math.floor(closedThroughMs / tfMs) * tfMs - tfMs;
+    const cached = this.decisionHtfRegime.get(key);
+    if (lastHtfCloseTs > 0 && cached && cached.closeTs === lastHtfCloseTs) {
+      return cached.regime;
+    }
+    const candles = this.hub.candles(symbol, tfMinutes).filter((c) => c.closed === true);
+    if (candles.length === 0) return null;
+    const last = candles[candles.length - 1] as Candle;
+    if (cached && cached.closeTs === last.ts) return cached.regime;
+    const { regime } = this.decisionRegimeInputs(symbol, tfMinutes, candles, last.c, spread);
+    this.decisionHtfRegime.set(key, { closeTs: last.ts, regime });
+    return regime;
+  }
+
+  /**
+   * Vung order-block (D-57) — tracker tang dan: chi step nen dong moi
+   * ke tu lan goi truoc (khong replay lich su). Reset + replay tu dau
+   * khi: lich su bi cat/reset (khong thay nen cuoi da nap), hoac Hub
+   * vua va gap (candle:patched — nen cu da doi gia tri).
+   */
+  private decisionZonesFor(
+    symbol: string,
+    tfMinutes: number,
+    closedCandles: readonly Candle[],
+  ): { buy: OrderBlockZone[]; sell: OrderBlockZone[] } {
+    const key = `${symbol}|${tfMinutes}`;
+    let tracker = this.decisionZoneTrackers.get(key);
+    if (!tracker) {
+      tracker = createOrderBlockZoneTracker({ displacementAtr: 1.5 });
+      this.decisionZoneTrackers.set(key, tracker);
+    }
+    if (this.decisionZonesDirty) {
+      tracker.reset();
+      this.decisionZonesDirty = false;
+    }
+    const lastFedTs = tracker.lastTs();
+    let startIdx = 0;
+    if (lastFedTs > 0) {
+      const idx = closedCandles.findIndex((c) => c.ts === lastFedTs);
+      if (idx === -1) {
+        // Lich su bi cat/reset — replay tu dau.
+        tracker.reset();
+      } else {
+        startIdx = idx + 1;
+      }
+    }
+    for (let i = startIdx; i < closedCandles.length; i++) {
+      tracker.add(closedCandles[i] as Candle);
+    }
+    return tracker.zones();
+  }
+
+  /** Gia hien tai cua 1 ma (tick moi nhat, fallback gia dong nen M1 cuoi). */
+  private decisionCurrentPrice(symbol: string): number | null {
+    const tick = this.lastTickPrice.get(symbol);
+    if (tick !== undefined && Number.isFinite(tick)) return tick;
+    const m1 = this.hub.candles(symbol, 1);
+    const last = m1[m1.length - 1];
+    return last ? last.c : null;
+  }
+
+  /** Vi the mo -> OpenPositionInput; vi the thieu spec thi bo qua + bao co (khong bia rui ro). */
+  private decisionOpenPositions(
+    positions: readonly {
+      symbol: string;
+      entry: number;
+      stopLoss: number | null;
+      size: number;
+    }[],
+  ): { list: OpenPositionInput[]; missingSpec: boolean } {
+    const list: OpenPositionInput[] = [];
+    let missingSpec = false;
+    for (const p of positions) {
+      const spec = this.hub.contractSpec(p.symbol);
+      if (spec === null) {
+        missingSpec = true;
+        continue;
+      }
+      list.push({
+        entry: p.entry,
+        stopLoss: p.stopLoss,
+        size: p.size,
+        tickSize: spec.tickSize,
+        tickValue: spec.tickValue,
+      });
+    }
+    return { list, missingSpec };
+  }
+
+  /**
+   * Trang thai tai khoan rui ro cho Gate cong 7 + panel (§6).
+   * - paper: equity = PaperAccount, lo ngay = DailyLossTracker cua
+   *   ExecutionService, vi the mo = PositionTracker.
+   * - manual: equity = von nhap + Σ P&L dong (journal, isPaper=false)
+   *   + Σ P&L noi cua vi the mo (gia hien tai; thieu spec -> 0, ghi
+   *   ADR); lo ngay theo cong thuc DailyLossTracker (realized hom nay
+   *   theo gio VN + floating am); dayStartEquity = von + P&L dong
+   *   truoc 00:00 hom nay (xap xi — khong biet P&L noi luc 00:00,
+   *   ghi ADR).
+   * - mt5: Gate coi nhu none (warning MT5); none: cong tat.
+   * - Size van can equity khi source none/mt5 -> dung von Paper lam
+   *   co so tinh size (cong rui ro tat, chi hien thi) — ghi ADR.
+   */
+  private decisionRiskState(
+    symbol: string,
+    nowMs: number,
+  ): {
+    source: RiskAccountSource;
+    equity: number;
+    riskPct: number;
+    risk: RiskAccountCheckResult | null;
+    spec: ContractSpec | null;
+    label: string;
+    warning: string | null;
+    enforced: boolean;
+  } {
+    const lang = useAppStore.getState().language;
+    const source = useAppStore.getState().riskAccountSource;
+    const execState = useExecutionStore.getState();
+    const policy = execState.policies?.PAPER ?? DEFAULT_RISK_POLICY_PAPER;
+    const riskPct = policy.riskPct;
+    const specRaw = this.hub.contractSpec(symbol);
+    const spec =
+      specRaw !== null && isSpecConfirmedForSizing(specRaw, DEFAULT_CONTRACT_SPEC_MAX_AGE_MS, nowMs)
+        ? specRaw
+        : null;
+    const enforced = (source === "paper" || source === "manual") && this.isProFull();
+    const label = riskAccountLabel(source, lang);
+
+    // Co so tinh size khi khong co tai khoan rui ro (none/mt5): von Paper.
+    const paperEquity =
+      this.executionService?.getPaperAccount().equity ?? DEFAULT_PAPER_CAPITAL_USD;
+
+    let equity = paperEquity;
+    let dailyLossUsd = 0;
+    let dayStartEquity = paperEquity;
+    let openPositions: OpenPositionInput[] = [];
+    let missingSpecPositions = false;
+    let manualCapital = 0;
+
+    const row = this.storage?.riskAccounts.getRiskAccount(source) ?? null;
+
+    if (source === "paper" && this.executionService !== null) {
+      const account = this.executionService.getPaperAccount();
+      equity = account.equity;
+      const dl = this.executionService.getDailyLossState();
+      dailyLossUsd = dl.used;
+      dayStartEquity = dl.dayStartEquity;
+      const mapped = this.decisionOpenPositions(
+        execState.positions.map((p) => ({
+          symbol: p.symbol,
+          entry: p.priceOpen,
+          stopLoss: p.stopLoss,
+          size: p.volume,
+        })),
+      );
+      openPositions = mapped.list;
+      missingSpecPositions = mapped.missingSpec;
+    } else if (source === "manual") {
+      const capital = row?.capitalUsd ?? 0;
+      manualCapital = capital;
+      const trades = execState.journalTrades.filter((t) => t.isPaper === false);
+      const closed = trades.filter((t) => t.exitTs !== null);
+      const open = trades.filter((t) => t.exitTs === null);
+      const dayStartMs =
+        Math.floor((nowMs + VN_UTC_OFFSET_MS) / 86_400_000) * 86_400_000 - VN_UTC_OFFSET_MS;
+      let unrealized = 0;
+      let floating = 0;
+      const mapped = this.decisionOpenPositions(
+        open.map((t) => ({
+          symbol: t.symbol,
+          entry: t.entryPrice,
+          stopLoss: t.sl,
+          size: t.volume,
+        })),
+      );
+      openPositions = mapped.list;
+      missingSpecPositions = mapped.missingSpec;
+      for (const t of open) {
+        const specT = this.hub.contractSpec(t.symbol);
+        const price = this.decisionCurrentPrice(t.symbol);
+        if (specT === null || price === null || specT.tickSize <= 0) continue;
+        const dir = t.side === "BUY" ? 1 : -1;
+        const pnl = ((dir * (price - t.entryPrice)) / specT.tickSize) * specT.tickValue * t.volume;
+        unrealized += pnl;
+        floating += pnl;
+      }
+      const closedPnl = closed.reduce((sum, t) => sum + (t.pnl ?? 0), 0);
+      equity = capital + closedPnl + unrealized;
+      const closedBeforeToday = closed
+        .filter((t) => (t.exitTs as number) < dayStartMs)
+        .reduce((sum, t) => sum + (t.pnl ?? 0), 0);
+      dayStartEquity = capital + closedBeforeToday;
+      const realizedToday = closed
+        .filter((t) => (t.exitTs as number) >= dayStartMs)
+        .reduce((sum, t) => sum + (t.pnl ?? 0), 0);
+      dailyLossUsd = -realizedToday + Math.max(0, -floating);
+    }
+
+    // Dinh von: max(dinh da luu, von hien tai); manual lay tu von nhap,
+    // khong lay dinh tu von Paper.
+    const basePeak =
+      row !== null ? row.peakEquityUsd : source === "manual" ? manualCapital : equity;
+    const peakEquity = Math.max(basePeak, equity);
+
+    // Cap nhat dinh von (chi ghi DB khi dinh moi tang).
+    if ((source === "paper" || source === "manual") && row !== null) {
+      const knownPeak = this.decisionRiskPeak.get(source) ?? row.peakEquityUsd;
+      if (peakEquity > knownPeak) {
+        this.decisionRiskPeak.set(source, peakEquity);
+        try {
+          this.storage?.riskAccounts.saveRiskAccount({
+            source,
+            capitalUsd: row.capitalUsd,
+            peakEquityUsd: peakEquity,
+            updatedAt: nowMs,
+          });
+        } catch {
+          // Ghi dinh von loi thi bo qua — khong vo Decision.
+        }
+      } else {
+        this.decisionRiskPeak.set(source, knownPeak);
+      }
+    }
+
+    const risk =
+      source === "paper" || source === "manual"
+        ? checkRiskAccountLimits({
+            source,
+            equity,
+            peakEquity,
+            dailyLossUsd,
+            dayStartEquity,
+            openPositions,
+            policy,
+          })
+        : checkRiskAccountLimits({
+            source,
+            equity,
+            peakEquity,
+            dailyLossUsd: 0,
+            dayStartEquity: equity,
+            openPositions: [],
+            policy,
+          });
+    let warning = risk.warning;
+    if (missingSpecPositions) {
+      const suffix =
+        lang === "vi"
+          ? "có vị thế mở chưa có thông số hợp đồng — tổng rủi ro có thể tính thiếu"
+          : "some open positions have no contract specs — total risk may be understated";
+      warning = warning === null ? suffix : `${warning} ${suffix}`;
+    }
+    return { source, equity, riskPct, risk, spec, label, warning, enforced };
+  }
+
+  /**
+   * Rule gia cho decision events (§10.3): KHONG ghi vao store (de
+   * AlertEngine khoi danh gia no) — chi de popup/toast sender tim
+   * duoc rule khi Dispatcher gui. Kênh = hop cac kênh cua rule dieu
+   * kien dang bat cua ma do, mac dinh ["popup", "toast"].
+   */
+  private decisionRuleFor(symbol: string, timeframe: string, side: "BUY" | "SELL"): AlertRule {
+    const key = `${symbol}|${timeframe}|${side}`;
+    const store = useAppStore.getState();
+    const channels = new Set<AlertChannel>();
+    for (const r of store.rules) {
+      if (r.symbol === symbol && r.enabled) {
+        for (const c of r.channels) channels.add(c);
+      }
+    }
+    const list: AlertChannel[] = channels.size > 0 ? [...channels] : ["popup", "toast"];
+    const existing = this.decisionRules.get(key);
+    if (existing && JSON.stringify(existing.channels) === JSON.stringify(list)) {
+      return existing;
+    }
+    const rule: AlertRule = {
+      id: `decision:${key}`,
+      name: `Thiết lập ${side === "BUY" ? "MUA" : "BÁN"} ${symbol} (${timeframe})`,
+      enabled: true,
+      symbol,
+      timeframe,
+      side,
+      leadTimeSec: 60,
+      stabilitySec: 3,
+      logic: "AND",
+      conditions: [],
+      channels: list,
+      cooldownBars: 0,
+    };
+    this.decisionRules.set(key, rule);
+    return rule;
+  }
+
+  /** Ghi records + plan cua 1 lan chay vao decision_events (SQLite, fallback cho doi storage mo). */
+  private persistDecisionOutput(output: DecisionRunOutput): void {
+    const store = this.storage?.decisionEvents;
+    for (const record of output.records) {
+      if (store) {
+        try {
+          store.saveDecisionEvent(record);
+        } catch {
+          // Ghi event loi thi bo qua — khong vo Decision.
+        }
+      } else {
+        this.decisionPendingRecords.push(record);
+      }
+    }
+    const plan = output.plan;
+    if (plan !== null) {
+      const record: TradePlanRecord = {
+        id: plan.id,
+        decisionId: plan.decisionId,
+        side: plan.side,
+        entry: plan.entry,
+        sl: plan.sl,
+        tp1: plan.tp1,
+        tp2: plan.tp2,
+        rr: plan.rr,
+        riskAmount: plan.riskAmount,
+        size: plan.size,
+        sizeMissingReason: plan.sizeMissingReason,
+        invalidation: plan.invalidation,
+        expiryTs: plan.expiryTs,
+        assumptions: {
+          spreadUsd: plan.assumptions.spreadUsd,
+          slippageUsd: plan.assumptions.slippageUsd,
+          feeUsd: plan.assumptions.feeUsd,
+          method: plan.assumptions.method,
+          spreadNote: plan.assumptions.spreadNote,
+        },
+        strategyVersion: plan.strategyVersion,
+      };
+      if (store) {
+        try {
+          store.saveTradePlan(record);
+        } catch {
+          // Ghi plan loi thi bo qua — khong vo Decision.
+        }
+      } else {
+        this.decisionPendingPlans.push(record);
+      }
+    }
+  }
+
+  /**
+   * Phat thong bao PRE/CONFIRM/CANCEL qua Dispatcher (producer §10.3).
+   * Ghi vao alertLog + store truoc khi dispatch (giong onAlertBus) de
+   * nhat ky + popup/toast dong bo. WAIT/NO_TRADE/INSUFFICIENT_DATA
+   * khong gui (service chi emit khi chuyen trang thai).
+   */
+  private async emitDecisionEvents(
+    output: DecisionRunOutput,
+    symbol: string,
+    entryTfLabel: string,
+    price: number,
+    timeToCloseMs: number,
+    nowMs: number,
+  ): Promise<void> {
+    if (output.emitted.length === 0) return;
+    const store = useAppStore.getState();
+    for (const ev of output.emitted) {
+      const rule = this.decisionRuleFor(symbol, entryTfLabel, ev.side);
+      const stage = ev.kind;
+      const score = ev.side === "BUY" ? output.result.buyScore : output.result.sellScore;
+      const payload: Record<string, string | number | boolean> = {};
+      if (score !== null) {
+        if (ev.side === "BUY") payload["buyScore"] = score;
+        else payload["sellScore"] = score;
+      }
+      if (stage === "PRE" || stage === "CONFIRM") {
+        const explanation = decisionExplanationFor(ev.side, stage, "vi");
+        if (explanation !== null) payload["explanation"] = explanation;
+        if (ev.plan !== null) {
+          payload["tradeEntry"] = ev.plan.entry;
+          payload["tradeSl"] = ev.plan.sl;
+          payload["tradeTp"] = ev.plan.tp1;
+          payload["tradeRr"] = ev.plan.rr;
+        }
+        if (stage === "PRE") {
+          // R5 §3.4: PRE ghi "còn N giây tới khi nến đóng".
+          payload["remainingSec"] = Math.max(0, Math.round(timeToCloseMs / 1000));
+        }
+      } else {
+        const reason = decisionCancelReasonVi(ev.code);
+        if (reason !== null) payload["cancelReason"] = reason;
+      }
+      const event: AlertEvent = {
+        id: `decision:${symbol}|${entryTfLabel}|${ev.side}|${stage}|${nowMs}`,
+        ruleId: rule.id,
+        stage,
+        kind: "decision",
+        barTs: nowMs,
+        firedAt: nowMs,
+        price,
+        deliveredChannels: [],
+        payload,
+      };
+      // Ghi log truoc khi dispatch (Dispatcher chi markDelivered).
+      this.alertLog.add({ ...event, deliveredChannels: [] });
+      store.recordAlertEvent({ ...event, deliveredChannels: [] });
+      await this.dispatcher.dispatch(event, rule);
+      // Ghi chu: payload thong bao luon dung cau R5 tieng Viet
+      // (Dispatcher dinh dang tieng Viet); explanation cho panel lay
+      // theo ngon ngu hien tai — xem decisionExplanationFor(lang).
+      this.syncAlertStore();
+    }
+  }
+
+  /**
+   * Lan chay Decision cho ma cua o dang chon (timer 1 giay + luc dong
+   * nen). Ghi decision_events + phat thong bao + luu ket qua cho panel.
+   * Khong throw: loi o 1 buoc thi bo lan chay nay, giu ket qua cu.
+   */
+  private runDecision(symbol: string): void {
+    if (this.disposed) return;
+    try {
+      this.runDecisionInner(symbol);
+    } catch (err) {
+      console.warn("[Decision] lan chay loi, giu ket qua cu:", err);
+    }
+  }
+
+  private runDecisionInner(symbol: string): void {
+    const store = useAppStore.getState();
+    const visible = store.cells.slice(0, store.layout);
+    const cell = visible.find((c) => c.symbol === symbol);
+    if (!cell) return;
+    if (!this.running.has(symbol)) return;
+    const entryTfMinutes = tfMinutesOf(cell.timeframe);
+    const entryTfLabel = cell.timeframe;
+    const now = this.nowMs(symbol);
+    const entryCandles = this.hub.candles(symbol, entryTfMinutes);
+    if (entryCandles.length === 0) return;
+    const closed = entryCandles.filter((c) => c.closed === true);
+    const running = entryCandles[entryCandles.length - 1] ?? null;
+    const lastClosed = closed[closed.length - 1] ?? null;
+    if (lastClosed === null) return;
+    const tfMs = entryTfMinutes * 60_000;
+    const key = `${symbol}|${entryTfMinutes}`;
+    const lastClosedCloseTs = lastClosed.ts + tfMs;
+    const prevClosedCloseTs = this.decisionLastClosedTs.get(key);
+    // Lan chay dau tien sau khi mo app: chua biet nen nao vua dong
+    // (khong duoc coi nen dong cuoi la "vua dong") — chay tick, chi ghi moc.
+    const isCandleClose =
+      prevClosedCloseTs !== undefined && lastClosedCloseTs !== prevClosedCloseTs;
+    this.decisionLastClosedTs.set(key, lastClosedCloseTs);
+    const closeGapFilled = lastClosed.gapFilled === true;
+    const candleCloseTs = isCandleClose || running === null ? lastClosedCloseTs : running.ts + tfMs;
+    const timeToCloseMs = Math.max(0, candleCloseTs - now);
+    const price = this.decisionCurrentPrice(symbol) ?? lastClosed.c;
+    const low = running !== null ? running.l : lastClosed.l;
+
+    const quality = this.hub.dataQuality(symbol, undefined, now);
+    const spread = quality?.spread ?? null;
+    const src = this.hub.getSourceState(symbol, now);
+
+    // --- Regime 3 khung (entry live; setup/trend chi tinh lai khi dong nen) ---
+    const entryRegime = this.decisionRegimeInputs(
+      symbol,
+      entryTfMinutes,
+      entryCandles,
+      lastClosed.c,
+      spread,
+    );
+    const row = mtfRowFor(entryTfMinutes);
+    const setupRegime =
+      row.setupTfMinutes === null
+        ? null
+        : this.decisionHtfRegimeFor(symbol, row.setupTfMinutes, spread, lastClosedCloseTs);
+    const trendRegime =
+      row.trendTfMinutes === null
+        ? null
+        : this.decisionHtfRegimeFor(symbol, row.trendTfMinutes, spread, lastClosedCloseTs);
+
+    // --- Warm-up: entry >= 200 nen dong + HTF trong ma tran du 600 nen ---
+    let warmupReady = closed.length >= 200;
+    if (warmupReady) {
+      for (const tfMin of mtfRequiredTimeframes(entryTfMinutes)) {
+        const htf: HtfTimeframe | null =
+          tfMin === 60 ? "H1" : tfMin === 240 ? "H4" : tfMin === 1440 ? "D1" : null;
+        if (htf === null) continue;
+        const w = this.hub.warmupStatus(symbol, htf);
+        if (w === null || !w.ready) {
+          warmupReady = false;
+          break;
+        }
+      }
+    }
+
+    // --- Chi bao khung vao lenh ---
+    const weights = weightsOf(this.decisionConfig);
+    const ema50 = this.decisionIndicatorValue(
+      symbol,
+      entryTfMinutes,
+      "ema",
+      { period: 50 },
+      entryCandles,
+      "value",
+    );
+    const ema200 = this.decisionIndicatorValue(
+      symbol,
+      entryTfMinutes,
+      "ema",
+      { period: 200 },
+      entryCandles,
+      "value",
+    );
+    const ema21 = this.decisionIndicatorValue(
+      symbol,
+      entryTfMinutes,
+      "ema",
+      { period: 21 },
+      entryCandles,
+      "value",
+    );
+    const ema55 = this.decisionIndicatorValue(
+      symbol,
+      entryTfMinutes,
+      "ema",
+      { period: 55 },
+      entryCandles,
+      "value",
+    );
+    const supertrendDir = this.decisionIndicatorValue(
+      symbol,
+      entryTfMinutes,
+      "supertrend",
+      { atrPeriod: 10, multiplier: 3 },
+      entryCandles,
+      "dir",
+    );
+    const adxSeries = this.decisionIndicatorSeries(
+      symbol,
+      entryTfMinutes,
+      "adx",
+      { period: 14, threshold: 20 },
+      entryCandles,
+    );
+    const adx14 = this.decisionSeriesLastValue(adxSeries, "adx");
+    const diPlus = this.decisionSeriesLastValue(adxSeries, "plusDi");
+    const diMinus = this.decisionSeriesLastValue(adxSeries, "minusDi");
+    const rsiSeries = this.decisionIndicatorSeries(
+      symbol,
+      entryTfMinutes,
+      "rsi",
+      { period: 14, overbought: 70, oversold: 30, signalMa: 9 },
+      entryCandles,
+    );
+    const rsi14 = this.decisionSeriesLastValue(rsiSeries, "value");
+    const ma9RsiValue = ma9Rsi(this.decisionSeriesValues(rsiSeries, "value"));
+    const macdSeries = this.decisionIndicatorSeries(
+      symbol,
+      entryTfMinutes,
+      "macd",
+      { fast: 12, slow: 26, signal: 9 },
+      entryCandles,
+    );
+    const macdHist = this.decisionSeriesLastValue(macdSeries, "histogram");
+    const macdHistPrev =
+      macdSeries.length >= 2
+        ? numOrNull(macdSeries[macdSeries.length - 2]?.values["histogram"])
+        : null;
+    const stochSeries = this.decisionIndicatorSeries(
+      symbol,
+      entryTfMinutes,
+      "stochastic",
+      { kPeriod: 14, dPeriod: 3, smooth: 3, overbought: 80, oversold: 20 },
+      entryCandles,
+    );
+    const stochK = this.decisionSeriesLastValue(stochSeries, "k");
+    const stochD = this.decisionSeriesLastValue(stochSeries, "d");
+    const atrSeries = this.decisionIndicatorSeries(
+      symbol,
+      entryTfMinutes,
+      "atr",
+      { period: 14 },
+      entryCandles,
+    );
+    const atr14 = this.decisionSeriesLastValue(atrSeries, "value");
+    const atrPercentile = percentileRank(this.decisionSeriesValues(atrSeries, "value"), 100);
+    // VolumeKind cua core co them "unknown" (chua biet loai volume);
+    // ScoreCalculator chi biet tick/exchange/none — "unknown" map
+    // thanh "none" (nhom Volume bi loai cho toi khi biet loai that).
+    const volumeKind = quality?.volumeKind === "unknown" ? "none" : (quality?.volumeKind ?? "none");
+    const volumes = entryCandles.map((c) => c.v);
+    // "none" (da map tu "unknown") -> khong co rvol; calculator cung
+    // loai nhom Volume khi rvol null.
+    const rvolValue = volumeKind === "none" ? null : rvol(volumes, 20);
+    const recentClosed = closed.slice(-100);
+    const volumeZeroShare =
+      recentClosed.length > 0
+        ? recentClosed.filter((c) => c.v === 0).length / recentClosed.length
+        : 0;
+    const obvSeries = this.decisionIndicatorSeries(symbol, entryTfMinutes, "obv", {}, entryCandles);
+    const obvCommitted = obvSeries.filter((p) => p.closed).map((p) => numOrNull(p.values["value"]));
+    const obvLive =
+      obvSeries.length > 0 && obvSeries[obvSeries.length - 1]?.closed === false
+        ? numOrNull(obvSeries[obvSeries.length - 1]?.values["value"])
+        : null;
+    const obvEma20 = emaOfSeries(obvCommitted, 20, obvLive);
+    const obvLast = this.decisionSeriesLastValue(obvSeries, "value");
+    const obvAboveEma20 = obvLast === null || obvEma20 === null ? null : obvLast > obvEma20;
+    const mfi14 = this.decisionIndicatorValue(
+      symbol,
+      entryTfMinutes,
+      "mfi",
+      { period: 14 },
+      entryCandles,
+      "value",
+    );
+    const zones = this.decisionZonesFor(symbol, entryTfMinutes, closed);
+    const pivotSeries = this.decisionIndicatorSeries(
+      symbol,
+      entryTfMinutes,
+      "pivot",
+      { type: "classic", timeframe: "daily" },
+      entryCandles,
+    );
+    const pivotLast = pivotSeries[pivotSeries.length - 1];
+    const pivot =
+      pivotLast !== undefined
+        ? (() => {
+            const s1 = numOrNull(pivotLast.values["s1"]);
+            const s2 = numOrNull(pivotLast.values["s2"]);
+            const r1 = numOrNull(pivotLast.values["r1"]);
+            const r2 = numOrNull(pivotLast.values["r2"]);
+            return s1 !== null && s2 !== null && r1 !== null && r2 !== null
+              ? { s1, s2, r1, r2 }
+              : null;
+          })()
+        : null;
+    const closedCandles: ScoreCandle[] = closed.slice(-15).map((c) => ({
+      ts: c.ts,
+      o: c.o,
+      h: c.h,
+      l: c.l,
+      c: c.c,
+      volume: c.v,
+    }));
+
+    const scoreInput: ScoreInput = {
+      symbol,
+      entryTfMinutes,
+      weights,
+      close: price,
+      low,
+      closedCandles,
+      warmupReady,
+      ema50,
+      ema200,
+      ema21,
+      ema55,
+      supertrendDirection: supertrendDir === 1 ? "up" : supertrendDir === -1 ? "down" : null,
+      adx14,
+      diPlus,
+      diMinus,
+      rsi14,
+      ma9Rsi: ma9RsiValue,
+      macdHist,
+      macdHistPrev,
+      stochK,
+      stochD,
+      atr14,
+      atrPercentile,
+      spread,
+      volumeKind,
+      rvol: rvolValue,
+      obvAboveEma20,
+      mfi14,
+      volumeZeroShare,
+      zonesBuy: zones.buy,
+      zonesSell: zones.sell,
+      pivot,
+      setupRegime,
+      trendRegime,
+    };
+    const scores = calculateScores(scoreInput);
+
+    // --- Phia dan dau (de tinh MTF conflict + invalidation/TP1) ---
+    const thresholds = thresholdsOf(this.decisionConfig);
+    const capped = applyRegimeCap(scores.buyScore, scores.sellScore, entryRegime.regime);
+    const leadingSide: "BUY" | "SELL" = capped.buy >= capped.sell ? "BUY" : "SELL";
+    const mtf = analyzeMtf(row, setupRegime, trendRegime, leadingSide);
+    // Muc pivot + swing high/low (5 nen dong gan nhat) cho nearest*
+    // (S1–S3 dung cung dinh nghia — xem score-calculator).
+    const pivotLevels = pivot !== null ? [pivot.r1, pivot.r2, pivot.s1, pivot.s2] : [];
+    const lastFiveClosed = closed.slice(-5);
+    const swingHigh =
+      lastFiveClosed.length > 0 ? Math.max(...lastFiveClosed.map((c) => c.h)) : null;
+    const swingLow = lastFiveClosed.length > 0 ? Math.min(...lastFiveClosed.map((c) => c.l)) : null;
+    const invalidation =
+      leadingSide === "BUY"
+        ? nearestSupportBottom(price, zones.buy, pivotLevels, swingLow)
+        : nearestResistanceTop(price, zones.sell, pivotLevels, swingHigh);
+    const nearestTarget =
+      leadingSide === "BUY"
+        ? nearestResistanceLevelAbove(price, zones.sell, pivotLevels, swingHigh)
+        : nearestSupportLevelBelow(price, zones.buy, pivotLevels, swingLow);
+
+    // --- Tai khoan rui ro ---
+    const riskState = this.decisionRiskState(symbol, now);
+
+    const output = this.decisionService.run({
+      symbol,
+      timeframeMinutes: entryTfMinutes,
+      nowMs: now,
+      candleCloseTs,
+      timeToCloseMs,
+      isCandleClose,
+      closeGapFilled,
+      price,
+      scores,
+      entryRegime: entryRegime.regime,
+      // DecisionRunInput/Gate lay Regime khong-null; khung HTF chua
+      // biet thi map sang UNCERTAIN (tu vung regime tu co gia tri
+      // "khong biet" — analyzeMtf map no ve F=0, khong gay conflict
+      // gia; panel van hien null (—) tu gia tri goc o decisionLastRun).
+      setupRegime: setupRegime ?? "UNCERTAIN",
+      trendRegime: trendRegime ?? "UNCERTAIN",
+      regimeConfidence: entryRegime.confidence,
+      mtfConflict: mtf.conflict,
+      marketOpen: !src.marketClosed,
+      providerDown: quality?.providerDown ?? false,
+      timeSyncOk: this.clock.isSynced(),
+      dataStale: quality?.stale ?? false,
+      gapUnpatched: quality?.hasUnpatchedGap ?? false,
+      risk: riskState.risk,
+      riskEnforce: riskState.enforced,
+      spread,
+      atr14,
+      invalidation,
+      nearestTarget,
+      spec: riskState.spec,
+      equity: riskState.equity,
+      riskPct: riskState.riskPct,
+      config: this.decisionConfig,
+    });
+
+    // --- Hysteresis: candidate ton tai nho luat giu 70/10 (khong dat nguong moi) ---
+    let hysteresisApplied = false;
+    const candidateSide = output.result.candidateSide;
+    if (candidateSide !== null && !scores.insufficientData) {
+      if (candidateSide === "BUY") {
+        hysteresisApplied =
+          capped.buy < thresholds.buyMin || capped.buy - capped.sell < thresholds.minDiff;
+      } else {
+        hysteresisApplied =
+          capped.sell < thresholds.sellMin || capped.sell - capped.buy < thresholds.minDiff;
+      }
+    }
+
+    // --- Chi tiet MTF conflict cho panel (khung doi chieu + huong) ---
+    let mtfConflict: {
+      tfLabel: string;
+      dir: "up" | "down";
+      side: "BUY" | "SELL";
+    } | null = null;
+    if (output.result.reasons.includes("MTF_CONFLICT")) {
+      const oppositeSetup =
+        setupRegime !== null &&
+        ((leadingSide === "BUY" && setupRegime === "DOWNTREND") ||
+          (leadingSide === "SELL" && setupRegime === "UPTREND"));
+      const oppositeTrend =
+        trendRegime !== null &&
+        ((leadingSide === "BUY" && trendRegime === "DOWNTREND") ||
+          (leadingSide === "SELL" && trendRegime === "UPTREND"));
+      if (oppositeSetup && row.setupTfMinutes !== null) {
+        mtfConflict = {
+          tfLabel: tfLabelOf(row.setupTfMinutes),
+          dir: leadingSide === "BUY" ? "down" : "up",
+          side: leadingSide,
+        };
+      } else if (oppositeTrend && row.trendTfMinutes !== null) {
+        mtfConflict = {
+          tfLabel: tfLabelOf(row.trendTfMinutes),
+          dir: leadingSide === "BUY" ? "down" : "up",
+          side: leadingSide,
+        };
+      }
+    }
+
+    // --- Giai thich F4 cho panel (theo ngon ngu hien tai) ---
+    const lang = store.language;
+    let explanation: string | null = null;
+    if (output.machineState === "PRE" && candidateSide !== null) {
+      explanation = decisionExplanationFor(candidateSide, "PRE", lang);
+    } else if (output.machineState === "CONFIRMED" && candidateSide !== null) {
+      explanation = decisionExplanationFor(candidateSide, "CONFIRM", lang);
+    } else if (output.machineState === "CONFIRMED" && output.plan !== null) {
+      explanation = decisionExplanationFor(output.plan.side, "CONFIRM", lang);
+    }
+
+    this.decisionLastRun.set(symbol, {
+      output,
+      entryTfMinutes,
+      setupRegime,
+      trendRegime,
+      mtfConflict,
+      hysteresisApplied,
+      explanation,
+    });
+
+    this.persistDecisionOutput(output);
+    void this.emitDecisionEvents(output, symbol, entryTfLabel, price, timeToCloseMs, now);
+  }
+
+  /**
+   * Tao dong risk_accounts mac dinh khi storage mo xong (§6.1):
+   * paper = von Paper hien tai (mac dinh 10.000 USD). Manual chi tao
+   * khi nguoi dung nhap von (setManualCapital) — khong tao dong 0.
+   */
+  private ensureRiskAccountRows(): void {
+    const store = this.storage?.riskAccounts;
+    if (!store) return;
+    try {
+      if (store.getRiskAccount("paper") === null) {
+        const capital =
+          this.executionService?.getPaperAccount().equity ?? DEFAULT_PAPER_CAPITAL_USD;
+        store.saveRiskAccount({
+          source: "paper",
+          capitalUsd: capital,
+          peakEquityUsd: capital,
+          updatedAt: Date.now(),
+        });
+      }
+    } catch {
+      // Tao dong paper loi thi bo qua — decisionRiskState dung gia tri live.
+    }
+  }
+
+  /** Ghi cac decision_events/plan da cho doi tu truoc khi storage mo xong. */
+  private flushPendingDecisionRecords(): void {
+    const store = this.storage?.decisionEvents;
+    if (!store) return;
+    for (const record of this.decisionPendingRecords) {
+      try {
+        store.saveDecisionEvent(record);
+      } catch {
+        // Ghi event loi thi bo qua — khong vo Decision.
+      }
+    }
+    this.decisionPendingRecords.splice(0);
+    for (const plan of this.decisionPendingPlans) {
+      try {
+        store.saveTradePlan(plan);
+      } catch {
+        // Ghi plan loi thi bo qua — khong vo Decision.
+      }
+    }
+    this.decisionPendingPlans.splice(0);
+  }
+
+  /**
+   * Doi nguon tai khoan rui ro (D-59): reset bo dem ngay + ghi log;
+   * candidate PRE dang chay KHONG bi huy. Chi goi tu Settings — khong
+   * goi truc tiep store.setRiskAccountSource.
+   */
+  setRiskAccountSource(source: RiskAccountSource): void {
+    const store = useAppStore.getState();
+    const oldSource = store.riskAccountSource;
+    if (oldSource === source) return;
+    const nowMs = Date.now();
+    const accounts = this.storage?.riskAccounts;
+    try {
+      accounts?.logRiskConfig({
+        id: `src-${nowMs}`,
+        ts: nowMs,
+        kind: "source-change",
+        oldValue: oldSource,
+        newValue: source,
+        note: "người dùng đổi nguồn",
+      });
+    } catch {
+      // Ghi log loi thi bo qua — van doi nguon.
+    }
+    // Re-baseline dinh von = von cua nguon moi (paper: von Paper live;
+    // manual: von tu khai da nhap; none/mt5: khong luu dong).
+    if (accounts && (source === "paper" || source === "manual")) {
+      try {
+        const equity =
+          source === "paper"
+            ? (this.executionService?.getPaperAccount().equity ?? DEFAULT_PAPER_CAPITAL_USD)
+            : (accounts.getRiskAccount("manual")?.capitalUsd ?? 0);
+        const existing = accounts.getRiskAccount(source);
+        accounts.saveRiskAccount({
+          source,
+          capitalUsd: existing?.capitalUsd ?? equity,
+          peakEquityUsd: equity,
+          updatedAt: nowMs,
+        });
+        this.decisionRiskPeak.set(source, equity);
+      } catch {
+        // Re-baseline loi thi bo qua — Gate dung dinh hien tai.
+      }
+    }
+    // Reset bo dem lo ngay cua Paper ve von moi (D-59).
+    if (source === "paper" && this.executionService !== null) {
+      const equity = this.executionService.getPaperAccount().equity;
+      this.executionService.resetDailyLossDay(equity, nowMs);
+    }
+    store.setRiskAccountSource(source);
+    this.refreshDecisionPanels();
+  }
+
+  /** Von tu khai cho source manual (USD, > 0); ghi log manual-capital. */
+  setManualCapital(capitalUsd: number): void {
+    if (!Number.isFinite(capitalUsd) || capitalUsd <= 0) {
+      throw new Error("manual capital must be a positive number");
+    }
+    const accounts = this.storage?.riskAccounts;
+    if (!accounts) throw new Error("storage not ready");
+    const nowMs = Date.now();
+    const existing = accounts.getRiskAccount("manual");
+    accounts.saveRiskAccount({
+      source: "manual",
+      capitalUsd,
+      peakEquityUsd: Math.max(existing?.peakEquityUsd ?? 0, capitalUsd),
+      updatedAt: nowMs,
+    });
+    try {
+      accounts.logRiskConfig({
+        id: `cap-${nowMs}`,
+        ts: nowMs,
+        kind: "manual-capital",
+        oldValue: existing === null ? "" : String(existing.capitalUsd),
+        newValue: String(capitalUsd),
+        note: "người dùng nhập vốn tự khai",
+      });
+    } catch {
+      // Ghi log loi thi bo qua.
+    }
+    this.refreshDecisionPanels();
+  }
+
+  /** Von tu khai da luu (null khi chua nhap hoac storage chua mo). */
+  getManualCapital(): number | null {
+    return this.storage?.riskAccounts.getRiskAccount("manual")?.capitalUsd ?? null;
+  }
+
   /** Ly do poll bac dang dung (de panel hien note dung) — "none" khi van poll binh thuong. */
   private silverPollStoppedReason(
     now: number,
@@ -953,6 +2432,8 @@ class Engine implements EngineHandle {
     const state = useAppStore.getState();
     const activeCell = state.cells.find((c) => c.id === state.activeCellId);
     if (!activeCell) return;
+    // V11-4b: chay Decision truoc khi build view (1 giay/lan + luc dong nen).
+    this.runDecision(activeCell.symbol);
     state.setDecisionPanel(activeCell.symbol, this.buildDecisionPanelView(activeCell.symbol));
   }
 
@@ -1294,8 +2775,11 @@ class Engine implements EngineHandle {
           // gio server (clock), demo = gio mo phong cua replay. Ma demo
           // da bi D-41 tam dung nen kiem nay khong chay o demo; truyen
           // theo tung key (symbol cua key nay).
+          // V11-4b (D-22): staleMs lay tu StrategyConfig v1.2.0
+          // (gold 5000ms / crypto 3000ms — giong default cu, khong doi
+          // hanh vi); config doi thi closure doc gia tri moi.
           now: () => this.nowMs(keyRules[0]?.symbol ?? ""),
-          staleMsFor: defaultPreStaleMs,
+          staleMsFor: (s) => this.decisionStaleMsFor(s),
         });
         engine.start();
         this.alertEngines.set(key, engine);

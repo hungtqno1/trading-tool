@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Candle } from "@goldpulse/core";
-import { orderBlockDef } from "./order-block.js";
+import {
+  computeOrderBlockZones,
+  createOrderBlockZoneTracker,
+  orderBlockDef,
+} from "./order-block.js";
 
 const BASE = Date.UTC(2026, 10, 27);
 const NULL_OB = { buyTop: null, buyBottom: null, sellTop: null, sellBottom: null };
@@ -92,5 +96,39 @@ describe("Order Block", () => {
   it("validate tham so", () => {
     expect(() => orderBlockDef.create({ displacementAtr: 0 })).toThrow(/displacementAtr/);
     expect(() => orderBlockDef.create({ displacementAtr: -1 })).toThrow(/displacementAtr/);
+  });
+});
+
+describe("OrderBlockZoneTracker (V11-4b, tang dan)", () => {
+  it("nap tung nen -> zones giong het computeOrderBlockZones (replay) tren cung chuoi", () => {
+    const tracker = createOrderBlockZoneTracker({ displacementAtr: 1.5 });
+    for (const c of CANDLES) tracker.add(c);
+    expect(tracker.zones()).toEqual(computeOrderBlockZones(CANDLES, { displacementAtr: 1.5 }));
+    expect(tracker.lastTs()).toBe(at(CANDLES, CANDLES.length - 1).ts);
+    // Nap them 1 nen moi: zones van khop replay tren chuoi mo rong.
+    const extra = candle(21, 20, 23, 19, 22);
+    tracker.add(extra);
+    expect(tracker.zones()).toEqual(
+      computeOrderBlockZones([...CANDLES, extra], { displacementAtr: 1.5 }),
+    );
+  });
+
+  it("nen missing duoc bo qua (add tra false, lastTs khong doi); reset ve rong", () => {
+    const tracker = createOrderBlockZoneTracker({ displacementAtr: 1.5 });
+    for (const c of CANDLES.slice(0, 5)) tracker.add(c);
+    expect(tracker.add({ ...at(CANDLES, 5), missing: true })).toBe(false);
+    expect(tracker.lastTs()).toBe(at(CANDLES, 4).ts);
+    expect(tracker.zones()).toEqual(
+      computeOrderBlockZones(CANDLES.slice(0, 5), { displacementAtr: 1.5 }),
+    );
+    tracker.reset();
+    expect(tracker.lastTs()).toBe(0);
+    expect(tracker.zones()).toEqual({ buy: [], sell: [] });
+    for (const c of CANDLES) tracker.add(c);
+    expect(tracker.zones()).toEqual(computeOrderBlockZones(CANDLES, { displacementAtr: 1.5 }));
+  });
+
+  it("validate tham so giong computeOrderBlockZones", () => {
+    expect(() => createOrderBlockZoneTracker({ displacementAtr: 0 })).toThrow(/displacementAtr/);
   });
 });

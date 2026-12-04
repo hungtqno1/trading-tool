@@ -124,12 +124,13 @@ export class NotificationDispatcher {
   }
 
   /**
-   * Nhánh "Thiết lập MUA/BÁN đạt chuẩn" — CHỈ format (D-52), test bằng
-   * event giả; chưa có producer ở GD4a. Payload dạng phẳng (vừa kiểu
+   * Nhánh "Thiết lập MUA/BÁN đạt chuẩn" — format (D-52); producer là
+   * Decision driver ở V11-4b (engine.ts). Payload dạng phẳng (vừa kiểu
    * Record<string, string | number | boolean> hiện có): buyScore? /
    * sellScore? / tradeEntry? / tradeSl? / tradeTp? / tradeRr? (số),
-   * cancelReason? (chuỗi tiếng Việt). Trường nào thiếu thì bỏ dòng đó,
-   * không bịa số.
+   * cancelReason? (chuỗi tiếng Việt), explanation? (chuỗi F4, §10.2 —
+   * dòng giải thích một câu, chỉ ở PRE/CONFIRM). Trường nào thiếu thì
+   * bỏ dòng đó, không bịa số.
    */
   private formatDecisionText(event: AlertEvent, rule: AlertRule): string {
     const sideWord = rule.side === "BUY" ? "MUA" : "BÁN";
@@ -138,7 +139,14 @@ export class NotificationDispatcher {
     const lines: string[] = [];
 
     if (event.stage === "PRE") {
-      lines.push(`Thiết lập ${sideWord} đạt chuẩn — Ứng viên, chờ xác nhận (PRE)`);
+      // V11-4b (R5 §3.4): PRE ghi "còn N giây tới khi nến đóng" khi
+      // payload co remainingSec (driver truyen timeToCloseMs/1000).
+      const remaining = p["remainingSec"];
+      const remainingPart =
+        typeof remaining === "number"
+          ? ` — còn ${Math.round(remaining)} giây tới khi nến đóng`
+          : "";
+      lines.push(`Thiết lập ${sideWord} đạt chuẩn — Ứng viên, chờ xác nhận (PRE)${remainingPart}`);
     } else if (event.stage === "CONFIRM") {
       lines.push(`Thiết lập ${sideWord} đạt chuẩn — Đã xác nhận`);
     } else {
@@ -167,6 +175,11 @@ export class NotificationDispatcher {
       const score = p[scoreKey];
       if (typeof score === "number") {
         lines.push(`Điểm ${sideWord} ${score}/100`);
+      }
+      // F4 (§10.2): dòng giải thích một câu, ngay dưới điểm số.
+      const explanation = p["explanation"];
+      if (typeof explanation === "string" && explanation.trim() !== "") {
+        lines.push(explanation);
       }
       const entry = p["tradeEntry"];
       const sl = p["tradeSl"];

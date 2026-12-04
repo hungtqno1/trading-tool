@@ -1,0 +1,177 @@
+{
+  "meta": {
+    "test": "TC-38",
+    "design": "Thiet-ke-V11-4b-Decision-Engine-R3.md §4, §12.2, §12.5",
+    "source": "Du lieu mau tong hop, lam tay — KHONG phai gia that.",
+    "method": "ScoreInput tay lam theo ghi chu o dau file sinh (xem fixtures/generate_tc37_tc38.py); 10 nen dong chi phuc vu S1–S3 (swing high/low, muc pha). Gate input kem theo (tru diem buy/sell lay tu ket qua calculateScores)."
+  },
+  "scoreInput": {
+    "symbol": "XAUUSD",
+    "entryTfMinutes": 60,
+    "weights": {
+      "trend": 25,
+      "momentum": 20,
+      "volume": 15,
+      "structure": 20,
+      "volatility": 10,
+      "mtf": 10
+    },
+    "close": 2990,
+    "low": 2989,
+    "closedCandles": [
+      {
+        "ts": 1700000000000,
+        "o": 3003,
+        "h": 3012,
+        "l": 3000,
+        "c": 3002
+      },
+      {
+        "ts": 1700003600000,
+        "o": 3002,
+        "h": 3011,
+        "l": 2999,
+        "c": 3001
+      },
+      {
+        "ts": 1700007200000,
+        "o": 3001,
+        "h": 3010,
+        "l": 2998,
+        "c": 3000
+      },
+      {
+        "ts": 1700010800000,
+        "o": 3000,
+        "h": 3010,
+        "l": 2997,
+        "c": 2999
+      },
+      {
+        "ts": 1700014400000,
+        "o": 2999,
+        "h": 3009,
+        "l": 2997,
+        "c": 2998
+      },
+      {
+        "ts": 1700018000000,
+        "o": 2998,
+        "h": 3009,
+        "l": 2996,
+        "c": 2997
+      },
+      {
+        "ts": 1700021600000,
+        "o": 2997,
+        "h": 3008,
+        "l": 2996,
+        "c": 2996
+      },
+      {
+        "ts": 1700025200000,
+        "o": 2996,
+        "h": 3008,
+        "l": 2996,
+        "c": 2996
+      },
+      {
+        "ts": 1700028800000,
+        "o": 2996,
+        "h": 3007,
+        "l": 2996,
+        "c": 2995
+      },
+      {
+        "ts": 1700032400000,
+        "o": 2995,
+        "h": 3007,
+        "l": 2996,
+        "c": 2995
+      }
+    ],
+    "warmupReady": true,
+    "ema50": 3000,
+    "ema200": 3010,
+    "ema21": 2998,
+    "ema55": 3005,
+    "supertrendDirection": "down",
+    "adx14": 30,
+    "diPlus": 15,
+    "diMinus": 28,
+    "rsi14": 38,
+    "ma9Rsi": 45,
+    "macdHist": -0.8,
+    "macdHistPrev": -0.5,
+    "stochK": 30,
+    "stochD": 40,
+    "atr14": 5,
+    "atrPercentile": 50,
+    "spread": null,
+    "volumeKind": "none",
+    "rvol": null,
+    "obvAboveEma20": null,
+    "mfi14": null,
+    "volumeZeroShare": 0,
+    "zonesBuy": [
+      {
+        "top": 2970,
+        "bottom": 2960,
+        "firstSeenTs": 1700000000000
+      }
+    ],
+    "zonesSell": [
+      {
+        "top": 3000,
+        "bottom": 2992,
+        "firstSeenTs": 1700000000000
+      }
+    ],
+    "pivot": {
+      "s1": 2965,
+      "s2": 2955,
+      "r1": 3020,
+      "r2": 3030
+    },
+    "setupRegime": "DOWNTREND",
+    "trendRegime": "DOWNTREND"
+  },
+  "gate": {
+    "entryRegime": "UPTREND",
+    "setupRegime": "DOWNTREND",
+    "trendRegime": "DOWNTREND",
+    "mtfConflict": false,
+    "heldSide": null,
+    "buyMin": 75,
+    "sellMin": 75,
+    "minDiff": 15,
+    "params": {
+      "preMode": "window",
+      "leadTimeSec": 60,
+      "minReactionSec": 10,
+      "stabilitySec": 3,
+      "preStaleMs": {
+        "gold": 5000,
+        "crypto": 3000
+      },
+      "allowHighVol": false,
+      "blockOnConflict": true
+    },
+    "marketOpen": true,
+    "providerDown": false,
+    "timeSyncOk": true,
+    "dataStale": false,
+    "gapUnpatched": false,
+    "riskEnforce": false,
+    "spread": null,
+    "atr14": 5,
+    "invalidation": 3000
+  },
+  "expected": {
+    "rawBuyScore": 11.76,
+    "rawSellScore": 100,
+    "cappedSellScore": 60,
+    "decision": "WAIT",
+    "reasons": ["REGIME_CAP"]
+  }
+}

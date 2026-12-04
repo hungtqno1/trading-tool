@@ -8,11 +8,18 @@ import type { HtfCandleStore, HtfTimeframe } from "./htf-store.js";
 import { isValidContractSpec } from "./contract-specs.js";
 import type { MarketSnapshotRow } from "./snapshot-fingerprint.js";
 import type { SqlJsDb, SqlRow, SqlValue } from "./sqlite-db.js";
+import type { DecisionEventRecord, TradePlanRecord } from "./decision-events-store.js";
+import type { DecisionEventsStore } from "./decision-events-store.js";
 import {
   CANDLES_HTF_SCHEMA,
   CONTRACT_SPECS_SCHEMA,
   CREDIT_USAGE_DAILY_SCHEMA,
+  DECISION_EVENTS_SCHEMA,
+  RISK_ACCOUNTS_SCHEMA,
+  TRADE_PLANS_SCHEMA,
 } from "./sqlite-migrations.js";
+import type { RiskAccountRow, RiskConfigLogRow } from "./risk-account-store.js";
+import type { RiskAccountStore } from "./risk-account-store.js";
 import type { Candle } from "./types.js";
 import type { CreditUsageStore } from "./credit-ledger.js";
 
@@ -110,6 +117,23 @@ export function ensureCreditUsageSchema(db: SqlJsDb): void {
 }
 
 /**
+ * DDL bang decision_events + trade_plans (G1) — import tu
+ * sqlite-migrations.ts (nguon that duy nhat), KHONG copy DDL lan nua.
+ */
+export function ensureDecisionEventsSchema(db: SqlJsDb): void {
+  db.exec(DECISION_EVENTS_SCHEMA);
+  db.exec(TRADE_PLANS_SCHEMA);
+}
+
+/**
+ * DDL bang risk_accounts + risk_config_log (V11-4b §6, migration v5) —
+ * import tu sqlite-migrations.ts (nguon that duy nhat).
+ */
+export function ensureRiskAccountsSchema(db: SqlJsDb): void {
+  db.exec(RISK_ACCOUNTS_SCHEMA);
+}
+
+/**
  * Anh xa source TS -> gia tri cot DB (§1.3): 'manual' -> 'user',
  * 'broker' -> 'provider' (broker cung la mot nguon provider du lieu
  * spec); 'provider'/'preset' giu nguyen.
@@ -194,6 +218,111 @@ function toContractSpec(row: SqlRow): ContractSpec {
     fetchedAt: num(row["updated_at"]),
   };
   return spec;
+}
+
+function toDecisionEventRecord(row: SqlRow): DecisionEventRecord {
+  let reasons: string[] = [];
+  const raw = row["reasons_json"];
+  if (typeof raw === "string") {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        reasons = parsed.filter((v): v is string => typeof v === "string");
+      }
+    } catch {
+      reasons = [];
+    }
+  }
+  return {
+    id: String(row["id"] ?? ""),
+    symbol: String(row["symbol"] ?? ""),
+    timeframe: String(row["timeframe"] ?? ""),
+    ts: num(row["ts"]),
+    decision: String(row["decision"] ?? ""),
+    buyScore: num(row["buy_score"]),
+    sellScore: num(row["sell_score"]),
+    regime: String(row["regime"] ?? ""),
+    reasons,
+    strategyVersion: String(row["strategy_version"] ?? ""),
+    dataSnapshotId: row["data_snapshot_id"] === null ? null : String(row["data_snapshot_id"]),
+  };
+}
+
+/**
+ * Doc TradePlan tu dong trade_plans. entry_json la JSON
+ * {price, side, invalidation, strategyVersion} (xem decision-events-store.ts).
+ * Dong cu chi co so tho trong entry_json -> tra null (khong doan side).
+ */
+function toTradePlanRecord(row: SqlRow): TradePlanRecord | null {
+  const raw = row["entry_json"];
+  if (typeof raw !== "string") return null;
+  let entry: number | null = null;
+  let side = "";
+  let invalidation: number | null = null;
+  let strategyVersion = "";
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === "number") return null;
+    if (typeof parsed === "object" && parsed !== null) {
+      const p = parsed as Record<string, unknown>;
+      entry = typeof p["price"] === "number" ? p["price"] : null;
+      side = typeof p["side"] === "string" ? p["side"] : "";
+      invalidation = typeof p["invalidation"] === "number" ? p["invalidation"] : null;
+      strategyVersion = typeof p["strategyVersion"] === "string" ? p["strategyVersion"] : "";
+    }
+  } catch {
+    return null;
+  }
+  if (entry === null || side === "") return null;
+  let assumptions: TradePlanRecord["assumptions"] = {
+    spreadUsd: null,
+    slippageUsd: 0,
+    feeUsd: 0,
+    method: "atr-fallback",
+    spreadNote: null,
+  };
+  const rawA = row["assumptions_json"];
+  if (typeof rawA === "string") {
+    try {
+      const parsed: unknown = JSON.parse(rawA);
+      if (typeof parsed === "object" && parsed !== null) {
+        const a = parsed as Record<string, unknown>;
+        assumptions = {
+          spreadUsd: typeof a["spreadUsd"] === "number" ? a["spreadUsd"] : null,
+          slippageUsd: typeof a["slippageUsd"] === "number" ? a["slippageUsd"] : 0,
+          feeUsd: typeof a["feeUsd"] === "number" ? a["feeUsd"] : 0,
+          method: typeof a["method"] === "string" ? a["method"] : "atr-fallback",
+          spreadNote: typeof a["spreadNote"] === "string" ? a["spreadNote"] : null,
+        };
+      }
+    } catch {
+      // assumptions hong -> dung mac dinh, khong crash.
+    }
+  }
+  const riskAmount = row["risk_amount"] === null ? null : num(row["risk_amount"]);
+  const size = row["size"] === null ? null : num(row["size"]);
+  // Bang G1 khong co cot sizeMissingReason — suy ra theo invariant cua
+  // writer (trade-plan.ts): SPEC_MISSING -> size + riskAmount cung null;
+  // SIZE_REJECTED -> size null nhung riskAmount van co (ngan sach du kien).
+  const sizeMissingReason =
+    size === null ? (riskAmount === null ? "SPEC_MISSING" : "SIZE_REJECTED") : null;
+  return {
+    id: String(row["id"] ?? ""),
+    decisionId: String(row["decision_id"] ?? ""),
+    side,
+    entry,
+    sl: num(row["sl"]),
+    tp1: num(row["tp1"]),
+    tp2: num(row["tp2"]),
+    rr: num(row["rr"]),
+    riskAmount,
+    size,
+    sizeMissingReason,
+    invalidation,
+    expiryTs: num(row["expiry"]),
+    assumptions,
+    strategyVersion,
+  };
 }
 
 function num(value: SqlValue | undefined): number {
@@ -565,6 +694,139 @@ export class SqlJsCandleStore implements CandleStore {
     ensureCreditUsageSchema(this.db);
     this.db.run(`DELETE FROM credit_usage_daily`);
   }
+
+  // ---- Decision events + trade plans (V11-4b §4/§5) ----
+
+  saveDecisionEvent(record: DecisionEventRecord): void {
+    ensureDecisionEventsSchema(this.db);
+    this.db.run(
+      `INSERT OR REPLACE INTO decision_events
+       (id, symbol, timeframe, ts, decision, buy_score, sell_score, regime, reasons_json, strategy_version, data_snapshot_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        record.id,
+        record.symbol,
+        record.timeframe,
+        record.ts,
+        record.decision,
+        record.buyScore,
+        record.sellScore,
+        record.regime,
+        JSON.stringify(record.reasons),
+        record.strategyVersion,
+        record.dataSnapshotId,
+      ],
+    );
+  }
+
+  listDecisionEvents(symbol: string, fromTs: number, toTs: number): DecisionEventRecord[] {
+    ensureDecisionEventsSchema(this.db);
+    return this.db
+      .all(
+        `SELECT * FROM decision_events WHERE symbol = ? AND ts >= ? AND ts <= ?
+         ORDER BY ts ASC, id ASC`,
+        [symbol, fromTs, toTs],
+      )
+      .map((row) => toDecisionEventRecord(row));
+  }
+
+  saveTradePlan(plan: TradePlanRecord): void {
+    ensureDecisionEventsSchema(this.db);
+    this.db.run(
+      `INSERT OR REPLACE INTO trade_plans
+       (id, decision_id, entry_json, sl, tp1, tp2, rr, risk_amount, size, expiry, assumptions_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        plan.id,
+        plan.decisionId,
+        JSON.stringify({
+          price: plan.entry,
+          side: plan.side,
+          invalidation: plan.invalidation,
+          strategyVersion: plan.strategyVersion,
+        }),
+        plan.sl,
+        plan.tp1,
+        plan.tp2,
+        plan.rr,
+        plan.riskAmount,
+        plan.size,
+        plan.expiryTs,
+        JSON.stringify(plan.assumptions),
+      ],
+    );
+  }
+
+  getTradePlan(id: string): TradePlanRecord | null {
+    ensureDecisionEventsSchema(this.db);
+    const row = this.db.get(`SELECT * FROM trade_plans WHERE id = ?`, [id]);
+    return row === null ? null : toTradePlanRecord(row);
+  }
+
+  listTradePlansByDecision(decisionId: string): TradePlanRecord[] {
+    ensureDecisionEventsSchema(this.db);
+    return this.db
+      .all(`SELECT * FROM trade_plans WHERE decision_id = ? ORDER BY id ASC`, [decisionId])
+      .map((row) => toTradePlanRecord(row))
+      .filter((p): p is TradePlanRecord => p !== null);
+  }
+
+  // ---- Risk accounts + risk config log (V11-4b §6, migration v5) ----
+
+  getRiskAccount(source: string): RiskAccountRow | null {
+    ensureRiskAccountsSchema(this.db);
+    const row = this.db.get(`SELECT * FROM risk_accounts WHERE source = ?`, [source]);
+    return row === null
+      ? null
+      : {
+          source: String(row["source"] ?? ""),
+          capitalUsd: num(row["capital_usd"]),
+          peakEquityUsd: num(row["peak_equity_usd"]),
+          updatedAt: num(row["updated_at"]),
+        };
+  }
+
+  saveRiskAccount(account: RiskAccountRow): void {
+    ensureRiskAccountsSchema(this.db);
+    this.db.run(
+      `INSERT OR REPLACE INTO risk_accounts (source, capital_usd, peak_equity_usd, updated_at)
+       VALUES (?, ?, ?, ?)`,
+      [account.source, account.capitalUsd, account.peakEquityUsd, account.updatedAt],
+    );
+  }
+
+  listRiskAccounts(): RiskAccountRow[] {
+    ensureRiskAccountsSchema(this.db);
+    return this.db.all(`SELECT * FROM risk_accounts ORDER BY source ASC`).map((row) => ({
+      source: String(row["source"] ?? ""),
+      capitalUsd: num(row["capital_usd"]),
+      peakEquityUsd: num(row["peak_equity_usd"]),
+      updatedAt: num(row["updated_at"]),
+    }));
+  }
+
+  logRiskConfig(entry: RiskConfigLogRow): void {
+    ensureRiskAccountsSchema(this.db);
+    this.db.run(
+      `INSERT OR REPLACE INTO risk_config_log (id, ts, kind, old_value, new_value, note)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [entry.id, entry.ts, entry.kind, entry.oldValue, entry.newValue, entry.note],
+    );
+  }
+
+  listRiskConfigLog(limit = 100): RiskConfigLogRow[] {
+    ensureRiskAccountsSchema(this.db);
+    return this.db
+      .all(`SELECT * FROM risk_config_log ORDER BY ts DESC, id DESC LIMIT ?`, [limit])
+      .map((row) => ({
+        id: String(row["id"] ?? ""),
+        ts: num(row["ts"]),
+        kind: String(row["kind"] ?? ""),
+        oldValue: row["old_value"] === null ? null : String(row["old_value"]),
+        newValue: row["new_value"] === null ? null : String(row["new_value"]),
+        note: row["note"] === null ? null : String(row["note"]),
+      }));
+  }
 }
 
 /**
@@ -649,6 +911,64 @@ export class SqlJsCreditUsageStore implements CreditUsageStore {
 
   clear(): void {
     this.store.clearCreditUsage();
+  }
+}
+
+/**
+ * Adapter DecisionEventsStore tren SqlJsCandleStore (V11-4b §6, §11
+ * muc 8) — giong SqlJsCreditUsageStore: method that nam tren
+ * SqlJsCandleStore, adapter chi chuyen tiep.
+ */
+export class SqlJsDecisionEventsStore implements DecisionEventsStore {
+  constructor(private readonly store: SqlJsCandleStore) {}
+
+  saveDecisionEvent(record: DecisionEventRecord): void {
+    this.store.saveDecisionEvent(record);
+  }
+
+  listDecisionEvents(symbol: string, fromTs: number, toTs: number): DecisionEventRecord[] {
+    return this.store.listDecisionEvents(symbol, fromTs, toTs);
+  }
+
+  saveTradePlan(plan: TradePlanRecord): void {
+    this.store.saveTradePlan(plan);
+  }
+
+  getTradePlan(id: string): TradePlanRecord | null {
+    return this.store.getTradePlan(id);
+  }
+
+  listTradePlansByDecision(decisionId: string): TradePlanRecord[] {
+    return this.store.listTradePlansByDecision(decisionId);
+  }
+}
+
+/**
+ * Adapter RiskAccountStore tren SqlJsCandleStore (V11-4b §6) — giong
+ * SqlJsCreditUsageStore: method that nam tren SqlJsCandleStore,
+ * adapter chi chuyen tiep.
+ */
+export class SqlJsRiskAccountStore implements RiskAccountStore {
+  constructor(private readonly store: SqlJsCandleStore) {}
+
+  getRiskAccount(source: string): RiskAccountRow | null {
+    return this.store.getRiskAccount(source);
+  }
+
+  saveRiskAccount(row: RiskAccountRow): void {
+    this.store.saveRiskAccount(row);
+  }
+
+  listRiskAccounts(): RiskAccountRow[] {
+    return this.store.listRiskAccounts();
+  }
+
+  logRiskConfig(entry: RiskConfigLogRow): void {
+    this.store.logRiskConfig(entry);
+  }
+
+  listRiskConfigLog(limit = 100): RiskConfigLogRow[] {
+    return this.store.listRiskConfigLog(limit);
   }
 }
 

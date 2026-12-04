@@ -6,6 +6,8 @@ export * from "./diagnostic-events-store.js";
 export * from "./credit-queue.js";
 export * from "./htf-store.js";
 export * from "./contract-spec-store.js";
+export * from "./decision-events-store.js";
+export * from "./risk-account-store.js";
 export * from "./atr.js";
 export * from "./snapshot-fingerprint.js";
 export * from "./sqlite-migrations.js";

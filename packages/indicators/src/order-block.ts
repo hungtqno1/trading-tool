@@ -41,10 +41,18 @@ function atrStep(a: AtrCore, c: Candle, period: number): AtrCore {
   };
 }
 
-interface ObBox {
+/**
+ * Vung order-block (D-57, V11-4b): 1 hop cung/cau.
+ * `firstSeenTs` = ts nen dau tien xac nhan hop (nen break tao hop);
+ * phuc vu "moi/cu" sau nay — V11-4b chua dung do manh/tuoi de cham diem.
+ */
+export interface OrderBlockZone {
   top: number;
   bottom: number;
+  firstSeenTs: number;
 }
+
+type ObBox = OrderBlockZone;
 
 function lastBox(boxes: ObBox[]): { top: number | null; bottom: number | null } {
   const b = boxes[boxes.length - 1];
@@ -148,13 +156,13 @@ function step(
   if (bullBreak && atr.atr !== null) {
     const down = findLastDown(prior);
     if (down !== undefined && c.c - down.l >= p.displacementAtr * atr.atr) {
-      buys = [...buys, { top: down.h, bottom: down.l }];
+      buys = [...buys, { top: down.h, bottom: down.l, firstSeenTs: c.ts }];
     }
   }
   if (bearBreak && atr.atr !== null) {
     const up = findLastUp(prior);
     if (up !== undefined && up.h - c.c >= p.displacementAtr * atr.atr) {
-      sells = [...sells, { top: up.h, bottom: up.l }];
+      sells = [...sells, { top: up.h, bottom: up.l, firstSeenTs: c.ts }];
     }
   }
   const buy = lastBox(buys);
@@ -169,6 +177,92 @@ function step(
     out,
     next: { count, atr, candles, lastHigh, lastLow, buys, sells, last: out },
   };
+}
+
+/**
+ * Tracker tang dan cho vung order-block (D-57, V11-4b) — giu snapshot
+ * noi bo, chi step nen moi thay vi replay toan bo lich su moi lan.
+ * Dung cho driver Decision (goi 1 lan / nen dong). Ket qua giong het
+ * computeOrderBlockZones tren cung chuoi nen (test assert).
+ *
+ * Tai sao can: `step` copy mang nen (cap 1000) moi buoc nen replay
+ * toan lich su la O(n x 1000) moi lan goi — tren stream 1440 nen
+ * dong, driver goi 1 lan / nen dong -> O(n^2), lam test GD3 demo
+ * vuot timeout 5s. Tracker dua ve O(1000) / nen dong.
+ */
+export interface OrderBlockZoneTracker {
+  /**
+   * Nap 1 nen dong (nen `missing` duoc bo qua, giong
+   * computeOrderBlockZones). Tra ve true khi nen duoc nap that.
+   */
+  add(candle: Candle): boolean;
+  /** Vung hien con hieu luc (ban sao — sua khong anh huong tracker). */
+  zones(): { buy: OrderBlockZone[]; sell: OrderBlockZone[] };
+  /** Ts cua nen cuoi da nap (0 khi chua nap gi). */
+  lastTs(): number;
+  /** Reset ve trang thai rong. */
+  reset(): void;
+}
+
+export function createOrderBlockZoneTracker(params: OrderBlockParams): OrderBlockZoneTracker {
+  validateParams(params);
+  const empty = (): OrderBlockSnapshot => ({
+    count: 0,
+    atr: { count: 0, prevClose: null, trSum: 0, atr: null },
+    candles: [],
+    lastHigh: null,
+    lastLow: null,
+    buys: [],
+    sells: [],
+    last: { buyTop: null, buyBottom: null, sellTop: null, sellBottom: null },
+  });
+  let state: OrderBlockSnapshot = empty();
+  let lastFedTs = 0;
+  return {
+    add(candle: Candle): boolean {
+      if (candle.missing === true) return false;
+      state = step(state, candle, params).next;
+      lastFedTs = candle.ts;
+      return true;
+    },
+    zones(): { buy: OrderBlockZone[]; sell: OrderBlockZone[] } {
+      return {
+        buy: state.buys.map((b) => ({ ...b })),
+        sell: state.sells.map((b) => ({ ...b })),
+      };
+    },
+    lastTs(): number {
+      return lastFedTs;
+    },
+    reset(): void {
+      state = empty();
+      lastFedTs = 0;
+    },
+  };
+}
+
+/**
+ * Tinh danh sach vung order-block hien con hieu luc tu lich su nen
+ * (D-57, V11-4b) — ham thuan, replay dung logic `step` cua chi bao
+ * (khong doi logic phat hien hop: displacementAtr 1,5, fractal 5,
+ * warmup 15, cap 1000 nen, ATR14 Wilder noi bo).
+ *
+ * Tai sao replay thay vi doc state cua IndicatorEngine: output
+ * chuan cua series la Record<string, number | null> — khong cho
+ * mang vung qua; IndicatorState cung khong co accessor. Driver
+ * cache ket qua theo ts nen dong gan nhat (vung chi doi khi nen
+ * dong) nen chi phi replay khong chay moi giay.
+ *
+ * Nen `missing` duoc bo qua (giong update/commit). Tra ve ban sao
+ * (sua khong anh huong trang thai noi bo).
+ */
+export function computeOrderBlockZones(
+  candles: readonly Candle[],
+  params: OrderBlockParams,
+): { buy: OrderBlockZone[]; sell: OrderBlockZone[] } {
+  const tracker = createOrderBlockZoneTracker(params);
+  for (const c of candles) tracker.add(c);
+  return tracker.zones();
 }
 
 export const orderBlockDef: IndicatorDef<OrderBlockParams> = {

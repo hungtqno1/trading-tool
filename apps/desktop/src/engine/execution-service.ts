@@ -1275,6 +1275,34 @@ export class ExecutionService {
   }
 
   /**
+   * Trang thai lo ngay cua Paper (V11-4b §6: Decision driver can
+   * dailyLossUsd + dayStartEquity de chay Gate cong 7).
+   */
+  getDailyLossState(): {
+    used: number;
+    limit: number;
+    dayKey: string | null;
+    dayStartEquity: number;
+  } {
+    return {
+      used: this.dailyLossTracker.dailyLoss(),
+      limit: this.dailyLossTracker.limitAmount(),
+      dayKey: this.dailyLossTracker.getCurrentDayKey(),
+      dayStartEquity: this.dailyLossTracker.getDayStartEquity(),
+    };
+  }
+
+  /**
+   * Reset bo dem lo ngay ve dau ngay moi (D-59: doi
+   * risk_account_source -> reset bo dem ngay duoi von moi; hoac sang
+   * ngay moi). Chi goi tu engine khi doi nguon / sang ngay.
+   */
+  resetDailyLossDay(equityAtDayStart: number, nowMs?: number): void {
+    this.dailyLossTracker.resetForDay(nowMs ?? this.now(), equityAtDayStart);
+    this.pushSnapshot();
+  }
+
+  /**
    * Doi equity tai khoan Paper (mo phong). Equity dau ngay cho daily loss
    * KHONG doi trong ngay (R3 §3.4); chi dung cho tinh lot cua lenh moi va
    * lam equity dau ngay moi khi sang ngay.

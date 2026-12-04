@@ -50,6 +50,26 @@ function isGold(symbol: string): boolean {
   return symbol === "XAUUSD" || symbol === "XAGUSD";
 }
 
+/**
+ * M-01 (V11-4b §7, ADR-0049): 1 nen HTF la filler cuoi tuan khi
+ * (a) symbol la vang (XAUUSD/XAGUSD; crypto giao dich 24/7 nen
+ * KHONG loc) VA (b) TOAN BO khoang [ts, ts + tfMs) nam trong cua so
+ * thi truong dong cua (thu Sau 22:00 UTC -> Chu nhat 22:00 UTC).
+ *
+ * Nen "choi" giua 2 cua so (vd. H1 thu Sau 21:00-22:00, chua 1 gio
+ * giao dich that) -> GIU. D1 thu Bay (toan bo trong cua so) -> LOAI.
+ * Khong yeu cau OHLC bang phang.
+ *
+ * Kiem tra bang 2 dau mut: cua so dong cua la 1 khoang lien tuc
+ * (48h) va tfMs <= 24h (D1) nen khong the vuot qua 2 cua so dong
+ * cua — dau va cuoi deu dong thi toan bo khoang deu dong.
+ */
+export function isWeekendFillerCandle(symbol: string, ts: number, tfMs: number): boolean {
+  if (!isGold(symbol) || !Number.isFinite(tfMs) || tfMs <= 0) return false;
+  if (goldMarketStatus(symbol, ts) !== "closed") return false;
+  return goldMarketStatus(symbol, ts + tfMs - 1) === "closed";
+}
+
 export interface WeekendFilterResult {
   kept: Candle[];
   dropped: Candle[];

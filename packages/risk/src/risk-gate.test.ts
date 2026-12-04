@@ -49,9 +49,9 @@ function validCtx(overrides: Partial<RiskContext> = {}): RiskContext {
 }
 
 describe("checkRisk — PASS", () => {
-  it("ngữ cảnh hợp lệ → allowed, lot 0.20, riskAmount 100, checks liệt kê đủ", () => {
+  it("ngữ cảnh hợp lệ → allowed, lot 0.10, riskAmount 50, checks liệt kê đủ (D-2: paper 0,5%)", () => {
     const result = checkRisk(INTENT, validCtx());
-    expect(result).toMatchObject({ outcome: "allowed", lot: 0.2, riskAmount: 100 });
+    expect(result).toMatchObject({ outcome: "allowed", lot: 0.1, riskAmount: 50 });
     if (result.outcome === "allowed") {
       expect(result.checks.length).toBeGreaterThanOrEqual(10);
       expect(result.checks[0]).toContain("Kill switch");
@@ -254,7 +254,7 @@ describe("checkRisk — sizing ở bước cuối", () => {
   });
 
   it("lot vượt volumeMax broker → LOT_ABOVE_MAX", () => {
-    const result = checkRisk(INTENT, validCtx({ symbolSpec: { ...XAU_SPEC, volumeMax: 0.1 } }));
+    const result = checkRisk(INTENT, validCtx({ symbolSpec: { ...XAU_SPEC, volumeMax: 0.05 } }));
     expect(result).toMatchObject({ outcome: "rejected", code: "LOT_ABOVE_MAX" });
   });
 
@@ -262,7 +262,7 @@ describe("checkRisk — sizing ở bước cuối", () => {
     const result = checkRisk(
       INTENT,
       validCtx({
-        policy: { ...DEFAULT_RISK_POLICY_PAPER, maxLot: 0.1 },
+        policy: { ...DEFAULT_RISK_POLICY_PAPER, maxLot: 0.05 },
       }),
     );
     expect(result).toMatchObject({ outcome: "rejected", code: "LOT_ABOVE_MAX" });
@@ -273,7 +273,7 @@ describe("checkRisk — sizing ở bước cuối", () => {
       INTENT,
       validCtx({
         policy: { ...DEFAULT_RISK_POLICY_PAPER, maxLot: 50 },
-        symbolSpec: { ...XAU_SPEC, volumeMax: 0.1 },
+        symbolSpec: { ...XAU_SPEC, volumeMax: 0.05 },
       }),
     );
     expect(result).toMatchObject({ outcome: "rejected", code: "LOT_ABOVE_MAX" });
@@ -282,9 +282,9 @@ describe("checkRisk — sizing ở bước cuối", () => {
   it("maxLot của policy vừa đủ → allowed với lot theo sizing", () => {
     const result = checkRisk(
       INTENT,
-      validCtx({ policy: { ...DEFAULT_RISK_POLICY_PAPER, maxLot: 0.2 } }),
+      validCtx({ policy: { ...DEFAULT_RISK_POLICY_PAPER, maxLot: 0.1 } }),
     );
-    expect(result).toMatchObject({ outcome: "allowed", lot: 0.2 });
+    expect(result).toMatchObject({ outcome: "allowed", lot: 0.1 });
   });
 });
 
@@ -314,7 +314,7 @@ describe("checkRisk — SL null → needs-sl (nhập SL tay, GD8)", () => {
     const first = checkRisk({ ...INTENT, stopLoss: null }, validCtx());
     expect(first.outcome).toBe("needs-sl");
     const second = checkRisk({ ...INTENT, stopLoss: 3645 }, validCtx());
-    expect(second).toMatchObject({ outcome: "allowed", lot: 0.2, riskAmount: 100 });
+    expect(second).toMatchObject({ outcome: "allowed", lot: 0.1, riskAmount: 50 });
   });
 
   it("nhập SL tay sai phía rồi chạy lại gate → INVALID_SL", () => {
