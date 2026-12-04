@@ -1,5 +1,5 @@
 import type { AlertState } from "@goldpulse/alerts";
-import type { ContractSpec, VolumeKind } from "@goldpulse/core";
+import type { ContractSpec, VolumeKind, WsCloseInfo } from "@goldpulse/core";
 
 /**
  * View-model Decision Panel (V11-3 §4.2, R3) — engine xay tu Hub +
@@ -21,6 +21,14 @@ export interface DecisionPanelView {
   light: "green" | "yellow" | "red";
   /** Nhan nguon hien thi: "Twelve Data" | "Binance" | "Demo" | id provider. */
   sourceLabel: string;
+  /** Hotfix WS (ADR-0050): socket dong gan nhat (null khi chua dong lan nao). */
+  lastWsClose: WsCloseInfo | null;
+  /**
+   * Hotfix WS (ADR-0050): circuit breaker dang mo + so giay con lai
+   * truoc khi thu lai (null khi breaker dong). Chi co gia tri khi
+   * providerStatus === "circuit-open".
+   */
+  circuitBreaker: { remainingSec: number } | null;
   marketClosed: boolean;
   /** V11-3: luon WAIT. */
   decision: "WAIT";

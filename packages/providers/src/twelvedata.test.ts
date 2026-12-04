@@ -38,9 +38,16 @@ class FakeWebSocket {
     this.onmessage?.({ data: typeof data === "string" ? data : JSON.stringify(data) });
   }
 
-  triggerClose(): void {
+  triggerClose(code?: number, reason?: string): void {
     this.closed = true;
-    this.onclose?.({});
+    // Hotfix WS (ADR-0050): onclose nhan {code, reason} nhu
+    // CloseEvent that (truoc day chi {}).
+    this.onclose?.({ code, reason });
+  }
+
+  /** Gia lap loi socket (onerror khong mang code — nhu mang that). */
+  triggerError(): void {
+    this.onerror?.({});
   }
 }
 
@@ -342,6 +349,211 @@ describe("TwelveDataProvider", () => {
     off();
     vi.advanceTimersByTime(30_000);
     expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+
+  // ---- Hotfix WS (ADR-0050) ----
+
+  /** Mo breaker: 5 lan rot nhanh lien tiep (delay 1s/2s/4s/8s giua cac lan). */
+  function driveFiveFastDrops(): void {
+    const delays = [1000, 2000, 4000, 8000];
+    for (let i = 0; i < 5; i++) {
+      const ws = FakeWebSocket.instances[FakeWebSocket.instances.length - 1]!;
+      ws.open();
+      ws.triggerClose(1006, "");
+      if (i < 4) vi.advanceTimersByTime(delays[i]!);
+    }
+  }
+
+  it("hotfix WS: rot nhanh x3 -> backoff 1s, 2s, 4s (khong reset o onopen)", async () => {
+    vi.useFakeTimers();
+    const p = makeProvider();
+    await p.connect();
+    const off = p.subscribe(["XAUUSD"], () => undefined);
+    const ws1 = FakeWebSocket.instances[0]!;
+    ws1.open();
+    ws1.triggerClose(1006, "");
+    vi.advanceTimersByTime(1000);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    const ws2 = FakeWebSocket.instances[1]!;
+    ws2.open();
+    ws2.triggerClose(1006, "");
+    vi.advanceTimersByTime(1999);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    vi.advanceTimersByTime(1);
+    expect(FakeWebSocket.instances).toHaveLength(3);
+    const ws3 = FakeWebSocket.instances[2]!;
+    ws3.open();
+    ws3.triggerClose(1006, "");
+    vi.advanceTimersByTime(3999);
+    expect(FakeWebSocket.instances).toHaveLength(3);
+    vi.advanceTimersByTime(1);
+    expect(FakeWebSocket.instances).toHaveLength(4);
+    off();
+  });
+
+  it("hotfix WS: mo, song 31s, dong -> delay 1s (reset sau on dinh)", async () => {
+    vi.useFakeTimers();
+    const p = makeProvider();
+    await p.connect();
+    const off = p.subscribe(["XAUUSD"], () => undefined);
+    const ws1 = FakeWebSocket.instances[0]!;
+    ws1.open();
+    ws1.triggerClose(1006, "");
+    vi.advanceTimersByTime(1000);
+    const ws2 = FakeWebSocket.instances[1]!;
+    ws2.open();
+    vi.advanceTimersByTime(31_000); // song 31s (> 30s on dinh)
+    ws2.triggerClose(1006, "");
+    vi.advanceTimersByTime(999);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    vi.advanceTimersByTime(1);
+    expect(FakeWebSocket.instances).toHaveLength(3);
+    off();
+  });
+
+  it("hotfix WS: dong khi chua tung mo -> delay tang dan (1s, 2s)", async () => {
+    vi.useFakeTimers();
+    const p = makeProvider();
+    await p.connect();
+    const off = p.subscribe(["XAUUSD"], () => undefined);
+    const ws1 = FakeWebSocket.instances[0]!;
+    // Khong goi ws1.open() — socket loi ngay truoc khi mo.
+    ws1.triggerError();
+    vi.advanceTimersByTime(1000);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    const ws2 = FakeWebSocket.instances[1]!;
+    ws2.triggerError();
+    vi.advanceTimersByTime(1999);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    vi.advanceTimersByTime(1);
+    expect(FakeWebSocket.instances).toHaveLength(3);
+    off();
+  });
+
+  it("hotfix WS: 5 rot nhanh -> circuit-open, khong mo socket trong 60s; het 60s -> tham do 1 lan", async () => {
+    vi.useFakeTimers();
+    const p = makeProvider();
+    await p.connect();
+    const states: string[] = [];
+    p.status$.subscribe((s) => states.push(s));
+    const off = p.subscribe(["XAUUSD"], () => undefined);
+    driveFiveFastDrops();
+    expect(states).toContain("circuit-open");
+    expect(p.circuitState().open).toBe(true);
+    const count = FakeWebSocket.instances.length;
+    vi.advanceTimersByTime(59_000);
+    expect(FakeWebSocket.instances).toHaveLength(count);
+    vi.advanceTimersByTime(1000);
+    expect(FakeWebSocket.instances).toHaveLength(count + 1);
+    off();
+  });
+
+  it("hotfix WS: tham do song > 30s -> dong breaker, counter ve 0; rot sau on dinh delay lai 1s", async () => {
+    vi.useFakeTimers();
+    const p = makeProvider();
+    await p.connect();
+    const off = p.subscribe(["XAUUSD"], () => undefined);
+    driveFiveFastDrops();
+    expect(p.circuitState().open).toBe(true);
+    vi.advanceTimersByTime(60_000);
+    const probe = FakeWebSocket.instances[FakeWebSocket.instances.length - 1]!;
+    probe.open();
+    expect(p.circuitState().open).toBe(true); // van mo trong luc tham do
+    vi.advanceTimersByTime(31_000); // tham do song > 30s -> breaker dong
+    expect(p.circuitState().open).toBe(false);
+    const count = FakeWebSocket.instances.length;
+    probe.triggerClose(1006, "");
+    vi.advanceTimersByTime(1000);
+    expect(FakeWebSocket.instances).toHaveLength(count + 1);
+    off();
+  });
+
+  it("hotfix WS: tham do rot nhanh -> mo lai breaker 60s", async () => {
+    vi.useFakeTimers();
+    const p = makeProvider();
+    await p.connect();
+    const off = p.subscribe(["XAUUSD"], () => undefined);
+    driveFiveFastDrops();
+    vi.advanceTimersByTime(60_000);
+    const probe = FakeWebSocket.instances[FakeWebSocket.instances.length - 1]!;
+    probe.open();
+    probe.triggerClose(1006, ""); // rot sau 0s -> nhanh
+    expect(p.circuitState().open).toBe(true);
+    const count = FakeWebSocket.instances.length;
+    vi.advanceTimersByTime(59_000);
+    expect(FakeWebSocket.instances).toHaveLength(count);
+    vi.advanceTimersByTime(1000);
+    expect(FakeWebSocket.instances).toHaveLength(count + 1);
+    off();
+  });
+
+  it("hotfix WS: unsubscribe khi breaker mo -> khong tham do", async () => {
+    vi.useFakeTimers();
+    const p = makeProvider();
+    await p.connect();
+    const off = p.subscribe(["XAUUSD"], () => undefined);
+    driveFiveFastDrops();
+    expect(p.circuitState().open).toBe(true);
+    const count = FakeWebSocket.instances.length;
+    // Dong co chu y (unsubscribe) khong ghi de lastClose cua lan rot truoc.
+    const lastCloseBefore = p.lastClose;
+    expect(lastCloseBefore?.code).toBe(1006);
+    off();
+    vi.advanceTimersByTime(120_000);
+    expect(FakeWebSocket.instances).toHaveLength(count);
+    expect(p.circuitState().open).toBe(false);
+    expect(p.lastClose).toEqual(lastCloseBefore);
+  });
+
+  it("hotfix WS: bat code/reason khi dong (1006, 1011, null/error)", async () => {
+    vi.useFakeTimers();
+    const p = makeProvider();
+    await p.connect();
+    const off = p.subscribe(["XAUUSD"], () => undefined);
+    const ws1 = FakeWebSocket.instances[0]!;
+    ws1.open();
+    expect(p.lastClose).toBeNull();
+    ws1.triggerClose(1006, "");
+    expect(p.lastClose?.code).toBe(1006);
+    expect(p.lastClose?.reason).toBe("");
+    expect(p.lastClose?.attempt).toBe(0);
+    expect(p.lastClose?.atMs).toEqual(expect.any(Number));
+    vi.advanceTimersByTime(1000);
+    const ws2 = FakeWebSocket.instances[1]!;
+    ws2.open();
+    ws2.triggerClose(1011, "server error");
+    expect(p.lastClose?.code).toBe(1011);
+    expect(p.lastClose?.reason).toBe("server error");
+    expect(p.lastClose?.attempt).toBe(1);
+    vi.advanceTimersByTime(2000);
+    const ws3 = FakeWebSocket.instances[2]!;
+    ws3.open();
+    // onerror: code null, reason "error".
+    ws3.triggerError();
+    expect(p.lastClose?.code).toBeNull();
+    expect(p.lastClose?.reason).toBe("error");
+    expect(p.lastClose?.attempt).toBe(2);
+    off();
+  });
+
+  it("hotfix WS: subscribe moi reset backoff + fastDropCount + dong breaker", async () => {
+    vi.useFakeTimers();
+    const p = makeProvider();
+    await p.connect();
+    const off1 = p.subscribe(["XAUUSD"], () => undefined);
+    driveFiveFastDrops();
+    expect(p.circuitState().open).toBe(true);
+    off1();
+    // Subscribe moi: breaker dong ngay, delay rot dau lai 1s.
+    const off2 = p.subscribe(["XAUUSD"], () => undefined);
+    expect(p.circuitState().open).toBe(false);
+    const ws = FakeWebSocket.instances[FakeWebSocket.instances.length - 1]!;
+    ws.open();
+    ws.triggerClose(1006, "");
+    const count = FakeWebSocket.instances.length;
+    vi.advanceTimersByTime(1000);
+    expect(FakeWebSocket.instances).toHaveLength(count + 1);
+    off2();
   });
 });
 

@@ -145,6 +145,7 @@ trong chế độ Dùng ngay lẫn chế độ Demo toàn cục. Lệnh Paper tr
 
 - 🟢 **Xanh:** đã kết nối, độ trễ ≤ 1 giây.
 - 🟡 **Vàng:** đang kết nối lại, hoặc độ trễ > 1 giây.
+- 🟡 **Vàng (WS tạm dừng):** socket vàng rớt liên tiếp 5 lần — app chủ động tạm dừng 60 giây rồi tự thử lại (xem mục 15).
 - 🔴 **Đỏ:** provider down / mất mạng (xem mục 15).
 - Khi **thị trường đóng cửa** (vàng: thứ Sáu 22:00 UTC → Chủ nhật 22:00
   UTC), thanh trạng thái hiện thêm "Thị trường đóng cửa" và cảnh báo tạm
@@ -339,6 +340,13 @@ Phím tắt không hoạt động khi đang gõ trong ô nhập.
 
 - Đèn vàng = đang kết nối lại, hoặc độ trễ > 1 giây. Đợi vài giây; nếu
   kéo dài, kiểm tra mạng và thử **Kiểm tra kết nối** trong Cài đặt.
+- **"WS tạm dừng N giây"** (đèn vàng + dòng này ở thanh trạng thái và
+  tab Quyết định): socket vàng rớt liên tiếp 5 lần nên app chủ động
+  tạm dừng 60 giây rồi tự thử lại — **không cần làm gì**, không bấm
+  lại, không khởi động lại app. Nếu trạng thái này lặp lại nhiều lần
+  trong ngày thì báo R6 kèm dòng "Socket đóng lần cuối" trong tab
+  Quyết định (mã đóng, vd. 1006 = đóng bất thường, giúp truy nguyên
+  nhân rớt).
 - Nếu đèn xanh nhưng giá đứng yên: có thể thị trường đang đóng cửa (vàng
   đóng thứ Sáu 22:00 UTC → Chủ nhật 22:00 UTC) — xem dòng "Thị trường
   đóng cửa" ở thanh trạng thái. Cuối tuần Twelve Data vẫn trả nến nhưng

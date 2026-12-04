@@ -152,6 +152,7 @@ Switching sources does not delete your rules, presets or templates.
 
 - 🟢 **Green:** connected, latency ≤ 1 second.
 - 🟡 **Yellow:** reconnecting, or latency > 1 second.
+- 🟡 **Yellow (WS paused):** the gold socket dropped 5 times in a row — the app pauses on purpose for 60 seconds, then retries on its own (see section 15).
 - 🔴 **Red:** provider down / no network (see section 15).
 - When the **market is closed** (gold: Friday 22:00 UTC → Sunday 22:00
   UTC), the status bar also shows "Market closed" and alerts are paused.
@@ -361,6 +362,13 @@ Shortcuts do nothing while you are typing in an input field.
 - Yellow means reconnecting, or latency > 1 second. Wait a few seconds;
   if it persists, check the network and run **Test connection** in
   Settings.
+- **"WS paused for N seconds"** (yellow light + this note in the status
+  bar and the Decision tab): the gold socket dropped 5 times in a row,
+  so the app pauses on purpose for 60 seconds, then retries on its own
+  — **do nothing**, do not click again, do not restart the app. If this
+  state repeats many times in one day, tell R6 and include the "Last
+  socket close" line from the Decision tab (the close code, e.g. 1006
+  = abnormal closure, helps trace why the socket drops).
 - If the light is green but prices are frozen, the market may be closed
   (gold closes Friday 22:00 UTC → Sunday 22:00 UTC) — see the "Market
   closed" note in the status bar. Twelve Data still returns candles on

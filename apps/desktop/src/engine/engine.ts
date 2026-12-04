@@ -7,6 +7,7 @@ import {
   SILVER_POLL_INTERVAL_MS,
   ServerClock,
   SwitchableCreditUsageStore,
+  SwitchableDiagnosticEventsStore,
   htfTimeframeMinutes,
   htfTimeframeMs,
   isValidContractSpec,
@@ -17,6 +18,8 @@ import {
   type Candle,
   type CandleStore,
   type ContractSpec,
+  type DiagnosticEventKind,
+  type DiagnosticEventPayload,
   type HtfTimeframe,
   type IMarketDataProvider,
   type IndicatorDef,
@@ -170,6 +173,11 @@ export interface EngineHandle {
   alertStateOf(ruleId: string): AlertStateType | undefined;
   /** View-model Decision Panel cho 1 ma (V11-3 §4.2) — luon tra view (co the rong), khong null. */
   buildDecisionPanelView(symbol: string): DecisionPanelView;
+  /**
+   * Ghi 1 su kien chan doan vao diagnostic_events (hotfix WS, ADR-0050
+   * §5.2) — ChartCell log "chart-refill"/"chart-cleared". Khong throw.
+   */
+  logDiagnostic(kind: DiagnosticEventKind, detail: Record<string, unknown>): void;
   /** Kho luu tru dang dung: ben (SQLite) hay tam (bo nho) + ghi chu. */
   storageInfo(): { durable: boolean; note: string };
   /** Service lenh Paper GD8 (null truoc khi storage mo xong). */
@@ -376,6 +384,13 @@ class Engine implements EngineHandle {
   private creditQueue: CreditQueue | null = null;
   /** Kho credit chuyen doi duoc (V11-3 §3.2, L-07): bo nho -> SQLite khi storage mo xong. */
   private readonly creditUsageStore = new SwitchableCreditUsageStore();
+  /**
+   * Kho chan doan chuyen doi duoc (hotfix WS §5.2, ADR-0050): bo nho
+   * -> SQLite khi storage mo xong (mau creditUsageStore). Ghi qua
+   * logDiagnostic() — khong bao gio throw (chan doan khong duoc
+   * lam hong luong chinh).
+   */
+  private readonly diagnosticEvents = new SwitchableDiagnosticEventsStore();
   /** Moc poll bac thanh cong gan nhat (ms, null = chua poll bao gio). */
   private lastSilverPollAt: number | null = null;
   /** Poll bac dang chay (chong 2 call chong nhau, §1.4 dieu kien 6). */
@@ -473,6 +488,9 @@ class Engine implements EngineHandle {
       this.bus.on("source:status", (p) => {
         this.refreshSourceState(p.symbol);
       }),
+      // Hotfix WS (ADR-0050 §5.2): Hub phat diagnostic khi socket
+      // rot — ghi ben vao diagnostic_events (khong them event bus moi).
+      this.bus.on("diagnostic", (p) => this.persistDiagnostic(p)),
       this.bus.on("candle:update", () => this.notifyCandlesChanged()),
       this.bus.on("candle:close", () => this.notifyCandlesChanged()),
       this.bus.on("candle:patched", () => this.notifyCandlesChanged()),
@@ -540,6 +558,9 @@ class Engine implements EngineHandle {
     // ghi trong phien (bo nho) duoc migration sang; tu day ghi thang
     // SQLite. Prune 30 ngay chay trong openDesktopStorage.
     this.creditUsageStore.switchTo(storage.creditUsage);
+    // Hotfix WS (ADR-0050 §5.2): chuyen kho chan doan sang SQLite ben
+    // — event ghi trong phien truoc khi kho mo xong duoc migration sang.
+    this.diagnosticEvents.switchTo(storage.diagnosticEvents);
     this.syncAlertStore();
   }
 
@@ -749,6 +770,21 @@ class Engine implements EngineHandle {
     const paperPolicy = execState.policies?.PAPER ?? null;
     const spec = this.hub.contractSpec(symbol);
     const usableSpec = this.hub.usableContractSpec(symbol, now);
+    // Hotfix WS (ADR-0050): dong breaker chi hien khi provider dang
+    // o trang thai "circuit-open" (tham do mo socket thi status ve
+    // "connected" — khong hien "tam dung" trong luc dang tham do).
+    const circuitBreaker =
+      src.providerStatus === "circuit-open" &&
+      src.circuitState !== null &&
+      src.circuitState.open &&
+      src.circuitState.openedAtMs !== null
+        ? {
+            remainingSec: Math.max(
+              0,
+              Math.ceil((src.circuitState.openedAtMs + src.circuitState.cooldownMs - now) / 1000),
+            ),
+          }
+        : null;
     return {
       symbol,
       entryTimeframe,
@@ -759,6 +795,8 @@ class Engine implements EngineHandle {
         this.running.get(symbol)?.id ?? null,
         this.sourceFor(symbol),
       ),
+      lastWsClose: src.lastWsClose,
+      circuitBreaker,
       marketClosed: src.marketClosed,
       decision: "WAIT",
       dataQuality:
@@ -1556,12 +1594,50 @@ class Engine implements EngineHandle {
     if (symbol === "XAGUSD" && this.silverPollPlanError) {
       return "Bạc không có trong gói Basic — giá bạc đứng yên, cảnh báo bạc tạm dừng";
     }
+    const src = this.hub.getSourceState(symbol);
+    // Hotfix WS (ADR-0050): breaker mo — bao ro "tam dung + so giay
+    // con lai" o StatusBar (note nay) + Decision Panel. Trang thai
+    // song (refreshSourceState chay theo timer 1s) nen so giay dem
+    // nguoc theo. Uu tien hon historyFailed (trang thai ket noi
+    // hien tai thang trieu chung tai lich su cu).
+    if (
+      src.providerStatus === "circuit-open" &&
+      src.circuitState !== null &&
+      src.circuitState.open &&
+      src.circuitState.openedAtMs !== null
+    ) {
+      const remainingSec = Math.max(
+        0,
+        Math.ceil((src.circuitState.openedAtMs + src.circuitState.cooldownMs - Date.now()) / 1000),
+      );
+      return `WS tạm dừng ${remainingSec} giây — quá nhiều lần rớt liên tiếp, thử lại tự động`;
+    }
     // HOTFIX #2 bo sung (ADR-0032): preload lich su that bai thi bao
     // ro cho nguoi dung thay vi im lang (hub van chay voi nen live).
-    if (this.hub.getSourceState(symbol).historyFailed) {
+    if (src.historyFailed) {
       return HISTORY_LOAD_FAILED_NOTE;
     }
     return "";
+  }
+
+  /**
+   * Ghi 1 su kien chan doan vao diagnostic_events (hotfix WS, ADR-0050
+   * §5.2) — ChartCell goi de log "chart-refill"/"chart-cleared";
+   * event bus "diagnostic" cua Hub (ws-close) di qua persistDiagnostic.
+   * KHONG bao gio throw: chan doan khong duoc lam hong luong chinh
+   * (render chart / xu ly tick). detail khong chua key/secret/token.
+   */
+  logDiagnostic(kind: DiagnosticEventKind, detail: Record<string, unknown>): void {
+    try {
+      this.diagnosticEvents.record({ ts: Date.now(), kind, detail: JSON.stringify(detail) });
+    } catch {
+      // Bo qua lang le — chan doan that bai khong duoc vo app.
+    }
+  }
+
+  /** Ghi event "diagnostic" tu Hub (ws-close) vao kho ben (kem symbol). */
+  private persistDiagnostic(p: DiagnosticEventPayload): void {
+    this.logDiagnostic(p.kind, { ...p.detail, symbol: p.symbol });
   }
 
   private refreshSourceState(symbol: string): void {

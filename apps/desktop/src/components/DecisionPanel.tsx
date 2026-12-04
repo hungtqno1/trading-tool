@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { volumeKindLabel } from "@goldpulse/core";
+import type { WsCloseInfo } from "@goldpulse/core";
 import type { AlertState } from "@goldpulse/alerts";
 import { useAppStore } from "../store.js";
 import { useT } from "../i18n.js";
@@ -62,6 +63,32 @@ function formatTime(ms: number, lang: string): string {
     second: "2-digit",
     hour12: false,
   }).format(new Date(ms));
+}
+
+/**
+ * Hotfix WS (ADR-0050 §5.2): nhan ma dong socket theo bang tra
+ * §5.1 (1006 = dong bat thuong hay gap nhat voi trial WS). Tra null
+ * khi ma khong co trong bang — hien "ma NNNN" tran, khong bia nhan.
+ */
+function wsCloseCodeLabel(code: number, t: (key: string) => string): string | null {
+  const key = `decision.wsCloseCode.${code}`;
+  const v = t(key);
+  return v === key ? null : v;
+}
+
+/** Hotfix WS (ADR-0050 §5.2): "ma 1006 (dong bat thuong) luc 14:25:31, lan thu 3". */
+function formatWsClose(close: WsCloseInfo, lang: string, t: (key: string) => string): string {
+  const time = formatTime(close.atMs, lang);
+  const at = tx(t, "decision.wsCloseAt", "lúc");
+  const attempt = tx(t, "decision.wsCloseAttempt", "lần thử");
+  const codeWord = tx(t, "decision.wsCloseCodeWord", "mã");
+  if (close.code === null) {
+    return `${tx(t, "decision.wsCloseUnknown", "không rõ mã đóng")} ${at} ${time}, ${attempt} ${close.attempt}`;
+  }
+  const label = wsCloseCodeLabel(close.code, t);
+  const codePart =
+    label === null ? `${codeWord} ${close.code}` : `${codeWord} ${close.code} (${label})`;
+  return `${codePart} ${at} ${time}, ${attempt} ${close.attempt}`;
 }
 
 function formatDayTime(ms: number, lang: string): string {
@@ -180,6 +207,23 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
             {q.providerDown && (
               <div className="gp-decision-note">
                 {tx(t, "decision.providerDown", "Mất kết nối nguồn")}
+              </div>
+            )}
+            {/* Hotfix WS (ADR-0050 §5.2): dong chan doan socket + breaker. */}
+            {view.lastWsClose !== null && (
+              <Row
+                label={tx(t, "decision.wsLastClose", "Socket đóng lần cuối")}
+                value={formatWsClose(view.lastWsClose, language, t)}
+              />
+            )}
+            {view.circuitBreaker !== null && (
+              <div className="gp-decision-note">
+                {tx(
+                  t,
+                  "decision.circuitOpen",
+                  "WS tạm dừng — quá nhiều lần rớt liên tiếp, thử lại tự động",
+                )}
+                {` · ${view.circuitBreaker.remainingSec} s`}
               </div>
             )}
             {view.warmup.map((w) => (
