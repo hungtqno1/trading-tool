@@ -1,6 +1,7 @@
 export * from "./types.js";
 export * from "./data-quality.js";
 export * from "./contract-specs.js";
+export * from "./cost-model.js";
 export * from "./credit-ledger.js";
 export * from "./diagnostic-events-store.js";
 export * from "./credit-queue.js";

@@ -14,6 +14,7 @@ const SAMPLE: BacktestResult = {
       exitReason: "TP",
       stopLoss: 96,
       takeProfit: 114,
+      ambiguous: false,
     },
     {
       entryTs: 3000,
@@ -25,6 +26,7 @@ const SAMPLE: BacktestResult = {
       exitReason: "SL",
       stopLoss: 104,
       takeProfit: 122,
+      ambiguous: true,
     },
   ],
   totalTrades: 2,
@@ -34,6 +36,9 @@ const SAMPLE: BacktestResult = {
   preCount: 4,
   confirmedCount: 4,
   cancelledCount: 0,
+  ambiguousCount: 1,
+  unfilledCount: 0,
+  costModel: { spread: null, slippage: 0.1, feePerTrade: 5, version: "v11.5.0" },
 };
 
 describe("Xuat CSV — FR-18", () => {
@@ -42,7 +47,7 @@ describe("Xuat CSV — FR-18", () => {
     const lines = csv.trimEnd().split("\n");
     expect(lines[0]).toBe("metric,value");
     const summary = new Map(
-      lines.slice(1, 10).map((l) => {
+      lines.slice(1, 16).map((l) => {
         const i = l.indexOf(",");
         return [l.slice(0, i), l.slice(i + 1)] as [string, string];
       }),
@@ -55,14 +60,20 @@ describe("Xuat CSV — FR-18", () => {
     expect(summary.get("pre_count")).toBe("4");
     expect(summary.get("confirmed_count")).toBe("4");
     expect(summary.get("cancelled_count")).toBe("0");
+    expect(summary.get("ambiguous_count")).toBe("1");
+    expect(summary.get("unfilled_confirmed_count")).toBe("0");
+    expect(summary.get("cost_model_version")).toBe("v11.5.0");
+    expect(summary.get("cost_spread")).toBe("— (không có dữ liệu spread)");
+    expect(summary.get("cost_slippage")).toBe("0.1");
+    expect(summary.get("cost_fee_per_trade")).toBe("5");
     expect(summary.get("note")).toBe("Không phải khuyến nghị đầu tư.");
-    expect(lines[10]).toBe("");
-    expect(lines[11]).toBe(
-      "entry_ts,exit_ts,entry_price,exit_price,pnl,side,exit_reason,stop_loss,take_profit",
+    expect(lines[16]).toBe("");
+    expect(lines[17]).toBe(
+      "entry_ts,exit_ts,entry_price,exit_price,pnl,side,exit_reason,stop_loss,take_profit,ambiguous",
     );
-    expect(lines[12]).toBe("1000,2000,102,114,12,BUY,TP,96,114");
-    expect(lines[13]).toBe("3000,4000,110,104,-6,BUY,SL,104,122");
-    expect(lines).toHaveLength(14);
+    expect(lines[18]).toBe("1000,2000,102,114,12,BUY,TP,96,114,false");
+    expect(lines[19]).toBe("3000,4000,110,104,-6,BUY,SL,104,122,true");
+    expect(lines).toHaveLength(20);
   });
 
   it("ket qua rong -> chi co tom tat, khong co dong trade", () => {
@@ -76,12 +87,16 @@ describe("Xuat CSV — FR-18", () => {
         preCount: 0,
         confirmedCount: 0,
         cancelledCount: 0,
+        ambiguousCount: 0,
+        unfilledCount: 0,
+        costModel: { spread: null, slippage: 0, feePerTrade: 0, version: "v11.5.0" },
       },
       "Test",
     );
     expect(csv).toContain("total_trades,0");
+    expect(csv).toContain("cost_model_version,v11.5.0");
     expect(csv).toContain("Không phải khuyến nghị đầu tư.");
-    expect(csv.trimEnd().split("\n")).toHaveLength(12);
+    expect(csv.trimEnd().split("\n")).toHaveLength(18);
   });
 
   it("ten rule chua dau phay / ngoac kep duoc escape dung CSV", () => {

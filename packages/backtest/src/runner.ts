@@ -1,5 +1,12 @@
-import { CandleAggregator, EventBus, timeframeToMs } from "@goldpulse/core";
-import type { AlertBusPayload, Candle, Tick } from "@goldpulse/core";
+import {
+  CandleAggregator,
+  DEFAULT_COST_MODEL,
+  EventBus,
+  applyEntryCost,
+  applyExitCost,
+  timeframeToMs,
+} from "@goldpulse/core";
+import type { AlertBusPayload, Candle, CostModel, Tick } from "@goldpulse/core";
 import {
   AlertEngine,
   DEFAULT_SL_ATR,
@@ -23,22 +30,34 @@ import { BacktestValuesProvider } from "./values.js";
  *   deu trong nen (+0/+25%/+50%/+75% do dai nen) — giong
  *   MemoryReplayProvider ohlcTicks. Nho do AlertEngine do duoc do on
  *   dinh >= 3 giay va >= 3 tick de PRE (1 tick/nen thi khong bao gio PRE).
- * - Vao lenh: tai CONFIRM cua rule (gia = gia dong cua nen xac nhan,
- *   entryTs = thoi diem dong nen). Chi 1 vi the mo tai 1 thoi diem
- *   (khong them lenh khi da co vi the); CONFIRM trong luc co vi the van
- *   dem vao confirmedCount.
+ * - Vao lenh: tai CONFIRM cua rule, khop tai gia MO cua nen SAU nen xac
+ *   nhan (TC-21, D-3 — thay doi co chu y so voi v1.0: khong khop nguoc
+ *   tai gia dong nen xac nhan, vi gia do chi biet duoc sau khi nen da
+ *   dong). entryTs = thoi diem mo nen sau. Khong co nen sau (tin hieu o
+ *   nen cuoi cung cua khoang chay) -> khong mo lenh, khong bia gia khop;
+ *   CONFIRM van dem vao confirmedCount, dem rieng vao unfilledCount.
+ *   Chi 1 vi the mo tai 1 thoi diem (khong them lenh khi da co vi the);
+ *   CONFIRM trong luc co vi the van dem vao confirmedCount.
  * - SL/TP: lay tu ATR(14) tai thoi diem vao lenh (rule.riskHint ?? mac
  *   dinh SL 1,5xATR / TP 3xATR — dung chung suggestSlTp cua FR-17).
- *   Kiem tra tren tung tick sau khi vao: cham SL truoc -> thoat o muc SL,
- *   cham TP -> thoat o muc TP (thu tu tick O/H/L/C quyet dinh cham nao
- *   truoc trong cung 1 nen). Chua du warmup ATR(14) luc vao -> khong co
+ *   Thoat danh gia THEO NEN (TC-22, D-3): sau khi xu ly xong 4 tick mo
+ *   phong cua 1 nen, lay H/L that cua nen da dong — BUY: low <= SL va
+ *   high >= TP trong cung 1 nen -> thoat o SL, ambiguous = true (khong
+ *   chon ket qua co loi); chi cham SL -> thoat SL; chi cham TP -> thoat
+ *   TP. SELL doi xung. exitPrice = muc SL/TP (da ap chi phi §1.2),
+ *   exitTs = gio dong nen. Chua du warmup ATR(14) luc vao -> khong co
  *   SL/TP, vi the chi thoat o cuoi khoang chay.
- * - Thoat o cuoi khoang chay (exitReason "END") theo gia dong nen cuoi.
+ * - Thoat o cuoi khoang chay (exitReason "END") theo gia dong nen cuoi
+ *   (da ap chi phi §1.2).
+ * - Chi phi (§1.2): gia vao/ra da ap slippage + spread/2 qua CostModel
+ *   (mac dinh spread null / slippage 0 / fee 0 — gia khong doi so voi
+ *   v1.0 khi dung mac dinh). PnL van tinh theo 1 don vi, don vi gia
+ *   (nhu v1.0); PnL tien + fee theo CostModel thuoc runner quyet dinh
+ *   (§3) va paper (§8.1) o buoc sau — xem ADR-0053.
  * - Gate thi truong (tam dung / thieu du lieu / dong cua cuoi tuan) cua
  *   AlertEngine live KHONG ap dung o day: backtest chay tren nen lich su
  *   da co san; nen missing van bi loai truoc khi chay.
  * - Khung cua rule != M1: gop nen M1 thanh khung do (CandleAggregator).
- * - Chua co phi / truot gia; PnL tinh theo 1 don vi, don vi gia.
  *
  * v1.0 chi phan tich + canh bao, KHONG dat lenh that. Ket qua backtest la
  * mo phong tren du lieu lich su — moi hien thi kem dong
@@ -60,6 +79,11 @@ export interface BacktestConfig {
   slAtr?: number;
   /** Ghi de he so TP (mac dinh: rule.riskHint.tpAtr ?? 3,0). */
   tpAtr?: number;
+  /**
+   * Cost model ap cho gia vao/ra (§1.2). Mac dinh DEFAULT_COST_MODEL
+   * (spread null / slippage 0 / fee 0) — gia khong doi so voi v1.0.
+   */
+  costModel?: CostModel;
 }
 
 export type BacktestExitReason = "SL" | "TP" | "END";
@@ -78,6 +102,13 @@ export interface BacktestTrade {
   stopLoss?: number;
   /** Muc TP dung cho lenh nay (undefined neu luc vao chua co ATR). */
   takeProfit?: number;
+  /**
+   * true khi 1 nen cham ca SL lan TP (TC-22): thoat o SL (gia dinh bat
+   * loi nhat) vi khong co tick that de biet thu tu trong nen. Lenh
+   * ambiguous van tinh vao win rate/PF (da thoat o SL nen la lenh thua)
+   * nhung duoc gan co de nguoi doc tach rieng khi can.
+   */
+  ambiguous: boolean;
 }
 
 export interface BacktestResult {
@@ -90,6 +121,12 @@ export interface BacktestResult {
   preCount: number;
   confirmedCount: number;
   cancelledCount: number;
+  /** So lenh cham ca SL lan TP trong 1 nen (TC-22, ambiguous = true). */
+  ambiguousCount: number;
+  /** So CONFIRM khong mo duoc lenh vi khong co nen sau (TC-21 §2.1). */
+  unfilledCount: number;
+  /** Cost model da ap cho dot chay nay (de bao cao/CSV hien thi §1.3). */
+  costModel: CostModel;
 }
 
 export function emptyResult(): BacktestResult {
@@ -102,6 +139,9 @@ export function emptyResult(): BacktestResult {
     preCount: 0,
     confirmedCount: 0,
     cancelledCount: 0,
+    ambiguousCount: 0,
+    unfilledCount: 0,
+    costModel: DEFAULT_COST_MODEL,
   };
 }
 
@@ -176,6 +216,7 @@ export class BacktestRunner {
 /** Nhan chay dong bo (run() chi boc Promise theo interface cu). */
 export function executeBacktest(config: BacktestConfig): BacktestResult {
   const { rule } = config;
+  const costModel = config.costModel ?? DEFAULT_COST_MODEL;
   const slAtr = reqPositiveFinite(config.slAtr, rule.riskHint?.slAtr ?? DEFAULT_SL_ATR, "slAtr");
   const tpAtr = reqPositiveFinite(config.tpAtr, rule.riskHint?.tpAtr ?? DEFAULT_TP_ATR, "tpAtr");
   let tfMin: number;
@@ -226,31 +267,59 @@ export function executeBacktest(config: BacktestConfig): BacktestResult {
   let preCount = 0;
   let confirmedCount = 0;
   let cancelledCount = 0;
+  let unfilledCount = 0;
   // Vi the dang mo (holder object thay vi `let`: bien `let` bi gan
   // trong closure checkExit/handler bus nen TS thu hep kieu ve never
   // o khoi thoat cuoi khoang — xem ghi chu o khoi do).
   const position: { current: OpenPosition | null } = { current: null };
 
-  const checkExit = (tickTs: number, price: number): void => {
+  /**
+   * Thoat theo NEN (TC-22, §2.2): chay SAU khi xu ly xong 4 tick mo
+   * phong cua 1 nen, TRUOC onCandleClose cua nen do. Lay H/L that cua
+   * nen da dong — khong dung thu tu tick mo phong (O/H/L/C) de quyet
+   * dinh cham nao truoc, vi khong co tick that trong nen.
+   * - BUY: low <= SL va high >= TP trong cung 1 nen -> thoat o SL,
+   *   ambiguous = true. Chi cham SL -> SL (false). Chi cham TP -> TP.
+   * - SELL doi xung. exitPrice = muc SL/TP (da ap chi phi §1.2),
+   *   exitTs = gio dong nen.
+   * Chay truoc onCandleClose de vi the vua mo o dong nen nay (vao o gia
+   * mo nen sau — TC-21) khong bi danh gia tren nen hien tai, va de
+   * CONFIRM o dong nen nay mo duoc lenh moi ngay sau khi vi the cu
+   * thoat o cung nen do.
+   */
+  const checkExitAtCandleClose = (bar: Candle): void => {
     const current = position.current;
     if (current === null) return;
     const { stopLoss, takeProfit } = current;
     let exitPrice: number | null = null;
     let reason: BacktestExitReason | null = null;
+    let ambiguous = false;
     if (rule.side === "BUY") {
-      if (stopLoss !== undefined && price <= stopLoss) {
-        exitPrice = stopLoss;
+      const hitSl = stopLoss !== undefined && bar.l <= stopLoss;
+      const hitTp = takeProfit !== undefined && bar.h >= takeProfit;
+      if (hitSl && hitTp) {
+        exitPrice = applyExitCost("BUY", stopLoss, costModel);
         reason = "SL";
-      } else if (takeProfit !== undefined && price >= takeProfit) {
-        exitPrice = takeProfit;
+        ambiguous = true;
+      } else if (hitSl) {
+        exitPrice = applyExitCost("BUY", stopLoss, costModel);
+        reason = "SL";
+      } else if (hitTp) {
+        exitPrice = applyExitCost("BUY", takeProfit, costModel);
         reason = "TP";
       }
     } else {
-      if (stopLoss !== undefined && price >= stopLoss) {
-        exitPrice = stopLoss;
+      const hitSl = stopLoss !== undefined && bar.h >= stopLoss;
+      const hitTp = takeProfit !== undefined && bar.l <= takeProfit;
+      if (hitSl && hitTp) {
+        exitPrice = applyExitCost("SELL", stopLoss, costModel);
         reason = "SL";
-      } else if (takeProfit !== undefined && price <= takeProfit) {
-        exitPrice = takeProfit;
+        ambiguous = true;
+      } else if (hitSl) {
+        exitPrice = applyExitCost("SELL", stopLoss, costModel);
+        reason = "SL";
+      } else if (hitTp) {
+        exitPrice = applyExitCost("SELL", takeProfit, costModel);
         reason = "TP";
       }
     }
@@ -259,7 +328,7 @@ export function executeBacktest(config: BacktestConfig): BacktestResult {
       rule.side === "BUY" ? exitPrice - current.entryPrice : current.entryPrice - exitPrice;
     trades.push({
       entryTs: current.entryTs,
-      exitTs: tickTs,
+      exitTs: bar.ts + barMs,
       entryPrice: current.entryPrice,
       exitPrice,
       pnl,
@@ -267,9 +336,14 @@ export function executeBacktest(config: BacktestConfig): BacktestResult {
       exitReason: reason,
       stopLoss: current.stopLoss,
       takeProfit: current.takeProfit,
+      ambiguous,
     });
     position.current = null;
   };
+
+  // Chi so nen theo ts de tim nen sau nen xac nhan (TC-21): confirm chi
+  // biet barTs, khong biet minh dang o vong lap nao.
+  const barIndexByTs = new Map<number, number>(bars.map((b, i) => [b.ts, i] as const));
 
   bus.on("alert:pre", () => {
     preCount += 1;
@@ -280,13 +354,22 @@ export function executeBacktest(config: BacktestConfig): BacktestResult {
   bus.on("alert:confirm", (p: AlertBusPayload) => {
     confirmedCount += 1;
     if (position.current !== null) return; // Da co vi the — khong them lenh.
+    // TC-21 (§2.1): khop tai gia MO cua nen SAU nen xac nhan — gia kha
+    // dung som nhat sau tin hieu. Khong co nen sau (tin hieu o nen cuoi
+    // cung cua khoang chay) -> khong mo lenh, khong bia gia khop.
+    const nextIndex = (barIndexByTs.get(p.barTs) ?? -1) + 1;
+    const nextBar = bars[nextIndex];
+    if (nextBar === undefined) {
+      unfilledCount += 1;
+      return;
+    }
     const suggestion = suggestSlTp(p.price, rule.side, values.getSnapshot().atr, {
       slAtr,
       tpAtr,
     });
     position.current = {
-      entryTs: p.barTs + barMs,
-      entryPrice: p.price,
+      entryTs: nextBar.ts,
+      entryPrice: applyEntryCost(rule.side, nextBar.o, costModel),
       stopLoss: suggestion?.stopLoss,
       takeProfit: suggestion?.takeProfit,
     };
@@ -326,8 +409,10 @@ export function executeBacktest(config: BacktestConfig): BacktestResult {
         engine.onTick(tick);
         values.refresh([...closed, partial], price);
         engine.onCandleUpdate(partial);
-        checkExit(tickTs, price);
       }
+      // TC-22: danh gia thoat theo H/L cua nen vua dong, TRUOC
+      // onCandleClose (xem ghi chu o checkExitAtCandleClose).
+      checkExitAtCandleClose(bar);
       const closedBar: Candle = { ...bar, closed: true };
       values.refresh([...closed, closedBar], bar.c);
       engine.onCandleClose(closedBar);
@@ -337,11 +422,12 @@ export function executeBacktest(config: BacktestConfig): BacktestResult {
     engine.stop();
   }
 
-  // Vi the con mo o cuoi khoang: thoat theo gia dong nen cuoi.
+  // Vi the con mo o cuoi khoang: thoat theo gia dong nen cuoi (da ap
+  // chi phi §1.2, exitReason "END" — giu hanh vi v1.0).
   const remaining = position.current;
   const lastBar = bars[bars.length - 1] as Candle;
   if (remaining !== null) {
-    const exitPrice = lastBar.c;
+    const exitPrice = applyExitCost(rule.side, lastBar.c, costModel);
     const pnl =
       rule.side === "BUY" ? exitPrice - remaining.entryPrice : remaining.entryPrice - exitPrice;
     trades.push({
@@ -354,10 +440,20 @@ export function executeBacktest(config: BacktestConfig): BacktestResult {
       exitReason: "END",
       stopLoss: remaining.stopLoss,
       takeProfit: remaining.takeProfit,
+      ambiguous: false,
     });
     position.current = null;
   }
 
   const metrics = computeMetrics(trades);
-  return { trades, ...metrics, preCount, confirmedCount, cancelledCount };
+  return {
+    trades,
+    ...metrics,
+    preCount,
+    confirmedCount,
+    cancelledCount,
+    ambiguousCount: trades.filter((t) => t.ambiguous).length,
+    unfilledCount,
+    costModel,
+  };
 }
