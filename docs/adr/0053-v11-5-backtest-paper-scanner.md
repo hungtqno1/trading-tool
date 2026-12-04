@@ -2,10 +2,10 @@
 
 > **Trạng thái:** bản nháp — ghi các quyết định của PR1 (bước 1–2: cost model +
 > fill model, TC-21/TC-22), PR2 (bước 3–4: metrics K1, fingerprint TC-23,
-> OOS/walk-forward, report-store) và PR3 (bước 5–6: decision runner TC-24,
-> paper + journal TC-20/TC-28). ADR đầy đủ (TC-36, scanner) bổ sung ở
-> bước 9. Thiết kế: `Thiet-ke-V11-5-Backtest-Paper-Scanner-R3.md`.
-> Nền: main `aa553fc` (PR2 đã merge PR #33 — C1–C4 giờ là code thật, không
+> OOS/walk-forward, report-store), PR3 (bước 5–6: decision runner TC-24,
+> paper + journal TC-20/TC-28) và PR4 (bước 7: scanner + D-64). ADR đầy đủ
+> (TC-36) bổ sung ở bước 9. Thiết kế: `Thiet-ke-V11-5-Backtest-Paper-Scanner-R3.md`.
+> Nền: main `ff36f8f` (PR3 đã merge PR #34 — C1–C4 giờ là code thật, không
 > còn là hợp đồng trên giấy; thiết kế V11-5 viết trên `7bf749a` nên bảng
 > §0.2 dòng "packages/decision chưa có ScoreCalculator/writer" giờ đã cũ).
 
@@ -365,9 +365,105 @@ Lý do:
   tickSize/tickValue; KHÔNG dùng spec broker của Hub cho paper).
 - D-64 (comment `plans.ts`) KHÔNG làm ở PR3 — thuộc PR4 (scanner).
 
+## PR4 — Scanner + D-64 comment (bước 7)
+
+Nền main `ff36f8f` (sau PR3 merge PR #34). Full suite: **186 file,
+1681/1681 pass** (baseline 184 file / 1659 test → +2 file, +22 test,
+0 hồi quy). Typecheck root + desktop, ESLint (0 lỗi, 0 warning),
+Prettier, Vite build đạt (worker bundle thành chunk riêng
+`scanner.worker-*.js` 112.91 kB — không cần sửa `vite.config.ts`).
+
+File: `apps/desktop/src/engine/scanner.ts` (mới, service + logic thuần +
+worker handler), `apps/desktop/src/workers/scanner.worker.ts` (mới, vỏ
+mỏng nối onmessage), `apps/desktop/src/components/ScannerPanel.tsx`
+(mới, dưới DecisionPanel trong tab "Quyết định" — không thêm tab thứ 7),
+`apps/desktop/src/engine/scanner.test.ts` (mới, 18 test),
+`apps/desktop/src/components/scanner-panel.test.ts` (mới, 4 test),
+`apps/desktop/src/components/RightPanel.tsx` (+2 dòng),
+`packages/licensing/src/plans.ts` (chỉ comment D-64).
+
+- **Khung vào lệnh M15 cố định** (thiết kế không chốt; M15 là khung vào
+  lệnh chuẩn của Decision Engine — V11-4b/TC-36; MTF setup H1 + trend H4
+  theo `mtfRequiredTimeframes(15)` = [60, 240]).
+- **LỆCH THIẾT KẾ §9.2 — nguồn HTF (quan trọng, R7 kiểm ở QC):**
+  thiết kế ghi HTF qua `hub.candles(symbol, 60/240/1440)` (gộp từ M1),
+  nhưng Hub chỉ giữ tối đa ~5.000 nến M1 (≈ 3,5 ngày → ~21 nến H4) nên
+  warm-up 600 nến H4 không bao giờ đạt — scanner sẽ mãi
+  INSUFFICIENT_DATA. Cổng warm-up của realtime (`hub.warmupStatus`)
+  đếm kho HTF bền (`state.htf`, nạp từ provider history/seed lúc start
+  + tích lũy nến đóng). Scanner dùng **cùng nguồn với realtime**:
+  HTF từ `hub.htfCandles(symbol, "H1"/"H4")`, nến entry từ
+  `hub.candles(symbol, 15)`. Không nới warm-up, không đổi cổng warm-up.
+- **Kiến trúc:** không có `packages/scanner` — logic thuần ở
+  `apps/desktop/src/engine/scanner.ts` (types `ScannerRow` /
+  `ScannerSweepResult` / `ScannerDataSource`, `parseScanList`,
+  `loadScanList`/`saveScanList`, `maxSymbolsForPlan`, `collectScanInput`,
+  `scanSymbol`, `runSweepSync`, `handleScannerWorkerMessage`,
+  `ScannerService`); worker chỉ là vỏ mỏng import handler từ
+  `../engine/scanner.js`. Ranh giới 0-credit là interface
+  `ScannerDataSource` (chỉ `candles()`/`htfCandles()` đọc bộ nhớ Hub —
+  service không có đường code nào tới provider).
+- **Tính toán tái dùng PR3 y nguyên:** `DecisionIndicatorBuilder`
+  (`prepare` → `snapshotAt` nến đóng gần nhất) + `createRealScoreFn()`
+  + `RealDecisionEvaluator` (adapter PR3, mirror `engine.runDecision`)
+  + `createDefaultDecisionConfig("scanner", "Scanner v1.2.0", 0)`
+  (createdAt cố định 0 để config đồng nhất). Mỗi mã 1 evaluator mới
+  (DecisionService mới — không rò trạng thái qua mã khác); 1 lần đánh
+  giá tại nến đóng gần nhất → trạng thái hiện tại (không phát
+  PRE/CONFIRM, không mô phỏng PRE trong nến). Spec = null
+  (SPEC_MISSING — scanner không đặt lệnh, không hiển thị plan size);
+  equity 10.000 / riskPct 0,005 (paper D-2). `volumeKind` từ nến entry
+  đầu tiên (CandleAggregator giữ nguyên từ nến M1 đầu bucket).
+- **Gating (O-V11-5-4):** panel dùng `canUse("scanner.realtime")`
+  có sẵn; service cắt cứng theo maxSymbols (Free 0 / Pro 8 / VIP 10 —
+  mã vượt giới hạn ghi vào `skippedSymbols` kèm lý do, không quét lặng
+  lẽ). Admin bypass (`entitlement.audit !== null`) → 10 mã/lượt (giới
+  hạn hiệu năng TC-35). `canUse("scanner.realtime")` vẫn khóa Free như cũ.
+- **Scan list (O-V11-5-3):** localStorage key
+  `goldpulse.scanner.scanlist.v1` (JSON, theo mẫu `licenseStore.ts` —
+  try/catch, không bao giờ crash); `parseScanList` chuẩn hóa (viết hoa,
+  bỏ rỗng/trùng, tối đa 10). Mặc định XAUUSD/XAGUSD/BTCUSDT/ETHUSDT.
+  Demo symbols bị bỏ qua (`sourceStates[s].source === "demo"` — nguồn
+  UI của store; `sourceFor` là private trên engine, không dùng được).
+- **Tự quét:** subscribe bus `candle:close`, chỉ khi 1 nến M15 đóng
+  (`(c.ts + 60_000) % (15 * 60_000) === 0`) + chặn 1 lần / bucket M15.
+  Không tự quét lúc mount. Mọi truy cập engine trong effect/handler đều
+  try/catch (không có engine — test/SSR — panel không crash).
+- **Worker:** lỗi/chết → service tạo lại 1 lần + thử lại; vẫn lỗi → trả
+  kết quả kèm `error` (UI hiện lỗi, không crash app). Không tạo được
+  Worker → chạy đồng bộ (`viaWorker: false`, ghi rõ trên panel).
+- **D-64 — ÁP ĐÚNG 3 CHỖ, CHỈ COMMENT, KHÔNG ĐỔI LOGIC:** block comment
+  nguyên văn §9.6 phía trên `PLAN_FEATURES` + 1 dòng trên label
+  `backtest.live` + 1 dòng trên label `scanner.realtime` trong
+  `FEATURE_LABELS` (diff `plans.ts` chỉ có comment — đã kiểm). Dòng khóa
+  trên ScannerPanel ghi rõ "Pro Full ($18/tháng)" (không ghi
+  "Pro Execution"); panel backtest hiện có không đổi ở PR4 (label
+  gating "Pro" theo nghĩa D-64 — R5 rà toàn bộ từ ngữ V11-5 ở bước 9).
+- **Số đo thật (test):** TC-35 — 10 mã × 5.000 nến M1 tổng hợp, deps
+  thật: **tookMs = 205 ms** (giới hạn 2.000 ms), 2 lượt quét cho cùng
+  quyết định + điểm từng mã (xác định). 0 credit — Hub thật +
+  ReplayProvider thật (1 ngày XAUUSD) + ledger bật: credit dùng
+  trước/sau sweep không đổi, `provider.history` không được gọi thêm.
+  Tích hợp thật — fixture 45 ngày, entry M15: INSUFFICIENT_DATA
+  (warm-up H4 600 nến không đạt — fixture chỉ có ~270 nến H4; hành vi
+  trung thực, KHÔNG nới warm-up). Dữ liệu tổng hợp đủ warm-up (600 H1 +
+  600 H4 + 300 M15): điểm thật (buyScore/sellScore không null, hữu hạn),
+  quyết định xác định qua 2 lần quét.
+- **Điểm mở mang sang bước 9 (không chạm ở PR4):** L-01 QC PR3 (pin số
+  trade M5 — 3 trades, pnlMoney −37,48/+106,70/−42,80 — ở PR5); L-02
+  QC PR3 (emaOfSeries mirror — backstop TC-36 ở PR5); L-01 PR2 (WF PF
+  stddev NaN — clamp ở bước 9); L-02 PR1 (comment panel cũ — PR4 không
+  chạm DecisionPanel nên vẫn mở, "next touch").
+- **Chưa kiểm được ở PR4 (ghi rõ):** panel chưa eye-check trên app thật
+  (chỉ render SSR trong test); sweep qua Worker thật trên trình duyệt
+  chưa chạy (worker chỉ kiểm qua handler thuần trong Node + Vite build
+  bundle thành công); tự quét khi nến M15 đóng chưa kiểm trên app thật
+  (chỉ kiểm logic bucket bằng code). Cả 3 chờ hand-check / QC trên bản
+  build sau merge.
+
 ## Còn bổ sung ở bước 9
 
-TC-36 parity (§7 — xem lưu ý fixture ở mục PR3 trên), scanner (§9),
+TC-36 parity (§7 — xem lưu ý fixture ở mục PR3 trên),
 BacktestPanel v2 (§10.1), hộp giả định đầy đủ trên panel/CSV + wiring
 report-store vào DesktopStorage, JournalTab cột mới (Fee / Theo plan /
 Quyết định), trường fee Paper Settings, producer đặt lệnh từ plan ở
