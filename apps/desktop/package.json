@@ -1,6 +1,6 @@
 {
   "name": "@goldpulse/desktop",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "GoldPulse Desktop — Tauri 2 + React UI (doc muc 5, 9). Giai doan 0: layout khung, bieu do trong.",
