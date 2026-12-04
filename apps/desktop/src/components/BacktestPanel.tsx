@@ -1,8 +1,15 @@
 import { useMemo, useState } from "react";
 import { createTrendMomentumRules } from "@goldpulse/alerts";
 import type { AlertRule } from "@goldpulse/alerts";
-import { BacktestRunner, toCSV } from "@goldpulse/backtest";
-import type { BacktestResult } from "@goldpulse/backtest";
+import {
+  BacktestRunner,
+  DEFAULT_EQUITY0,
+  buildThreeSegmentReport,
+  splitSegments,
+  toCSV,
+  walkForwardFolds,
+} from "@goldpulse/backtest";
+import type { BacktestResult, ThreeSegmentReport, WalkForwardFold } from "@goldpulse/backtest";
 import { useAppStore } from "../store.js";
 import { useT } from "../i18n.js";
 import { loadDemoCandles } from "../engine/demo-data.js";
@@ -44,6 +51,15 @@ function formatNum(v: number): string {
 
 function formatPct(winRate: number): string {
   return `${(winRate * 100).toFixed(1)}%`;
+}
+
+/** So tien/ty le: null -> "—" (chua tinh duoc, vd. SPEC_MISSING). */
+function formatMoneyOrDash(v: number | null): string {
+  return v === null ? "—" : formatNum(v);
+}
+
+function formatNetReturn(v: number | null): string {
+  return v === null ? "—" : `${(v * 100).toFixed(2)}%`;
 }
 
 const TIME_FORMAT = new Intl.DateTimeFormat("vi-VN", {
@@ -91,9 +107,25 @@ export function BacktestPanel() {
   const [selectedId, setSelectedId] = useState<string>("");
   const [fromInput, setFromInput] = useState(() => toDatetimeLocalValue(demoFrom));
   const [toInput, setToInput] = useState(() => toDatetimeLocalValue(demoTo));
+  // V11-5 buoc 4 (§5): ti le chia 3 doan + tham so walk-forward.
+  // Mac dinh 60/20/20 + train 60 ngay / test 15 ngay / truot 15 ngay
+  // (O-V11-5-2 da chot). Che do cu (1 ket qua tong) van la mac dinh.
+  const [trainPct, setTrainPct] = useState(60);
+  const [validationPct, setValidationPct] = useState(20);
+  const [oosPct, setOosPct] = useState(20);
+  const [wfTrainDays, setWfTrainDays] = useState(60);
+  const [wfTestDays, setWfTestDays] = useState(15);
+  const [wfStepDays, setWfStepDays] = useState(15);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ result: BacktestResult; rule: AlertRule } | null>(null);
+  const [result, setResult] = useState<{
+    result: BacktestResult;
+    rule: AlertRule;
+    segments: ThreeSegmentReport | null;
+    segmentNote: string | null;
+    folds: WalkForwardFold[];
+    wfNote: string | null;
+  } | null>(null);
 
   const selected = options.find((o) => o.id === (selectedId || options[0]?.id)) ?? options[0];
 
@@ -105,6 +137,42 @@ export function BacktestPanel() {
       setError(tx(t, "backtest.invalidRange", "Khoảng thời gian không hợp lệ (từ ≤ đến)."));
       return;
     }
+    if (
+      !Number.isInteger(trainPct) ||
+      !Number.isInteger(validationPct) ||
+      !Number.isInteger(oosPct) ||
+      trainPct <= 0 ||
+      validationPct <= 0 ||
+      oosPct <= 0 ||
+      trainPct + validationPct + oosPct !== 100
+    ) {
+      setError(
+        tx(
+          t,
+          "backtest.invalidRatios",
+          "Tỉ lệ 3 đoạn phải là số nguyên dương, tổng = 100 (mặc định 60/20/20).",
+        ),
+      );
+      return;
+    }
+    if (
+      !Number.isInteger(wfTrainDays) ||
+      !Number.isInteger(wfTestDays) ||
+      !Number.isInteger(wfStepDays) ||
+      wfTrainDays <= 0 ||
+      wfTestDays <= 0 ||
+      wfStepDays <= 0 ||
+      wfStepDays < wfTestDays
+    ) {
+      setError(
+        tx(
+          t,
+          "backtest.invalidWf",
+          "Walk-forward: train/test/trượt phải là số nguyên dương, trượt ≥ test (mặc định 60/15/15).",
+        ),
+      );
+      return;
+    }
     setRunning(true);
     setError(null);
     try {
@@ -114,7 +182,55 @@ export function BacktestPanel() {
         to,
         candles: demoCandles,
       });
-      setResult({ result: r, rule: selected.rule });
+      // Bao cao 3 doan (§4.2): chia nen that chay, gan lenh theo exitTs.
+      // Runner cu chua co size/spec nen chi so tien = "—" (SPEC_MISSING);
+      // chi so theo gia van tinh. Du lieu ngan -> chi hien ghi chu.
+      const runCandles = demoCandles.filter((c) => c.ts >= from && c.ts <= to);
+      let segments: ThreeSegmentReport | null = null;
+      let segmentNote: string | null = null;
+      try {
+        const split = splitSegments(runCandles, {
+          train: trainPct / 100,
+          validation: validationPct / 100,
+          oos: oosPct / 100,
+        });
+        segments = buildThreeSegmentReport(
+          r.trades.map((tr) => ({
+            entryTs: tr.entryTs,
+            exitTs: tr.exitTs,
+            pnl: tr.pnl,
+            pnlMoney: null,
+            pnlR: null,
+            ambiguous: tr.ambiguous,
+          })),
+          split,
+          { equity0: DEFAULT_EQUITY0 },
+        );
+      } catch (e) {
+        segmentNote = e instanceof Error ? e.message : String(e);
+      }
+      // Walk-forward (§5.2): chi tinh cua fold (chua chay fold — can
+      // du lieu dai, buoc 9 voi du lieu live). Du lieu demo 1 ngay
+      // khong du fold nao -> ghi chu ro.
+      let folds: WalkForwardFold[] = [];
+      let wfNote: string | null = null;
+      try {
+        folds = walkForwardFolds(runCandles, {
+          trainDays: wfTrainDays,
+          testDays: wfTestDays,
+          stepDays: wfStepDays,
+        });
+        if (folds.length === 0) {
+          wfNote = tx(
+            t,
+            "backtest.wfNotEnoughData",
+            "Không đủ dữ liệu cho walk-forward — cần dữ liệu dài hơn (dữ liệu live, bước 9).",
+          );
+        }
+      } catch (e) {
+        wfNote = e instanceof Error ? e.message : String(e);
+      }
+      setResult({ result: r, rule: selected.rule, segments, segmentNote, folds, wfNote });
     } catch (e) {
       setError(
         `${tx(t, "backtest.error", "Chạy backtest thất bại")}: ${e instanceof Error ? e.message : String(e)}`,
@@ -185,6 +301,67 @@ export function BacktestPanel() {
                 type="datetime-local"
                 value={toInput}
                 onChange={(e) => setToInput(e.target.value)}
+              />
+            </label>
+          </div>
+          <div className="gp-alert-row">
+            <label className="gp-alert-field">
+              {tx(t, "backtest.splitTrain", "Train (%)")}
+              <input
+                type="number"
+                min={1}
+                max={98}
+                value={trainPct}
+                onChange={(e) => setTrainPct(Number(e.target.value))}
+              />
+            </label>
+            <label className="gp-alert-field">
+              {tx(t, "backtest.splitValidation", "Validation (%)")}
+              <input
+                type="number"
+                min={1}
+                max={98}
+                value={validationPct}
+                onChange={(e) => setValidationPct(Number(e.target.value))}
+              />
+            </label>
+            <label className="gp-alert-field">
+              {tx(t, "backtest.splitOos", "OOS (%)")}
+              <input
+                type="number"
+                min={1}
+                max={98}
+                value={oosPct}
+                onChange={(e) => setOosPct(Number(e.target.value))}
+              />
+            </label>
+          </div>
+          <div className="gp-alert-row">
+            <label className="gp-alert-field">
+              {tx(t, "backtest.wfTrain", "WF train (ngày)")}
+              <input
+                type="number"
+                min={1}
+                value={wfTrainDays}
+                onChange={(e) => setWfTrainDays(Number(e.target.value))}
+              />
+            </label>
+            <label className="gp-alert-field">
+              {tx(t, "backtest.wfTest", "WF test (ngày)")}
+              <input
+                type="number"
+                min={1}
+                value={wfTestDays}
+                onChange={(e) => setWfTestDays(Number(e.target.value))}
+              />
+            </label>
+            <label className="gp-alert-field">
+              {tx(t, "backtest.wfStep", "WF trượt (ngày)")}
+              <input
+                type="number"
+                min={1}
+                value={wfStepDays}
+                onChange={(e) => setWfStepDays(Number(e.target.value))}
               />
             </label>
           </div>
@@ -264,6 +441,106 @@ export function BacktestPanel() {
               </div>
             )}
           </div>
+          {/* Bao cao 3 doan (§4.2, buoc 4): rieng train/validation/OOS + chenh lech OOS so voi train. */}
+          <div className="gp-alert-section">
+            {tx(t, "backtest.segmentsTitle", "Báo cáo 3 đoạn (train / validation / OOS)")}
+          </div>
+          {result.segmentNote ? (
+            <p className="gp-alert-note">{result.segmentNote}</p>
+          ) : result.segments ? (
+            <>
+              <table className="gp-stats-table">
+                <thead>
+                  <tr>
+                    <th>{tx(t, "backtest.segMetric", "Chỉ số")}</th>
+                    <th>{tx(t, "backtest.segTrain", "Train")}</th>
+                    <th>{tx(t, "backtest.segValidation", "Validation")}</th>
+                    <th>{tx(t, "backtest.segOos", "OOS")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>{tx(t, "backtest.totalTrades", "Số lệnh")}</td>
+                    <td>{result.segments.train.totalTrades}</td>
+                    <td>{result.segments.validation.totalTrades}</td>
+                    <td>{result.segments.oos.totalTrades}</td>
+                  </tr>
+                  <tr>
+                    <td>{tx(t, "backtest.winRate", "Tỷ lệ thắng")}</td>
+                    <td>{formatPct(result.segments.train.winRate)}</td>
+                    <td>{formatPct(result.segments.validation.winRate)}</td>
+                    <td>{formatPct(result.segments.oos.winRate)}</td>
+                  </tr>
+                  <tr>
+                    <td>{tx(t, "backtest.profitFactor", "Profit factor")}</td>
+                    <td>{formatNum(result.segments.train.profitFactor)}</td>
+                    <td>{formatNum(result.segments.validation.profitFactor)}</td>
+                    <td>{formatNum(result.segments.oos.profitFactor)}</td>
+                  </tr>
+                  <tr>
+                    <td>{tx(t, "backtest.maxDrawdown", "Drawdown tối đa")}</td>
+                    <td>{formatNum(result.segments.train.maxDrawdown)}</td>
+                    <td>{formatNum(result.segments.validation.maxDrawdown)}</td>
+                    <td>{formatNum(result.segments.oos.maxDrawdown)}</td>
+                  </tr>
+                  <tr>
+                    <td>{tx(t, "backtest.netReturn", "Lãi ròng")}</td>
+                    <td>{formatNetReturn(result.segments.train.netReturn)}</td>
+                    <td>{formatNetReturn(result.segments.validation.netReturn)}</td>
+                    <td>{formatNetReturn(result.segments.oos.netReturn)}</td>
+                  </tr>
+                  <tr>
+                    <td>{tx(t, "backtest.expectancy", "Kỳ vọng (USD/lệnh)")}</td>
+                    <td>{formatMoneyOrDash(result.segments.train.expectancy)}</td>
+                    <td>{formatMoneyOrDash(result.segments.validation.expectancy)}</td>
+                    <td>{formatMoneyOrDash(result.segments.oos.expectancy)}</td>
+                  </tr>
+                  <tr>
+                    <td>{tx(t, "backtest.expectancyR", "Kỳ vọng (R/lệnh)")}</td>
+                    <td>{formatMoneyOrDash(result.segments.train.expectancyR)}</td>
+                    <td>{formatMoneyOrDash(result.segments.validation.expectancyR)}</td>
+                    <td>{formatMoneyOrDash(result.segments.oos.expectancyR)}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p className="gp-alert-note">
+                {tx(t, "backtest.oosVsTrain", "OOS so với train")}:{" "}
+                {tx(t, "backtest.winRate", "Tỷ lệ thắng")} {tx(t, "backtest.diff", "chênh lệch")}{" "}
+                {result.segments.oosVsInSample.winRateDiffPp.toFixed(1)}{" "}
+                {tx(t, "backtest.diffPoints", "điểm")}
+                {result.segments.oosVsInSample.netReturnDiffPp !== null &&
+                  ` · ${tx(t, "backtest.netReturn", "Lãi ròng")} ${tx(t, "backtest.diff", "chênh lệch")} ${result.segments.oosVsInSample.netReturnDiffPp.toFixed(2)} ${tx(t, "backtest.diffPoints", "điểm")}`}
+              </p>
+              {result.segments.excludedTrades > 0 && (
+                <p className="gp-alert-note">
+                  {result.segments.excludedTrades}{" "}
+                  {tx(
+                    t,
+                    "backtest.excludedNote",
+                    "lệnh thoát trong 600 nến warm-up không tính vào đoạn nào.",
+                  )}
+                </p>
+              )}
+              {result.segments.train.moneyNote && (
+                <p className="gp-alert-note">{result.segments.train.moneyNote}</p>
+              )}
+            </>
+          ) : null}
+          {/* Walk-forward (§5.2): cua fold theo cau hinh; chay fold o buoc 9 (du lieu live). */}
+          <div className="gp-alert-section">
+            {tx(t, "backtest.wfTitle", "Walk-forward (rolling)")}
+          </div>
+          {result.wfNote ? (
+            <p className="gp-alert-note">{result.wfNote}</p>
+          ) : (
+            <p className="gp-alert-note">
+              {result.folds.length} {tx(t, "backtest.wfFoldCount", "fold")} (train {wfTrainDays}{" "}
+              {tx(t, "backtest.wfDays", "ngày")} / test {wfTestDays}{" "}
+              {tx(t, "backtest.wfDays", "ngày")} / {tx(t, "backtest.wfStep", "trượt")} {wfStepDays}{" "}
+              {tx(t, "backtest.wfDays", "ngày")}) —{" "}
+              {tx(t, "backtest.wfPending", "chưa chạy fold (cần dữ liệu live, bước 9).")}
+            </p>
+          )}
           {result.result.totalTrades === 0 ? (
             <p className="gp-alert-note">
               {tx(
