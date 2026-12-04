@@ -99,6 +99,11 @@ function makeService(
     atr?: number | null;
     store?: ExecutionStore;
     isDemoSymbol?: (symbol: string) => boolean;
+    paperSlippage?: number;
+    paperFeePerTrade?: number;
+    getTradePlanByDecisionId?: (
+      decisionId: string,
+    ) => import("@goldpulse/execution").TradePlanLike | null;
   } = {},
 ): Harness {
   const store = opts.store ?? new MemoryExecutionLog();
@@ -137,6 +142,9 @@ function makeService(
       killSwitchChanges.push(on);
     },
     nowMs: () => nowRef.now,
+    paperSlippage: opts.paperSlippage,
+    paperFeePerTrade: opts.paperFeePerTrade,
+    getTradePlanByDecisionId: opts.getTradePlanByDecisionId,
   };
   const service = new ExecutionService(deps);
   service.init(NOW);
@@ -839,5 +847,77 @@ describe("FxMacroNewsPause", () => {
     const pause = new FxMacroNewsPause(new MarketContext({ calendarSources: [source] }));
     expect(await pause.getPausedUntilMs("XAUUSD", NOW, 0)).toBeNull();
     expect(calls).toBe(0);
+  });
+});
+
+describe("V11-5 §8 — TC-20 paper broker + cost model + fee at close + net-of-cost", () => {
+  it("TC-20: slippage 0,10 + fee 5 USD -> journal fees = 5,6, pnl = gross - fees, costs phan tach", async () => {
+    const h = makeService({ paperSlippage: 0.1, paperFeePerTrade: 5 });
+    const filled = await fillOne(h);
+    expect(filled.fillPrice).toBeCloseTo(3650.1, 9); // PaperBroker: gia tick + slippage.
+    expect(filled.lot).toBeCloseTo(0.03, 6);
+    // Tick len 3680 -> cham TP 3680 -> dong lenh.
+    const closed = h.service.onTick("XAUUSD", 3680, NOW + 2000);
+    expect(closed).toHaveLength(1);
+    const jt = closed[0] as NonNullable<(typeof closed)[number]>;
+    // Gia thoat net = 3680 - 0,10 = 3679,90; gross = (3679,90-3650,10)/0,01*0,03 = 89,40.
+    expect(jt.exitPrice).toBeCloseTo(3679.9, 9);
+    expect(jt.pnl).toBeCloseTo(84.4, 9); // 89,40 - fee 5.
+    // fees = slippage tron vong 2*0,10*(1/0,01)*0,03 = 0,60 + fee 5 = 5,60.
+    expect(jt.fees).toBeCloseTo(5.6, 9);
+    expect(jt.costs?.spread).toBe(0);
+    expect(jt.costs?.slippage).toBeCloseTo(0.6, 9);
+    expect(jt.costs?.fee).toBe(5);
+    expect(jt.pnlR).toBeCloseTo(84.4 / 50, 9);
+    // Lenh canh bao (khong co decisionId/plan) -> followedPlan null.
+    expect(jt.decisionId).toBeNull();
+    expect(jt.followedPlan).toBeNull();
+    // Journal da luu xuong store voi du truong moi.
+    const saved = h.store.listJournalTrades();
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.fees).toBeCloseTo(5.6, 9);
+    expect(saved[0]?.costs?.spread).toBe(0);
+    expect(saved[0]?.costs?.slippage).toBeCloseTo(0.6, 9);
+    expect(saved[0]?.costs?.fee).toBe(5);
+  });
+
+  it("TC-20 (mac dinh): khong set slippage/fee -> giu hanh vi cu (fees 0, pnl gop)", async () => {
+    const h = makeService();
+    await fillOne(h);
+    const closed = h.service.onTick("XAUUSD", 3680, NOW + 2000);
+    expect(closed).toHaveLength(1);
+    const jt = closed[0] as NonNullable<(typeof closed)[number]>;
+    expect(jt.exitPrice).toBe(3680);
+    expect(jt.pnl).toBeCloseTo(90, 9); // (3680-3650)/0,01*0,03.
+    expect(jt.fees).toBe(0);
+    expect(jt.costs).toEqual({ spread: 0, slippage: 0, fee: 0 });
+  });
+
+  it("§8.3: intent co decisionId + plan tra ve tu store -> dong lenh co followedPlan=true", async () => {
+    const plan = { entry: 3650, sl: 3635, tp1: 3680, size: 0.03 };
+    const h = makeService({
+      paperSlippage: 0.1,
+      paperFeePerTrade: 5,
+      getTradePlanByDecisionId: (id) => (id === "dec-XAUUSD-1000-BUY" ? plan : null),
+    });
+    // Tao intent qua alert flow, gan decisionId vao intent dang cho xac
+    // nhan (mo phong producer o Decision Panel — buoc 9), roi confirm.
+    const out = await h.service.onAlertConfirm(confirmPayload(), xauRule(), "evt-1", NOW);
+    expect(out.kind).toBe("pending-confirm");
+    if (out.kind !== "pending-confirm") throw new Error("expected pending-confirm");
+    const pending = h.store.getIntent(out.intentId);
+    expect(pending).not.toBeNull();
+    if (pending === null) throw new Error("expected pending intent");
+    h.store.saveIntent({ ...pending, decisionId: "dec-XAUUSD-1000-BUY" });
+    const confirmed = await h.service.confirmIntent(out.intentId, undefined, NOW + 1000);
+    expect(confirmed.ok).toBe(true);
+    const closed = h.service.onTick("XAUUSD", 3680, NOW + 2000);
+    expect(closed).toHaveLength(1);
+    const jt = closed[0] as NonNullable<(typeof closed)[number]>;
+    expect(jt.decisionId).toBe("dec-XAUUSD-1000-BUY");
+    // Fill 3650,10 lech 0,0027% so voi plan entry 3650; SL/TP/size khop plan.
+    expect(jt.followedPlan).toBe(true);
+    expect(jt.note).toBeNull();
+    expect(jt.fees).toBeCloseTo(5.6, 9);
   });
 });

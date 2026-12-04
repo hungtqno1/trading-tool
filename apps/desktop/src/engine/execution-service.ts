@@ -50,6 +50,7 @@ import {
   isConfirmExpired,
   OrderRouter,
   PaperBroker,
+  paperSpecToContractSpec,
   PositionTracker,
   transition,
   type ExecutionIntent,
@@ -58,8 +59,10 @@ import {
   type JournalTrade,
   type OrderResult,
   type Position,
+  type TradePlanLike,
 } from "@goldpulse/execution";
 import { suggestSlTpForRule, type AlertRule } from "@goldpulse/alerts";
+import { DEFAULT_COST_MODEL, type ContractSpec, type CostModel } from "@goldpulse/core";
 import type { AlertBusPayload } from "@goldpulse/core";
 import {
   canUse,
@@ -356,6 +359,18 @@ export interface ExecutionServiceDeps {
   onKillSwitchChange: (on: boolean) => void;
   nowMs?: () => number;
   paperSlippage?: number;
+  /**
+   * Phi moi vong giao dich Paper (USD/vong) — V11-5 §8.1: fee tru o luc
+   * dong lenh. Truong nhap o Paper Settings (buoc 9); truoc do mac dinh 0.
+   */
+  paperFeePerTrade?: number;
+  /**
+   * Tra Trade Plan D-63 theo decisionId — V11-5 §8.3: de ExecutionService
+   * tinh followedPlan luc dong lenh Paper. Engine noi vao decision_events
+   * store (listTradePlansByDecision); khong co = lenh khong xuat phat tu
+   * CONFIRM (followedPlan null).
+   */
+  getTradePlanByDecisionId?: (decisionId: string) => TradePlanLike | null;
 }
 
 /** Ket qua xu ly alert:confirm. */
@@ -445,6 +460,32 @@ export class ExecutionService {
     return this.deps.getSession().role === "admin" ? "admin" : "user";
   }
 
+  /**
+   * Cost model Paper (V11-5 §8.1, D-3): spread null (khong co du lieu
+   * spread) + slippage tu Paper Settings + fee/vong tu Paper Settings
+   * (buoc 9 moi co truong nhap — truoc do mac dinh 0). Dung chung 1
+   * module cost model voi backtest (§1.3).
+   */
+  private paperCostModel(): CostModel {
+    return {
+      ...DEFAULT_COST_MODEL,
+      slippage: this.deps.paperSlippage ?? 0,
+      feePerTrade: this.deps.paperFeePerTrade ?? 0,
+    };
+  }
+
+  /** Spec hop dong Paper (de doi chi phi/PnL ra tien) — null khi symbol la. */
+  private paperContractSpec(symbol: string): ContractSpec | null {
+    const paperSpec = getPaperSpec(symbol);
+    return paperSpec === null ? null : paperSpecToContractSpec(paperSpec);
+  }
+
+  /** Trade Plan D-63 cua 1 decisionId (null khi khong co / khong tim thay). */
+  private planForDecisionId(decisionId: string | null | undefined): TradePlanLike | null {
+    if (decisionId === null || decisionId === undefined) return null;
+    return this.deps.getTradePlanByDecisionId?.(decisionId) ?? null;
+  }
+
   /** Khoi dong service (goi 1 lan sau khi storage mo): seed daily loss, khoi phuc vi the, het han confirm cu. */
   init(nowMs?: number): void {
     const now = nowMs ?? this.now();
@@ -458,6 +499,10 @@ export class ExecutionService {
         riskAmount: intent?.riskAmount ?? null,
         isAdminTest: intent?.isAdminTest ?? false,
         ruleId: intent?.ruleId ?? "",
+        // V11-5 §8.3: gan lai decisionId + plan de close() sau restart
+        // van tinh duoc followedPlan (plan lay tu decision_events store).
+        decisionId: intent?.decisionId ?? null,
+        plan: this.planForDecisionId(intent?.decisionId),
       });
     }
     // Confirm cu tu phien truoc da het 30s -> EXPIRED (khong cho xac nhan lai).
@@ -979,11 +1024,17 @@ export class ExecutionService {
       this.store.saveIntent(filled);
       this.logEvent(filled, "SENT", `Khớp Paper @ ${result.fillPrice}`);
       if (result.ticket !== null && result.fillPrice !== null && filled.lot !== null) {
-        const position = this.tracker.openFromFill(filled, {
-          ticket: result.ticket,
-          fillPrice: result.fillPrice,
-          filledAtMs: now,
-        });
+        // V11-5 §8.3: truyen plan cua CONFIRM (neu co) de tracker tinh
+        // followedPlan luc dong lenh; khong co plan -> null (lenh canh bao/tay).
+        const position = this.tracker.openFromFill(
+          filled,
+          {
+            ticket: result.ticket,
+            fillPrice: result.fillPrice,
+            filledAtMs: now,
+          },
+          this.planForDecisionId(filled.decisionId),
+        );
         this.store.savePosition(position);
       }
       await this.flushStorage();
@@ -1071,13 +1122,20 @@ export class ExecutionService {
         ((pos.side === "BUY" && price <= pos.stopLoss) ||
           (pos.side === "SELL" && price >= pos.stopLoss));
       if (!hitTp && !hitSl) continue;
-      const result = this.tracker.close(pos.ticket, price, now);
+      // V11-5 §8.1: dong lenh Paper qua cost model — gia thoat net,
+      // fee tru o luc dong, journal PnL net-of-cost.
+      const result = this.tracker.close(pos.ticket, price, now, {
+        costModel: this.paperCostModel(),
+        contractSpec: this.paperContractSpec(pos.symbol),
+      });
       if (result === null) continue;
       // V11-3b (D-37): lenh Paper tren ma demo — nhat ky ghi nhan DEMO
       // (note da co san trong JournalTrade + cot note o SQLite, khong
-      // doi schema). Nhan theo nguon luc dong lenh.
+      // doi schema). Nhan theo nguon luc dong lenh. Giu lai note §8.3
+      // (ly do khong theo plan) neu co — noi them "— DEMO" thay vi ghi de.
       if (this.deps.isDemoSymbol?.(result.journalTrade.symbol) === true) {
-        result.journalTrade.note = "DEMO";
+        result.journalTrade.note =
+          result.journalTrade.note === null ? "DEMO" : `${result.journalTrade.note} — DEMO`;
       }
       this.store.savePosition(result.position);
       this.store.saveJournalTrade(result.journalTrade);

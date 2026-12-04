@@ -52,6 +52,8 @@ export interface ExecutionIntent {
   fillPrice: number | null;
   rejectCode: string | null;
   rejectReason: string | null;
+  /** Id quyet dinh CONFIRM sinh ra lenh nay (V11-5 §8.3); null = lenh tay / lenh canh bao. */
+  decisionId?: string | null;
   isPaper: boolean;
   isAdminTest: boolean;
   createdAt: number;
@@ -107,7 +109,17 @@ export interface JournalTrade {
   pnl: number | null;
   /** PnL / riskAmount (R-multiple); null khi khong co riskAmount > 0. */
   pnlR: number | null;
+  /** Tong chi phi net-of-cost (spread + slippage + fee, don vi tien) — bang `fees`. */
   fees: number;
+  /** Id quyet dinh CONFIRM sinh ra lenh nay (V11-5 §8.2); null = lenh tay / lenh cu. */
+  decisionId?: string | null;
+  /** Chi phi phan tach theo tien (spread/slippage/fee); null khi chua co du lieu chi phi. */
+  costs?: { spread: number; slippage: number; fee: number } | null;
+  /**
+   * Co tuan thu Trade Plan khong (V11-5 §8.3): true/false khi co plan;
+   * null khi khong co plan (lenh tay / lenh cu) — null KHONG phai ket luan.
+   */
+  followedPlan?: boolean | null;
   sl: number | null;
   tp: number | null;
   isPaper: boolean;

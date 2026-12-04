@@ -209,6 +209,59 @@ export class BacktestRunner {
   }
 }
 
+/**
+ * Thoat theo NEN (TC-22, §2.2) — ham thuan, dung chung cho runner cu
+ * (AlertEngine) va decision runner (§3): lay H/L that cua nen da dong,
+ * khong dung thu tu tick mo phong de quyet dinh cham nao truoc.
+ * - BUY: low <= SL va high >= TP trong cung 1 nen -> thoat o SL,
+ *   ambiguous = true (khong chon ket qua co loi). Chi cham SL -> SL.
+ *   Chi cham TP -> TP. SELL doi xung.
+ * - exitPrice = muc SL/TP (da ap chi phi §1.2 qua applyExitCost).
+ * - Tra null khi nen khong cham SL/TP nao (khong thoat).
+ */
+export function exitAtCandleClose(
+  bar: Candle,
+  side: AlertSide,
+  stopLoss: number | undefined,
+  takeProfit: number | undefined,
+  costModel: CostModel,
+): { exitPrice: number; reason: Exclude<BacktestExitReason, "END">; ambiguous: boolean } | null {
+  let exitPrice: number | null = null;
+  let reason: Exclude<BacktestExitReason, "END"> | null = null;
+  let ambiguous = false;
+  if (side === "BUY") {
+    const hitSl = stopLoss !== undefined && bar.l <= stopLoss;
+    const hitTp = takeProfit !== undefined && bar.h >= takeProfit;
+    if (hitSl && hitTp) {
+      exitPrice = applyExitCost("BUY", stopLoss, costModel);
+      reason = "SL";
+      ambiguous = true;
+    } else if (hitSl) {
+      exitPrice = applyExitCost("BUY", stopLoss, costModel);
+      reason = "SL";
+    } else if (hitTp) {
+      exitPrice = applyExitCost("BUY", takeProfit, costModel);
+      reason = "TP";
+    }
+  } else {
+    const hitSl = stopLoss !== undefined && bar.h >= stopLoss;
+    const hitTp = takeProfit !== undefined && bar.l <= takeProfit;
+    if (hitSl && hitTp) {
+      exitPrice = applyExitCost("SELL", stopLoss, costModel);
+      reason = "SL";
+      ambiguous = true;
+    } else if (hitSl) {
+      exitPrice = applyExitCost("SELL", stopLoss, costModel);
+      reason = "SL";
+    } else if (hitTp) {
+      exitPrice = applyExitCost("SELL", takeProfit, costModel);
+      reason = "TP";
+    }
+  }
+  if (exitPrice === null || reason === null) return null;
+  return { exitPrice, reason, ambiguous };
+}
+
 /** Nhan chay dong bo (run() chi boc Promise theo interface cu). */
 export function executeBacktest(config: BacktestConfig): BacktestResult {
   const { rule } = config;
@@ -287,39 +340,9 @@ export function executeBacktest(config: BacktestConfig): BacktestResult {
     const current = position.current;
     if (current === null) return;
     const { stopLoss, takeProfit } = current;
-    let exitPrice: number | null = null;
-    let reason: BacktestExitReason | null = null;
-    let ambiguous = false;
-    if (rule.side === "BUY") {
-      const hitSl = stopLoss !== undefined && bar.l <= stopLoss;
-      const hitTp = takeProfit !== undefined && bar.h >= takeProfit;
-      if (hitSl && hitTp) {
-        exitPrice = applyExitCost("BUY", stopLoss, costModel);
-        reason = "SL";
-        ambiguous = true;
-      } else if (hitSl) {
-        exitPrice = applyExitCost("BUY", stopLoss, costModel);
-        reason = "SL";
-      } else if (hitTp) {
-        exitPrice = applyExitCost("BUY", takeProfit, costModel);
-        reason = "TP";
-      }
-    } else {
-      const hitSl = stopLoss !== undefined && bar.h >= stopLoss;
-      const hitTp = takeProfit !== undefined && bar.l <= takeProfit;
-      if (hitSl && hitTp) {
-        exitPrice = applyExitCost("SELL", stopLoss, costModel);
-        reason = "SL";
-        ambiguous = true;
-      } else if (hitSl) {
-        exitPrice = applyExitCost("SELL", stopLoss, costModel);
-        reason = "SL";
-      } else if (hitTp) {
-        exitPrice = applyExitCost("SELL", takeProfit, costModel);
-        reason = "TP";
-      }
-    }
-    if (exitPrice === null || reason === null) return;
+    const exit = exitAtCandleClose(bar, rule.side, stopLoss, takeProfit, costModel);
+    if (exit === null) return;
+    const { exitPrice, reason, ambiguous } = exit;
     const pnl =
       rule.side === "BUY" ? exitPrice - current.entryPrice : current.entryPrice - exitPrice;
     trades.push({

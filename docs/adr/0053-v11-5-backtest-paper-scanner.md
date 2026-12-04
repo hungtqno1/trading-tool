@@ -1,10 +1,11 @@
 # ADR-0053 — V11-5: Backtest nâng cao, Paper Trading, Journal, Scanner
 
 > **Trạng thái:** bản nháp — ghi các quyết định của PR1 (bước 1–2: cost model +
-> fill model, TC-21/TC-22) và PR2 (bước 3–4: metrics K1, fingerprint TC-23,
-> OOS/walk-forward, report-store). ADR đầy đủ (TC-36, scanner, journal) bổ
-> sung ở bước 9. Thiết kế: `Thiet-ke-V11-5-Backtest-Paper-Scanner-R3.md`.
-> Nền: main `fd7b0a5` (PR1 đã merge PR #32 — C1–C4 giờ là code thật, không
+> fill model, TC-21/TC-22), PR2 (bước 3–4: metrics K1, fingerprint TC-23,
+> OOS/walk-forward, report-store) và PR3 (bước 5–6: decision runner TC-24,
+> paper + journal TC-20/TC-28). ADR đầy đủ (TC-36, scanner) bổ sung ở
+> bước 9. Thiết kế: `Thiet-ke-V11-5-Backtest-Paper-Scanner-R3.md`.
+> Nền: main `aa553fc` (PR2 đã merge PR #33 — C1–C4 giờ là code thật, không
 > còn là hợp đồng trên giấy; thiết kế V11-5 viết trên `7bf749a` nên bảng
 > §0.2 dòng "packages/decision chưa có ScoreCalculator/writer" giờ đã cũ).
 
@@ -184,9 +185,190 @@ Lý do:
   định hiện tại..." khi cả 3 đều 0) và trong ADR này; hộp giả định
   đầy đủ trên panel/CSV ở bước 9 sẽ dùng hàm này.
 
+## PR3 — Decision runner + paper/journal (bước 5–6)
+
+### Hợp đồng scoring — `packages/backtest/src/scoring.ts`
+
+- `ScoreFn` phản chiếu C1 (ScoreCalculator thuần/xác định): cùng tên
+  trường + kiểu với `ScoreInput`/`ScoreOutput` thật để adapter ở tầng
+  app truyền thẳng không cần map. `DecisionEvaluator` nhận scores +
+  regimes + atr14 + invalidation/nearestTarget + spread + spec +
+  equity + riskPct + config và trả decision + plan + records (schema
+  C2) + events đã phát.
+- **Gate KHÔNG viết lại trong backtest.** Gate 9 cổng + máy trạng thái
+  PRE→CONFIRM/CANCEL chỉ có 1 bản đúng duy nhất (DecisionService).
+  Viết lại sẽ tạo ra 2 bản Gate phải giữ đồng bộ — TC-36 lúc đó so 2
+  implementation khác nhau thay vì so cùng 1 engine trên 2 đường dữ
+  liệu. Runner gọi `DecisionEvaluator` (inject) mỗi nến đóng; evaluator
+  thật gọi `DecisionService.run()` với `isCandleClose=true`.
+- `packages/backtest` KHÔNG import `packages/decision` (giữ packages
+  thuần). Wiring thật ở `apps/desktop/src/engine/decision-backtest-adapter.ts`
+  (`createRealScoreFn` = `calculateScores` truyền thẳng;
+  `RealDecisionEvaluator` bọc `DecisionService`). Adapter mirror chính
+  xác bước tính của `engine.ts runDecision`: leading side từ điểm đã
+  cap TC-38, MTF conflict qua `analyzeMtf`, invalidation/nearestTarget
+  từ cùng helper `nearest*` + cùng `pivotLevels [r1, r2, s1, s2]` +
+  cùng swing high/low 5 nến, regime HTF null map sang UNCERTAIN,
+  `nowMs = candleCloseTs` (đồng hồ xác định, không `Date.now()`).
+
+### Đánh giá theo nến đóng — giới hạn §3.5 (ghi rõ, không giấu)
+
+- Runner gọi evaluator **1 lần / nến đóng** (`isCandleClose=true`,
+  `timeToCloseMs=0`). Backtest KHÔNG mô phỏng PRE trong nến (không có
+  tick thật intrabar); mỗi nến chỉ đánh giá trạng thái CUỐI nến
+  (CONFIRM/CANCEL/WAIT). Báo cáo luôn kèm dòng
+  "Backtest đánh giá quyết định tại nến đóng; không mô phỏng PRE trong nến."
+- **Hysteresis giữa các nến đóng:** candidate KHÔNG giữ qua nến đóng.
+  `DecisionService` xóa candidate ở mỗi lần đóng nến — realtime cũng
+  vậy (candidate chỉ tồn tại trong 1 nến). Câu §3.5 "candidate giữ qua
+  nến" KHÔNG được implement như giữ trạng thái qua nến — làm vậy sẽ
+  LỆCH khỏi realtime và làm TC-36 không thể pass về mặt cấu trúc.
+  TC-36 (PR5) xác minh thực nghiệm trên fixture xem đánh giá close-only
+  có khớp replay hay không.
+- Thứ tự mỗi nến: thoát trước (TC-22, dùng chung hàm thuần
+  `exitAtCandleClose` đã tách ra từ runner cũ — hành vi không đổi,
+  `runner.test.ts` pin lại), rồi đánh giá quyết định, rồi CONFIRM mở
+  lệnh ở giá mở nến sau (TC-21). 1 vị thế tại 1 thời điểm / symbol+TF.
+- Gate 7 (rủi ro) không áp trong backtest: evaluator nhận `risk=null` +
+  `riskEnforce=false`. Giới hạn ngày / số vị thế tối đa là mối quan tâm
+  của realtime/paper, không phải input của backtest.
+
+### Builder chỉ báo — `packages/backtest/src/decision-indicators.ts`
+
+- `DecisionIndicatorBuilder` chạy Indicator Engine thật trên nến lịch
+  sử (tăng dần theo từng nến đóng, không look-ahead): EMA 50/200/21/55,
+  SuperTrend(10,3), ADX14, RSI14+MA9, MACD(12,26,9), Stoch(14,3,3),
+  ATR14, OBV, MFI14, Pivot classic daily, Bollinger(20,2) — cùng def +
+  params với realtime. Regime 3 khung qua `detectRegime`; vung
+  order-block qua tracker tăng dần (`displacementAtr: 1,5`).
+- Mỗi series chỉ tính 1 LẦN trên toàn bộ nến entry
+  (`computeIndicatorSeries` — cùng đường commit từng nến như engine
+  tăng dần); `snapshotAt(i)` chỉ đọc giá trị tại chỉ số i + cửa sổ
+  trượt giới hạn (15/100/200 giá trị cuối). Tối ưu này cho kết quả
+  bit-identical với truyền toàn bộ tiền tố (đã kiểm chứng: chạy M5
+  trên fixture 45 ngày cho cùng 3 trade, pnlMoney lệnh đầu
+  -37,4786212102772 không đổi) và nhanh hơn ~5 lần (33s → ~6s).
+- **HTF gộp từ cùng M1** bằng `CandleAggregator` (căn epoch — giống
+  Hub), không truyền vào từ ngoài (input `htfCandles` ở thiết kế §3.2
+  là hợp đồng tiền-merge với Hub; trong backtest M1 là nguồn sự thật
+  duy nhất). Nến HTF chỉ dùng khi đã đóng trước hoặc tại mốc đóng nến
+  entry.
+- `packages/backtest` thêm phụ thuộc `@goldpulse/regime` +
+  `@goldpulse/mtf` (đã cập nhật `package.json` + `pnpm-lock.yaml`).
+- **Lệch so với thiết kế (ghi nhận):** `pnpm install` không ghi được
+  lockfile trong môi trường này (lỗi EPERM chown trên file tạm của
+  pnpm — xem mục PR3 trong handover); 2 dòng lockfile cho deps mới
+  được thêm thủ công theo đúng mẫu của các importer khác, symlink
+  `node_modules` đã được pnpm tạo trước khi lỗi. CI sẽ là kiểm chứng
+  cuối cho lockfile.
+
+### Warm-up HTF và hệ quả thực nghiệm (quan trọng cho PR5)
+
+- `warmupReady` mirror đúng realtime: entry ≥ 200 nến đóng + mỗi
+  khung HTF trong ma trận đủ 600 nến đóng (TC-30,
+  `HTF_WARMUP_MIN_CLOSED = 600`).
+- **Hệ quả đo được trên fixture 45 ngày (65.623 nến M1):** entry M15
+  cần 600 nến H4 = 100 ngày M1, fixture chỉ có 270 nến H4 → **0
+  CONFIRM, 0 trade** (cả 4.374 nến đều INSUFFICIENT_DATA/WARMUP; điểm
+  vẫn tính được, max sell 80,0). Đây là tính chất của engine + độ dài
+  fixture, KHÔNG phải bug adapter — builder mirror đúng hành vi
+  V11-4b đã merge.
+- Entry M5 trên cùng fixture chỉ cần 600 nến H1 = 25 ngày → sau mốc
+  7.200 nến M5 có quyết định thật: 5.917 WAIT + 4 NO_TRADE, **3
+  CONFIRM → 3 trade** (plan D-63 thật, size 0,09, SL thật,
+  pnlMoney -37,48 / +106,70 / -42,80 USD). Toàn bộ pipeline bước 5
+  đã được kiểm chứng end-to-end bằng engine thật.
+- **Cho PR5 (TC-36):** fixture 1 ngày (1.440 nến M1) KHÔNG đủ warm-up
+  cho bất kỳ entry nào có HTF (chỉ 24 nến H1) → parity sẽ vacuously
+  đúng (cả 2 đường đều INSUFFICIENT_DATA cả ngày). TC-36 cần fixture
+  dài hơn: entry M15 cần ≥ 100 ngày M1; entry M5/M1 dùng được fixture
+  45 ngày (warm-up 25 ngày). R3/R6 quyết fixture TC-36 ở PR5 — KHÔNG
+  nới lỏng warm-up trong backtest để "lấy" quyết định (làm vậy sẽ lệch
+  khỏi realtime và phá tiền đề của TC-36).
+
+### SPEC_MISSING / SIZE_REJECTED — `decision-runner.ts`
+
+- SPEC_MISSING (D-20): vẫn mở lệnh ở mức tín hiệu (điểm, hướng, SL/TP
+  theo giá) nhưng `size = null`, `pnlMoney`/`pnlR` = null, `costs` =
+  null, pnl theo 1 đơn vị giá; chỉ số tiền trong báo cáo hiện "—" +
+  dòng giả định. KHÔNG bịa spec mẫu vào backtest.
+- SIZE_REJECTED (size < volumeMin): không mở lệnh, đếm riêng
+  (`sizeRejectedCount`) — không phải trade, không vào metrics.
+- Trade quyết định mở rộng `BacktestTrade`: + `decisionId` (dạng
+  `dec-<symbol>-<closeTs>-<side>` do DecisionService sinh — khác định
+  dạng record C2 `symbol|M15|ts|CONFIRM` của `decisionEventId`),
+  `planId`, `size`, `pnlMoney`, `pnlR`, `costs`, `sizeMissingReason`.
+
+### K1 3 đoạn qua decision runner
+
+- Mọi lần chạy đều báo cáo K1 3 đoạn (train/validation/OOS) qua hạ
+  tầng PR2 (`splitSegments` + `buildThreeSegmentReport`) + chênh lệch
+  OOS vs in-sample; không ngưỡng auto-pass/fail. Tỉ lệ chia 3 đoạn
+  (60/20/20) ghi cả vào `configFingerprint` và vào dòng giả định —
+  xử lý một phần L-02 QC PR2 (phần còn lại: wiring ở bước 9).
+- `DecisionBacktestResult` thêm `splitRatios`, `dataFingerprint`,
+  `configFingerprint`, `strategyVersion`, `assumptionLines` (gồm dòng
+  giới hạn §3.5 + dòng "Không phải khuyến nghị đầu tư.").
+
+### Paper + Journal — `packages/execution` + `apps/desktop`
+
+- **Fee ở lúc đóng (§8.1):** `PositionTracker.close()` nhận thêm
+  `CloseCostOptions { costModel, contractSpec }` (chỉ paper truyền
+  vào). Giá thoát = `applyExitCost` (slippage + spread/2); fee trừ ở
+  lúc đóng; `pnl = pnlMoney(gia vao, gia thoat net) - feePerTrade`;
+  `fees = totalCosts` (spread + slippage + fee); `exitPrice` lưu = giá
+  thoát net (nhất quán với backtest). Slippage lúc vào lệnh đã nằm
+  trong giá khớp của PaperBroker — KHÔNG trừ 2 lần (slippage trong
+  breakdown là tổng tròn vòng, dùng để báo cáo; kiểm chứng:
+  grossRaw − totalCosts = pnl). Không truyền `costs` (đường cũ/MT5):
+  giữ hành vi cũ (pnl gộp, fees 0). TC-20 pin số: slippage 0,10 +
+  fee 5 USD, 0,10 lot XAUUSD → slippage 2 USD, fees 7 USD;
+  0,03 lot → slippage 0,60 USD, fees 5,60 USD.
+- **Journal (§8.2):** `JournalTrade` += `decisionId` + `costs` +
+  `followedPlan` (optional, nullable — không vỡ dữ liệu journal cũ);
+  bảng `journal_trades` thêm 3 cột bằng ALTER theo mẫu GD8 (không
+  migration mới; `ensureExecutionSchema` kiểm `PRAGMA table_info`
+  trước, chạy lại an toàn); `execution_intents` thêm cột
+  `decision_id` bằng ALTER. Row-mapping map đủ cả 3 cột mới
+  (bài học G0 S3) + `costs_json` parse phòng thủ (hỏng → null) +
+  `followed_plan` 1/0/NULL → true/false/null. DB cũ đã kiểm chứng
+  bằng test với schema cũ thật: thêm cột, dữ liệu cũ nguyên vẹn.
+- **`followedPlan` (§8.3):** `checkFollowedPlan` (mới,
+  `plan-adherence.ts`) — true khi cả 3 đúng: (a) |fill − plan.entry| /
+  plan.entry ≤ 0,5% (cùng số với MT5-17); (b) SL/TP đặt lệnh bằng
+  SL/TP plan (sai số 1e-9); (c) volume == plan.size (sau làm tròn theo
+  volumeStep). Thiếu 1 → false + lý do trong `note` (vd. "vào lệch
+  0,8% so với plan" — định dạng phần trăm dùng dấu phẩy tiếng Việt).
+  Không có plan → null (không phải kết luận). `TradePlanLike` là dạng
+  rút gọn của TradePlan (entry/sl/tp1/size) để execution không import
+  `@goldpulse/decision`.
+- **decisionId plumbing:** `ExecutionIntent.decisionId?` (optional) +
+  cột `decision_id`; `PositionTracker` giữ decisionId + plan trong
+  `fillMeta` (khôi phục sau restart qua `restorePosition` với cùng
+  lookup); `ExecutionService` thêm dep `paperFeePerTrade?` (mặc định 0
+  — trường nhập ở Paper Settings thuộc bước 9) và
+  `getTradePlanByDecisionId?` (engine nối vào decision_events store
+  qua `listTradePlansByDecision`); `paperSpecToContractSpec` đổi
+  SymbolSpec Paper sang ContractSpec (source "preset",
+  verifiedByUser false; quote currency suy từ hậu tố symbol).
+- **Khoảng trống đã biết (producer chưa có):** hiện KHÔNG có luồng
+  Decision Panel → đặt lệnh (intent chỉ tạo từ alert rules; Decision
+  Panel chỉ hiển thị plan, không có nút đặt lệnh). PR3 làm xong toàn
+  bộ plumbing dữ liệu (intent → tracker → journal → DB) và defer
+  producer (nút "đặt lệnh từ plan" ở Decision Panel) sang bước 9.
+  Trước bước 9, `decisionId` chỉ xuất hiện khi intent được gán tay
+  (đã kiểm chứng qua service test).
+- **Lệch nhỏ đã sửa khi nối:** note "DEMO" (V11-3b) trước đây ghi đè
+  `note` của journal — nay nối thêm "— DEMO" để giữ lý do không theo
+  plan (§8.3).
+- Paper cost spec = paper SymbolSpec (pnl và chi phí dùng cùng
+  tickSize/tickValue; KHÔNG dùng spec broker của Hub cho paper).
+- D-64 (comment `plans.ts`) KHÔNG làm ở PR3 — thuộc PR4 (scanner).
+
 ## Còn bổ sung ở bước 9
 
-Decision runner (§3, §3.5 PRE trong nến không mô phỏng), TC-36 parity
-(§7), paper + journal (§8), scanner (§9), BacktestPanel v2 (§10.1),
-hộp giả định đầy đủ trên panel/CSV + wiring report-store vào
-DesktopStorage.
+TC-36 parity (§7 — xem lưu ý fixture ở mục PR3 trên), scanner (§9),
+BacktestPanel v2 (§10.1), hộp giả định đầy đủ trên panel/CSV + wiring
+report-store vào DesktopStorage, JournalTab cột mới (Fee / Theo plan /
+Quyết định), trường fee Paper Settings, producer đặt lệnh từ plan ở
+Decision Panel (decisionId flow).

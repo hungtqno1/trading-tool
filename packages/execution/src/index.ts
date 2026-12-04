@@ -11,4 +11,5 @@ export * from "./position-tracker.js";
 export * from "./order-router.js";
 export * from "./journal.js";
 export * from "./paper-specs.js";
+export * from "./plan-adherence.js";
 export * from "./execution-log.js";

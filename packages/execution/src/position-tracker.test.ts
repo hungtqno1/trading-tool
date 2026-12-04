@@ -256,3 +256,131 @@ describe("restorePosition — khoi phuc vi the mo tu DB (GD8 NFR-E07)", () => {
     ).toThrow("đã đóng");
   });
 });
+
+/** XAUUSD dang ContractSpec (chi phi tien): tickSize 0,01, tickValue 1 USD. */
+function xauContractSpec() {
+  return {
+    symbol: "XAUUSD",
+    brokerSymbol: "XAUUSD",
+    tickSize: 0.01,
+    tickValue: 1,
+    contractSize: 100,
+    volumeMin: 0.01,
+    volumeMax: 10,
+    volumeStep: 0.01,
+    quoteCurrency: "USD",
+    accountCurrency: "USD",
+    source: "preset" as const,
+    verifiedByUser: false,
+    fetchedAt: 0,
+  };
+}
+
+describe("PositionTracker — V11-5 §8.1/§8.3 (paper close + followedPlan)", () => {
+  it("TC-20 (muc tracker): slippage 0,10 + fee 5 USD -> fees = 7, pnl = gross - fees, exitPrice net", () => {
+    const tracker = new PositionTracker(() => xauSpec());
+    // Gia khop vao lenh 3650,10 — PaperBroker da cong slippage 0,10 vao
+    // gia tin hieu 3650 (BUY tra cao hon). Lot 0,10, riskAmount 100.
+    tracker.openFromFill(
+      intent({ lot: 0.1, riskAmount: 100, entryPrice: 3650, fillPrice: 3650.1 }),
+      { ticket: "paper-t1", fillPrice: 3650.1, filledAtMs: 2000 },
+    );
+    const out = tracker.close("paper-t1", 3660, 5000, {
+      costModel: { spread: null, slippage: 0.1, feePerTrade: 5, version: "v11.5.0" },
+      contractSpec: xauContractSpec(),
+    });
+    expect(out).not.toBeNull();
+    const jt = out?.journalTrade;
+    // Gia thoat net = 3660 - 0,10 = 3659,90; gross = (3659,90-3650,10)/0,01*0,10 = 98.
+    expect(jt?.exitPrice).toBeCloseTo(3659.9, 9);
+    expect(jt?.pnl).toBeCloseTo(93, 9); // 98 - fee 5.
+    expect(jt?.fees).toBeCloseTo(7, 9); // slippage 2 + fee 5.
+    expect(jt?.costs).toEqual({ spread: 0, slippage: 2, fee: 5 });
+    expect(jt?.pnlR).toBeCloseTo(0.93, 9);
+    // Khong co plan -> decisionId null, followedPlan null.
+    expect(jt?.decisionId).toBeNull();
+    expect(jt?.followedPlan).toBeNull();
+  });
+
+  it("khong truyen costs -> giu hanh vi cu (pnl gop, fees 0, exitPrice = gia truyen vao)", () => {
+    const tracker = new PositionTracker(() => xauSpec());
+    tracker.openFromFill(intent({ lot: 0.2 }), {
+      ticket: "paper-t1",
+      fillPrice: 3650,
+      filledAtMs: 2000,
+    });
+    const out = tracker.close("paper-t1", 3652, 5000);
+    expect(out?.journalTrade.pnl).toBeCloseTo(40, 9);
+    expect(out?.journalTrade.fees).toBe(0);
+    expect(out?.journalTrade.exitPrice).toBe(3652);
+    expect(out?.journalTrade.costs).toBeNull();
+  });
+
+  it("§8.3: lenh tu plan + khop dung plan -> followedPlan true, decisionId duoc giu", () => {
+    const tracker = new PositionTracker(() => xauSpec());
+    tracker.openFromFill(
+      intent({ lot: 0.1, decisionId: "dec-XAUUSD-1000-BUY", entryPrice: 3650 }),
+      { ticket: "paper-t1", fillPrice: 3650, filledAtMs: 2000 },
+      { entry: 3650, sl: 3645, tp1: 3660, size: 0.1 },
+    );
+    const out = tracker.close("paper-t1", 3660, 5000, {
+      costModel: { spread: null, slippage: 0, feePerTrade: 0, version: "v11.5.0" },
+      contractSpec: xauContractSpec(),
+    });
+    expect(out?.journalTrade.decisionId).toBe("dec-XAUUSD-1000-BUY");
+    expect(out?.journalTrade.followedPlan).toBe(true);
+    expect(out?.journalTrade.note).toBeNull();
+  });
+
+  it("§8.3: gia khop lech 0,8% so voi plan -> followedPlan false + ly do trong note", () => {
+    const tracker = new PositionTracker(() => xauSpec());
+    tracker.openFromFill(
+      intent({ lot: 0.1, decisionId: "dec-XAUUSD-1000-BUY", entryPrice: 3679.2 }),
+      { ticket: "paper-t1", fillPrice: 3679.2, filledAtMs: 2000 },
+      { entry: 3650, sl: 3645, tp1: 3660, size: 0.1 },
+    );
+    const out = tracker.close("paper-t1", 3690, 5000, {
+      costModel: { spread: null, slippage: 0, feePerTrade: 0, version: "v11.5.0" },
+      contractSpec: xauContractSpec(),
+    });
+    expect(out?.journalTrade.followedPlan).toBe(false);
+    expect(out?.journalTrade.note).toContain("0,8%");
+  });
+
+  it("restorePosition giu decisionId + plan de close() sau restart van tinh duoc followedPlan", () => {
+    const tracker = new PositionTracker(() => xauSpec());
+    tracker.restorePosition(
+      {
+        ticket: "paper-t1",
+        clientOrderId: "gp-1-1",
+        symbol: "XAUUSD",
+        side: "BUY",
+        volume: 0.1,
+        priceOpen: 3650,
+        priceCurrent: 3650,
+        stopLoss: 3645,
+        takeProfit: 3660,
+        profit: 0,
+        magic: 20261130,
+        isPaper: true,
+        isExternal: false,
+        openedAt: 2000,
+        closedAt: null,
+        updatedAt: 2000,
+      },
+      {
+        riskAmount: 100,
+        isAdminTest: false,
+        ruleId: "r1",
+        decisionId: "dec-XAUUSD-1000-BUY",
+        plan: { entry: 3650, sl: 3645, tp1: 3660, size: 0.1 },
+      },
+    );
+    const out = tracker.close("paper-t1", 3660, 5000, {
+      costModel: { spread: null, slippage: 0, feePerTrade: 0, version: "v11.5.0" },
+      contractSpec: xauContractSpec(),
+    });
+    expect(out?.journalTrade.decisionId).toBe("dec-XAUUSD-1000-BUY");
+    expect(out?.journalTrade.followedPlan).toBe(true);
+  });
+});

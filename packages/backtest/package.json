@@ -13,6 +13,8 @@
   "dependencies": {
     "@goldpulse/core": "workspace:*",
     "@goldpulse/alerts": "workspace:*",
-    "@goldpulse/indicators": "workspace:*"
+    "@goldpulse/indicators": "workspace:*",
+    "@goldpulse/mtf": "workspace:*",
+    "@goldpulse/regime": "workspace:*"
   }
 }

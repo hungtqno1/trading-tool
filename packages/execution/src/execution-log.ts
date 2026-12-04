@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS execution_intents (
   id TEXT PRIMARY KEY,
   rule_id TEXT NOT NULL,
   alert_event_id TEXT,
+  decision_id TEXT,
   symbol TEXT NOT NULL,
   side TEXT NOT NULL,
   mode TEXT NOT NULL,
@@ -150,6 +151,9 @@ CREATE TABLE IF NOT EXISTS journal_trades (
   pnl REAL,
   pnl_r REAL,
   fees REAL DEFAULT 0,
+  decision_id TEXT,
+  costs_json TEXT,
+  followed_plan INTEGER,
   sl REAL,
   tp REAL,
   is_paper INTEGER NOT NULL DEFAULT 1,
@@ -218,6 +222,24 @@ export function ensureExecutionSchema(db: SqlJsDb): void {
   if (!cols.some((c) => c["name"] === "max_drawdown_pct")) {
     db.exec("ALTER TABLE risk_policies ADD COLUMN max_drawdown_pct REAL");
   }
+  // V11-5 §8.2/§8.3: JournalTrade them decision_id / costs_json /
+  // followed_plan; ExecutionIntent them decision_id. DB cu: 3 cot moi
+  // NULL -> journalFromRow/intentFromRow dien null (lenh cu khong co
+  // plan/chi phi — khong mat du lieu cu). Khong migration moi (mau GD8).
+  const intentCols = db.all("PRAGMA table_info(execution_intents)");
+  if (!intentCols.some((c) => c["name"] === "decision_id")) {
+    db.exec("ALTER TABLE execution_intents ADD COLUMN decision_id TEXT");
+  }
+  const journalCols = db.all("PRAGMA table_info(journal_trades)");
+  for (const [name, type] of [
+    ["decision_id", "TEXT"],
+    ["costs_json", "TEXT"],
+    ["followed_plan", "INTEGER"],
+  ] as const) {
+    if (!journalCols.some((c) => c["name"] === name)) {
+      db.exec(`ALTER TABLE journal_trades ADD COLUMN ${name} ${type}`);
+    }
+  }
 }
 
 /** Doc/ghi pendingIncrease (JSON) — du lieu hong thi bo qua (null), khong crash. */
@@ -280,6 +302,7 @@ function intentFromRow(row: SqlRow): ExecutionIntent {
     id: asStr(row["id"], ""),
     ruleId: asStr(row["rule_id"], ""),
     alertEventId: asStrOrNull(row["alert_event_id"]),
+    decisionId: asStrOrNull(row["decision_id"]),
     symbol: asStr(row["symbol"], ""),
     side: asStr(row["side"], "") === "SELL" ? "SELL" : "BUY",
     mode: asStr(row["mode"], "") === "LIVE" ? "LIVE" : "PAPER",
@@ -323,6 +346,42 @@ function positionFromRow(row: SqlRow): Position {
   };
 }
 
+/** Doc/ghi costs (JSON) — du lieu hong thi bo qua (null), khong crash. */
+function costsFromJson(
+  value: SqlValue | undefined,
+): { spread: number; slippage: number; fee: number } | null {
+  if (typeof value !== "string" || value.trim() === "") return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const p = parsed as Record<string, unknown>;
+    if (
+      typeof p["spread"] !== "number" ||
+      typeof p["slippage"] !== "number" ||
+      typeof p["fee"] !== "number"
+    ) {
+      return null;
+    }
+    return { spread: p["spread"], slippage: p["slippage"], fee: p["fee"] };
+  } catch {
+    return null;
+  }
+}
+
+function costsToJson(
+  costs: { spread: number; slippage: number; fee: number } | null | undefined,
+): string | null {
+  if (costs === null || costs === undefined) return null;
+  return JSON.stringify({ spread: costs.spread, slippage: costs.slippage, fee: costs.fee });
+}
+
+/** followed_plan: 1 -> true, 0 -> false, NULL/khac -> null (khong co plan). */
+function followedPlanFromValue(value: SqlValue | undefined): boolean | null {
+  if (value === 1) return true;
+  if (value === 0) return false;
+  return null;
+}
+
 function journalFromRow(row: SqlRow): JournalTrade {
   return {
     id: asStr(row["id"], ""),
@@ -338,6 +397,9 @@ function journalFromRow(row: SqlRow): JournalTrade {
     pnl: asNumOrNull(row["pnl"]),
     pnlR: asNumOrNull(row["pnl_r"]),
     fees: asNum(row["fees"], 0),
+    decisionId: asStrOrNull(row["decision_id"]),
+    costs: costsFromJson(row["costs_json"]),
+    followedPlan: followedPlanFromValue(row["followed_plan"]),
     sl: asNumOrNull(row["sl"]),
     tp: asNumOrNull(row["tp"]),
     isPaper: asBool(row["is_paper"]),
@@ -423,15 +485,16 @@ export class SqlJsExecutionLog implements ExecutionStore {
   saveIntent(intent: ExecutionIntent): void {
     this.db.run(
       `INSERT OR REPLACE INTO execution_intents
-       (id, rule_id, alert_event_id, symbol, side, mode, state, entry_price,
+       (id, rule_id, alert_event_id, decision_id, symbol, side, mode, state, entry_price,
         stop_loss, take_profit, lot, risk_amount, risk_pct, retcode,
         broker_ticket, fill_price, reject_code, reject_reason,
         is_paper, is_admin_test, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         intent.id,
         intent.ruleId,
         intent.alertEventId,
+        intent.decisionId ?? null,
         intent.symbol,
         intent.side,
         intent.mode,
@@ -568,9 +631,10 @@ export class SqlJsExecutionLog implements ExecutionStore {
     this.db.run(
       `INSERT OR REPLACE INTO journal_trades
        (id, client_order_id, ticket, symbol, side, entry_ts, exit_ts,
-        entry_price, exit_price, volume, pnl, pnl_r, fees, sl, tp,
+        entry_price, exit_price, volume, pnl, pnl_r, fees, decision_id,
+        costs_json, followed_plan, sl, tp,
         is_paper, is_admin_test, is_external, rule_id, note, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         trade.id,
         trade.clientOrderId,
@@ -585,6 +649,13 @@ export class SqlJsExecutionLog implements ExecutionStore {
         trade.pnl,
         trade.pnlR,
         trade.fees,
+        trade.decisionId ?? null,
+        costsToJson(trade.costs),
+        trade.followedPlan === null || trade.followedPlan === undefined
+          ? null
+          : trade.followedPlan
+            ? 1
+            : 0,
         trade.sl,
         trade.tp,
         trade.isPaper ? 1 : 0,
