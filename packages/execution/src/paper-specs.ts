@@ -103,3 +103,32 @@ export function getPaperSpec(symbol: string): SymbolSpec | null {
   const spec = DEFAULT_PAPER_SPECS[symbol];
   return spec === undefined ? null : { ...spec };
 }
+
+/**
+ * Doi SymbolSpec (Paper) sang ContractSpec (V11-5 §8.1) de tinh chi phi
+ * tien + PnL tien qua cost model dung chung (§1.3). Chi dung cac truong
+ * can cho chi phi: tickSize / tickValue / volumeMin / volumeMax /
+ * volumeStep / contractSize. quoteCurrency suy tu hau to symbol (USD
+ * cho XAUUSD/XAGUSD, USDT cho BTCUSDT/ETHUSDT — tap dong kin 4 symbol
+ * Paper); accountCurrency = "USD" (tien te tai khoan Paper).
+ * source = "preset" (spec mo phong mac dinh), verifiedByUser = false —
+ * day la spec Paper, KHONG phai spec broker that.
+ */
+export function paperSpecToContractSpec(spec: SymbolSpec): import("@goldpulse/core").ContractSpec {
+  const quoteCurrency = spec.symbol.endsWith("USDT") ? "USDT" : "USD";
+  return {
+    symbol: spec.symbol,
+    brokerSymbol: spec.symbol,
+    tickSize: spec.tickSize,
+    tickValue: spec.tickValue,
+    contractSize: spec.contractSize,
+    volumeMin: spec.volumeMin,
+    volumeMax: spec.volumeMax,
+    volumeStep: spec.volumeStep,
+    quoteCurrency,
+    accountCurrency: "USD",
+    source: "preset",
+    verifiedByUser: false,
+    fetchedAt: 0,
+  };
+}

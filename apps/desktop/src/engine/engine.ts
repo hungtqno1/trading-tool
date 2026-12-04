@@ -878,6 +878,14 @@ class Engine implements EngineHandle {
         this.killSwitchOn = on;
       },
       newsPause: createFxMacroNewsPause(isTauriRuntime() ? createTauriFetch() : fetch),
+      // V11-5 §8.3: Trade Plan D-63 theo decisionId (de tinh followedPlan
+      // luc dong lenh Paper). Truong fee Paper Settings (buoc 9) chua co —
+      // paperFeePerTrade mac dinh 0 cho toi buoc 9.
+      getTradePlanByDecisionId: (decisionId) => {
+        const plans = this.storage?.decisionEvents?.listTradePlansByDecision(decisionId) ?? [];
+        const p = plans[0];
+        return p === undefined ? null : { entry: p.entry, sl: p.sl, tp1: p.tp1, size: p.size };
+      },
     });
     service.init();
     service.start();

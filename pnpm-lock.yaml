@@ -135,6 +135,12 @@ importers:
       '@goldpulse/indicators':
         specifier: workspace:*
         version: link:../indicators
+      '@goldpulse/mtf':
+        specifier: workspace:*
+        version: link:../mtf
+      '@goldpulse/regime':
+        specifier: workspace:*
+        version: link:../regime
 
   packages/core:
     dependencies:

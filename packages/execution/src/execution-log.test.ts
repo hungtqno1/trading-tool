@@ -375,3 +375,145 @@ describe("MemoryExecutionLog — cung semantics nhu SqlJs", () => {
     expect(log.getRiskPolicy("PAPER").pendingIncrease?.dailyLossLimitPct).toBe(0.05);
   });
 });
+
+describe("SqlJsExecutionLog — V11-5 §8.2/§8.3 (decisionId/costs/followedPlan)", () => {
+  it("journal round-trip: du 3 truong moi (decisionId/costs/followedPlan=true)", async () => {
+    const { db } = await openMemoryBacked();
+    const log = new SqlJsExecutionLog(db);
+    log.saveJournalTrade(
+      journalTrade({
+        decisionId: "dec-XAUUSD-1000-BUY",
+        costs: { spread: 0, slippage: 2, fee: 5 },
+        followedPlan: true,
+        fees: 7,
+      }),
+    );
+    const read = log.listJournalTrades();
+    expect(read).toHaveLength(1);
+    expect(read[0]?.decisionId).toBe("dec-XAUUSD-1000-BUY");
+    expect(read[0]?.costs).toEqual({ spread: 0, slippage: 2, fee: 5 });
+    expect(read[0]?.followedPlan).toBe(true);
+    expect(read[0]?.fees).toBe(7);
+  });
+
+  it("journal round-trip: followedPlan=false (0) + lenh cu (khong co 3 truong) -> null", async () => {
+    const { db } = await openMemoryBacked();
+    const log = new SqlJsExecutionLog(db);
+    log.saveJournalTrade(journalTrade({ id: "jt-false", followedPlan: false }));
+    log.saveJournalTrade(journalTrade({ id: "jt-old" }));
+    const byId = new Map(log.listJournalTrades().map((t) => [t.id, t]));
+    expect(byId.get("jt-false")?.followedPlan).toBe(false);
+    expect(byId.get("jt-false")?.decisionId).toBeNull();
+    expect(byId.get("jt-false")?.costs).toBeNull();
+    expect(byId.get("jt-old")?.followedPlan).toBeNull();
+    expect(byId.get("jt-old")?.decisionId).toBeNull();
+    expect(byId.get("jt-old")?.costs).toBeNull();
+  });
+
+  it("intent round-trip: decisionId duoc luu + doc lai", async () => {
+    const { db } = await openMemoryBacked();
+    const log = new SqlJsExecutionLog(db);
+    log.saveIntent(intent({ decisionId: "dec-XAUUSD-1000-BUY" }));
+    expect(log.getIntent("gp-1-1")?.decisionId).toBe("dec-XAUUSD-1000-BUY");
+    log.saveIntent(intent({ id: "gp-1-2", decisionId: null }));
+    expect(log.getIntent("gp-1-2")?.decisionId).toBeNull();
+  });
+
+  it("migration: DB cu (khong co 3 cot journal + decision_id intent) duoc them cot khi mo, du lieu cu nguyen ven", async () => {
+    const { db } = await openMemoryBacked();
+    // Tao 2 bang theo schema CU (truoc V11-5 PR3) + 1 dong cu moi bang.
+    db.exec(`CREATE TABLE execution_intents (
+      id TEXT PRIMARY KEY,
+      rule_id TEXT NOT NULL,
+      alert_event_id TEXT,
+      symbol TEXT NOT NULL,
+      side TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      state TEXT NOT NULL,
+      entry_price REAL,
+      stop_loss REAL,
+      take_profit REAL,
+      lot REAL,
+      risk_amount REAL,
+      risk_pct REAL,
+      retcode INTEGER,
+      broker_ticket TEXT,
+      fill_price REAL,
+      reject_code TEXT,
+      reject_reason TEXT,
+      is_paper INTEGER NOT NULL,
+      is_admin_test INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );`);
+    db.exec(`CREATE TABLE journal_trades (
+      id TEXT PRIMARY KEY,
+      client_order_id TEXT,
+      ticket TEXT,
+      symbol TEXT NOT NULL,
+      side TEXT NOT NULL,
+      entry_ts INTEGER NOT NULL,
+      exit_ts INTEGER,
+      entry_price REAL NOT NULL,
+      exit_price REAL,
+      volume REAL NOT NULL,
+      pnl REAL,
+      pnl_r REAL,
+      fees REAL DEFAULT 0,
+      sl REAL,
+      tp REAL,
+      is_paper INTEGER NOT NULL DEFAULT 1,
+      is_admin_test INTEGER NOT NULL DEFAULT 0,
+      is_external INTEGER NOT NULL DEFAULT 0,
+      rule_id TEXT,
+      note TEXT,
+      created_at INTEGER NOT NULL
+    );`);
+    db.run(
+      `INSERT INTO execution_intents
+       (id, rule_id, alert_event_id, symbol, side, mode, state, entry_price,
+        stop_loss, take_profit, lot, risk_amount, risk_pct, retcode,
+        broker_ticket, fill_price, reject_code, reject_reason,
+        is_paper, is_admin_test, created_at, updated_at)
+       VALUES ('gp-old', 'r1', 'ev-1', 'XAUUSD', 'BUY', 'PAPER', 'CLOSED', 3650,
+        3645, 3660, 0.2, 100, 0.01, 10009, 'paper-t1', 3650, NULL, NULL,
+        1, 0, 1000, 5000)`,
+    );
+    db.run(
+      `INSERT INTO journal_trades
+       (id, client_order_id, ticket, symbol, side, entry_ts, exit_ts,
+        entry_price, exit_price, volume, pnl, pnl_r, fees, sl, tp,
+        is_paper, is_admin_test, is_external, rule_id, note, created_at)
+       VALUES ('jt-old', 'gp-old', 'paper-t1', 'XAUUSD', 'BUY', 2000, 5000,
+        3650, 3652, 0.2, 40, 0.4, 0, 3645, 3660,
+        1, 0, 0, 'r1', NULL, 5000)`,
+    );
+    // Mo log: ensureExecutionSchema phai tu them 4 cot (khong xoa bang).
+    const log = new SqlJsExecutionLog(db);
+    // Du lieu cu nguyen ven; truong moi doc ra null.
+    const oldIntent = log.getIntent("gp-old");
+    expect(oldIntent?.symbol).toBe("XAUUSD");
+    expect(oldIntent?.decisionId).toBeNull();
+    const oldTrade = log.listJournalTrades()[0];
+    expect(oldTrade?.pnl).toBe(40);
+    expect(oldTrade?.decisionId).toBeNull();
+    expect(oldTrade?.costs).toBeNull();
+    expect(oldTrade?.followedPlan).toBeNull();
+    // Luu dong moi co du truong moi -> doc lai dung.
+    log.saveJournalTrade(
+      journalTrade({
+        id: "jt-new",
+        decisionId: "dec-XAUUSD-2000-SELL",
+        costs: { spread: 1, slippage: 2, fee: 5 },
+        followedPlan: true,
+      }),
+    );
+    const readNew = log.listJournalTrades().find((t) => t.id === "jt-new");
+    expect(readNew?.decisionId).toBe("dec-XAUUSD-2000-SELL");
+    expect(readNew?.costs).toEqual({ spread: 1, slippage: 2, fee: 5 });
+    expect(readNew?.followedPlan).toBe(true);
+    // Mo lai lan nua (idempotent): ALTER khong chay 2 lan, du lieu con nguyen.
+    const log2 = new SqlJsExecutionLog(db);
+    expect(log2.listJournalTrades()).toHaveLength(2);
+  });
+});
