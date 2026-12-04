@@ -887,6 +887,10 @@ describe("V11-1 — Data Quality Gate + stale detection (D-9, TC-16/TC-23/TC-26)
     const { hub } = makeV11Hub({ preloadHistory: true });
     const provider = new FakeProvider();
     provider.volumeKind = "tick";
+    // Ghim gio server ve MONDAY: start() dong bo clock theo serverTime()
+    // roi preload cua so [now - 5000 phut, now]. Khong ghim, now = gio may
+    // that thi 2 nen MONDAY roi ngoai cua so sau ~5000 phut (test het han).
+    provider.serverTimeValue = MONDAY;
     provider.historyData = [
       { ts: MONDAY - 2 * MIN, o: 3668, h: 3668, l: 3668, c: 3668, v: 5, closed: true },
       { ts: MONDAY - MIN, o: 3668, h: 3669, l: 3668, c: 3669, v: 7, closed: true },
