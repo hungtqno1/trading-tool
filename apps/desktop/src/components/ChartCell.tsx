@@ -888,6 +888,13 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
     if (series === null) return;
     if (displayCandles.length === 0) {
       // Het du lieu (doi ma sang vang live chua co key): xoa series.
+      // Hotfix WS (ADR-0050 §6.3): log chart-cleared de lan sau biet
+      // du lieu co tung rong khong (chan doan chart trong 04/12).
+      safeEngine()?.logDiagnostic("chart-cleared", {
+        symbol: cell.symbol,
+        timeframe: cell.timeframe,
+        prevLength: mainPrevRef.current?.length ?? 0,
+      });
       setMainData(series, []);
       mainPrevRef.current = null;
       return;
@@ -897,8 +904,30 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
     const secondLast = displayCandles[displayCandles.length - 2];
     if (last === undefined) return;
     const sumButLast = checksum(displayCandles, displayCandles.length - 1);
+    // Hotfix WS (ADR-0050 §6.2): TACH rieng nhanh prev === null
+    // (nap lai sau khi du lieu tung rong) — chi nhanh nay moi reset
+    // time scale ve real-time + xoa range da luu (co che kha di nhat
+    // cua chart trong 04/12: range cu ket o vung khong co nen).
+    // Lan chay dau tao series da di nhanh rieng o tren nen prev ===
+    // null o day chi xay ra sau khi du lieu tung bi xoa.
+    if (prev === null) {
+      const prevSavedRange = savedRangeRef.current;
+      setMainData(series, displayCandles);
+      storeMainPrev(displayCandles);
+      chart.timeScale().scrollToRealTime();
+      savedRangeRef.current = null; // khong cho code dong bo pane ap lai range cu ngay sau do
+      safeEngine()?.logDiagnostic("chart-refill", {
+        symbol: cell.symbol,
+        timeframe: cell.timeframe,
+        m1Length: displayCandles.length,
+        firstTs: displayCandles[0]?.ts ?? null,
+        lastTs: last.ts,
+        prevSavedRange:
+          prevSavedRange === null ? null : { from: prevSavedRange.from, to: prevSavedRange.to },
+      });
+      return;
+    }
     if (
-      prev === null ||
       displayCandles[0]?.ts !== prev.firstTs ||
       displayCandles.length < prev.length ||
       displayCandles.length > prev.length + 1

@@ -1,11 +1,13 @@
 import type {
   Candle,
+  CircuitState,
   HistoryTimeframe,
   IMarketDataProvider,
   ObservableLike,
   ProviderStatus,
   Tick,
   VolumeKind,
+  WsCloseInfo,
 } from "@goldpulse/core";
 import {
   createStatusSubject,
@@ -29,6 +31,16 @@ export interface TwelveDataProviderOptions {
 
 const DEFAULT_SYMBOLS = ["XAUUSD", "XAGUSD"];
 const HEARTBEAT_MS = 10_000;
+/**
+ * Hotfix WS (ADR-0050): 1 ket noi song >= 30.000 ms moi duoc coi la
+ * on dinh — backoff + bo dem rot nhanh chi reset sau moc nay
+ * (> 3 heartbeat 10s, bang tran backoff 30s).
+ */
+const STABLE_CONNECTION_MS = 30_000;
+/** Hotfix WS (ADR-0050): so lan rot nhanh lien tiep thi mo circuit breaker. */
+const FAST_DROP_LIMIT = 5;
+/** Hotfix WS (ADR-0050): breaker nghi 60.000 ms truoc khi mo 1 socket tham do. */
+const CIRCUIT_OPEN_MS = 60_000;
 /** So nen toi da 1 call /time_series (gioi han API). */
 const MAX_OUTPUTSIZE_PER_CALL = 5000;
 const MISSING_KEY_MESSAGE =
@@ -149,6 +161,18 @@ export class TwelveDataProvider implements IMarketDataProvider {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectAttempt = 0;
+  /** Hotfix WS (ADR-0050): moc mo socket gan nhat (null khi chua mo lan nao). */
+  private connectedAtMs: number | null = null;
+  /** Hotfix WS (ADR-0050): so lan rot nhanh (< 30s) lien tiep. */
+  private fastDropCount = 0;
+  /** Hotfix WS (ADR-0050): timer mo socket tham do sau khi breaker nghi du 60s. */
+  private breakerTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Hotfix WS (ADR-0050): moc mo breaker (null khi breaker dong). */
+  private breakerOpenedAtMs: number | null = null;
+  /** Hotfix WS (ADR-0050): timer dong breaker khi tham do song > 30s. */
+  private stableTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Hotfix WS (ADR-0050): thong tin dong socket gan nhat. */
+  private lastCloseValue: WsCloseInfo | null = null;
   private unsubscribed = false;
   private currentSymbols: string[] = [];
   private currentOnTick: ((t: Tick) => void) | null = null;
@@ -183,6 +207,20 @@ export class TwelveDataProvider implements IMarketDataProvider {
   /** Timestamp (ms) cua tick gan nhat. */
   get lastTickAt(): number {
     return this.lastTickAtValue;
+  }
+
+  /** Thong tin dong socket gan nhat (hotfix WS, ADR-0050) — null khi chua dong lan nao. */
+  get lastClose(): WsCloseInfo | null {
+    return this.lastCloseValue;
+  }
+
+  /** Trang thai circuit breaker (hotfix WS, ADR-0050). */
+  circuitState(): CircuitState {
+    return {
+      open: this.breakerOpenedAtMs !== null,
+      openedAtMs: this.breakerOpenedAtMs,
+      cooldownMs: CIRCUIT_OPEN_MS,
+    };
   }
 
   async symbols(): Promise<string[]> {
@@ -415,7 +453,10 @@ export class TwelveDataProvider implements IMarketDataProvider {
     this.unsubscribed = false;
     this.currentSymbols = [...symbols];
     this.currentOnTick = onTick;
+    // Subscribe moi co chu y: reset ca backoff lan bo dem rot nhanh
+    // (unsubscribeCurrent da dong breaker + xoa connectedAtMs).
     this.reconnectAttempt = 0;
+    this.fastDropCount = 0;
     this.openSocket();
     return () => this.unsubscribe();
   }
@@ -427,7 +468,11 @@ export class TwelveDataProvider implements IMarketDataProvider {
     const ws = this.webSocketFactory(url);
     this.socket = ws;
     ws.onopen = () => {
-      this.reconnectAttempt = 0;
+      // Hotfix WS (ADR-0050): onopen CHI ghi moc mo — KHONG reset
+      // reconnectAttempt o day (reset chi khi ket noi on dinh > 30s,
+      // xem handleSocketDown). Reset o onopen la goc re cua vong
+      // mo-roi-rot dot credit: backoff khong bao gio tang qua 1s.
+      this.connectedAtMs = Date.now();
       this.subject.emit("connected");
       ws.send(
         JSON.stringify({
@@ -436,6 +481,7 @@ export class TwelveDataProvider implements IMarketDataProvider {
         }),
       );
       this.startHeartbeat(ws);
+      this.scheduleStableTimer();
     };
     ws.onmessage = (event: MessageEvent) => {
       try {
@@ -464,8 +510,17 @@ export class TwelveDataProvider implements IMarketDataProvider {
         // JSON loi hoac event khac: bo qua, khong crash.
       }
     };
-    ws.onclose = () => this.handleSocketDown();
-    ws.onerror = () => this.handleSocketDown();
+    ws.onclose = (e: CloseEvent) => {
+      // Hotfix WS (ADR-0050): bat ma/reason tu CloseEvent (truoc day
+      // bo hoan toan). FakeSocket trong test truyen {} nen phai chiu
+      // duoc code/reason thieu (ve null / "").
+      this.handleSocketDown({
+        code: typeof e.code === "number" ? e.code : null,
+        reason: typeof e.reason === "string" ? e.reason : "",
+      });
+    };
+    // Error event khong mang code — ghi nhan la "error" (code null).
+    ws.onerror = () => this.handleSocketDown({ code: null, reason: "error" });
   }
 
   private startHeartbeat(ws: WebSocket): void {
@@ -486,9 +541,51 @@ export class TwelveDataProvider implements IMarketDataProvider {
     }
   }
 
-  private handleSocketDown(): void {
+  /**
+   * Hotfix WS (ADR-0050): xu ly socket rot — backoff tang that (chi
+   * reset sau > 30s on dinh), dem rot nhanh, mo circuit breaker sau
+   * 5 lan rot nhanh lien tiep.
+   *
+   * Thu tu ghi lastClose: onerror thuong chay TRUOC onclose (mang
+   * that) nen ca 2 lan deu ghi — dong sau (co ma that) ghi de dong
+   * truoc (chi "error"). Guard reconnectTimer chan dem trung khi ca
+   * 2 event cung chay cho 1 lan rot. Dong co chu y (unsubscribe)
+   * khong ghi — unsubscribed da true truoc khi socket dong.
+   */
+  private handleSocketDown(close?: { code: number | null; reason: string }): void {
     this.stopHeartbeat();
-    if (this.unsubscribed || this.reconnectTimer !== null) return;
+    this.clearStableTimer();
+    if (this.unsubscribed) return;
+    this.lastCloseValue = {
+      code: close?.code ?? null,
+      reason: close?.reason ?? "",
+      atMs: Date.now(),
+      attempt: this.reconnectAttempt,
+    };
+    // 1 dong moi lan dong (devtools; khong chua key — code/reason
+    // khong mang credential; reason cat 200 ky tu de log khong dai).
+    console.warn(
+      `[twelvedata] Socket dong: code=${this.lastCloseValue.code ?? "null"} ` +
+        `reason="${this.lastCloseValue.reason.slice(0, 200)}" attempt=${this.reconnectAttempt}`,
+    );
+    if (this.reconnectTimer !== null) return;
+    // Dang nghi breaker (chua mo tham do): dong nay chi co the la
+    // onclose muon cua socket cu — khong dem, khong hen lai.
+    if (this.breakerOpenedAtMs !== null && this.breakerTimer !== null) return;
+    const stable =
+      this.connectedAtMs !== null && Date.now() - this.connectedAtMs >= STABLE_CONNECTION_MS;
+    if (stable) {
+      // Ket noi song > 30s chung minh endpoint dung duoc — lan rot
+      // nay la su co moi, reset ca backoff lan bo dem rot nhanh.
+      this.reconnectAttempt = 0;
+      this.fastDropCount = 0;
+    } else {
+      this.fastDropCount += 1;
+    }
+    if (this.fastDropCount >= FAST_DROP_LIMIT) {
+      this.openBreaker();
+      return;
+    }
     this.subject.emit("reconnecting");
     const delay = nextBackoffDelayMs(this.reconnectAttempt);
     this.reconnectAttempt += 1;
@@ -499,9 +596,68 @@ export class TwelveDataProvider implements IMarketDataProvider {
     }, delay);
   }
 
+  /**
+   * Hotfix WS (ADR-0050): mo circuit breaker — huy timer reconnect
+   * dang cho, emit "circuit-open", hen 1 socket tham do sau 60s.
+   * fastDropCount KHONG reset o day: tham do rot nhanh phai mo lai
+   * breaker ngay (xem handleSocketDown), khong phai thu them 5 lan.
+   */
+  private openBreaker(): void {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.breakerTimer !== null) return; // breaker da mo, dang nghi
+    this.breakerOpenedAtMs = Date.now();
+    this.subject.emit("circuit-open");
+    this.breakerTimer = setTimeout(() => {
+      this.breakerTimer = null;
+      if (this.unsubscribed) return;
+      // Half-open: mo 1 socket tham do duy nhat.
+      this.openSocket();
+    }, CIRCUIT_OPEN_MS);
+  }
+
+  /** Hotfix WS (ADR-0050): dong breaker ngay (subscribe moi / unsubscribe). */
+  private closeBreaker(): void {
+    if (this.breakerTimer !== null) {
+      clearTimeout(this.breakerTimer);
+      this.breakerTimer = null;
+    }
+    this.breakerOpenedAtMs = null;
+  }
+
+  /**
+   * Hotfix WS (ADR-0050): khi socket mo trong luc breaker dang mo
+   * (tham do), hen 30s — tham do song du 30s thi breaker dong
+   * (fastDropCount = 0, reconnectAttempt = 0). Chi hen khi breaker
+   * dang mo; ket noi thuong khong can timer nay (reset xay ra o
+   * handleSocketDown khi rot sau on dinh).
+   */
+  private scheduleStableTimer(): void {
+    this.clearStableTimer();
+    if (this.breakerOpenedAtMs === null) return;
+    this.stableTimer = setTimeout(() => {
+      this.stableTimer = null;
+      this.breakerOpenedAtMs = null;
+      this.fastDropCount = 0;
+      this.reconnectAttempt = 0;
+    }, STABLE_CONNECTION_MS);
+  }
+
+  private clearStableTimer(): void {
+    if (this.stableTimer !== null) {
+      clearTimeout(this.stableTimer);
+      this.stableTimer = null;
+    }
+  }
+
   private unsubscribeCurrent(): void {
     this.unsubscribed = true;
     this.stopHeartbeat();
+    this.clearStableTimer();
+    this.closeBreaker();
+    this.connectedAtMs = null;
     if (this.reconnectTimer !== null) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;

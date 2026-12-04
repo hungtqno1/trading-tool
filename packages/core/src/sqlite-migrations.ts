@@ -38,10 +38,16 @@ import type { SqlJsDb } from "./sqlite-db.js";
  * (L-07/D-43). DB nguoi dung hien tai co user_version = 2 (sau
  * V11-1b); migrateToLatest len 3 chi them bang moi, giu nguyen
  * du lieu cu (M1, HTF, contract specs).
+ *
+ * Hotfix WS (ADR-0050 §5.2): them migration v4 — bang
+ * diagnostic_events (ws-close / chart-refill / chart-cleared).
+ * VA CHAM: thiet ke V11-4b (§11) da dang ky v4 cho risk_accounts
+ * + risk_config_log — hotfix di truoc nen lay v4, V11-4b doi sang
+ * v5 khi code (R3 da ghi chu vao file thiet ke V11-4b).
  */
 
-/** Version schema moi nhat ma code nay biet (V11-3: G1 + V2 + V3). */
-export const LATEST_SCHEMA_VERSION = 3;
+/** Version schema moi nhat ma code nay biet (hotfix WS: G1 + V2 + V3 + V4). */
+export const LATEST_SCHEMA_VERSION = 4;
 
 /** Version cua migration G1 (7 bang §G1). */
 export const G1_SCHEMA_VERSION = 1;
@@ -52,11 +58,17 @@ export const V2_SCHEMA_VERSION = 2;
 /** Version cua migration V3 (1 bang V11-3 §3.2 — L-07). */
 export const V3_SCHEMA_VERSION = 3;
 
+/** Version cua migration V4 (1 bang hotfix WS §5.2 — diagnostic_events). */
+export const V4_SCHEMA_VERSION = 4;
+
 /** Ten 2 bang V2 — dung de kiem tra su ton tai sau migration (R7). */
 export const V2_TABLES: readonly string[] = ["candles_htf", "contract_specs"];
 
 /** Ten bang V3 — dung de kiem tra su ton tai sau migration (R7). */
 export const V3_TABLES: readonly string[] = ["credit_usage_daily"];
+
+/** Ten bang V4 — dung de kiem tra su ton tai sau migration (R7). */
+export const V4_TABLES: readonly string[] = ["diagnostic_events"];
 
 /** Ten 7 bang G1 — dung de kiem tra su ton tai sau migration (R7 M-01). */
 export const G1_TABLES: readonly string[] = [
@@ -295,11 +307,41 @@ DROP TABLE IF EXISTS credit_usage_daily;
 `,
 };
 
-/** Danh sach migration theo thu tu version tang dan (G1 roi V2 roi V3). */
+/**
+ * Bang diagnostic_events — hotfix WS (ADR-0050 §5.2).
+ * kind ∈ {"ws-close", "chart-refill", "chart-cleared"}; detail la JSON.
+ * Khong cot nao chua key/secret/token (code/reason dong socket,
+ * thong tin chart — khong mang credential).
+ */
+export const DIAGNOSTIC_EVENTS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS diagnostic_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  detail TEXT NOT NULL
+);
+`;
+
+/**
+ * Migration v4 — 1 bang hotfix WS (thiet ke R3 hotfix §5.2).
+ * down chi drop bang moi — khong dong vao bang cu (G1/V2/V3,
+ * candles_m1, alert_events, bang GD8).
+ */
+export const V4_MIGRATION: SchemaMigration = {
+  version: 4,
+  name: "hotfix-diagnostic-events",
+  up: DIAGNOSTIC_EVENTS_SCHEMA,
+  down: `
+DROP TABLE IF EXISTS diagnostic_events;
+`,
+};
+
+/** Danh sach migration theo thu tu version tang dan (G1 roi V2 roi V3 roi V4). */
 export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   G1_MIGRATION,
   V2_MIGRATION,
   V3_MIGRATION,
+  V4_MIGRATION,
 ];
 
 export interface MigrationResult {

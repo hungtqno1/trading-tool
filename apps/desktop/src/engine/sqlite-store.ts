@@ -3,10 +3,12 @@ import {
   InMemoryCandleStore,
   InMemoryContractSpecStore,
   InMemoryCreditUsageStore,
+  InMemoryDiagnosticEventsStore,
   InMemoryHtfStore,
   SqlJsCandleStore,
   SqlJsContractSpecStore,
   SqlJsCreditUsageStore,
+  SqlJsDiagnosticEventsStore,
   SqlJsHtfStore,
   createSqlJsDb,
   loadSqlJs,
@@ -16,6 +18,7 @@ import {
   type CandleStore,
   type ContractSpecStore,
   type CreditUsageStore,
+  type DiagnosticEventsStore,
   type HtfCandleStore,
   type HtfTimeframe,
   type LoadSqlJsOptions,
@@ -131,6 +134,8 @@ export interface DesktopStorage {
   contractSpecs: ContractSpecStore;
   /** Kho nhat ky credit theo ngay (V11-3 §3.2, L-07) — SQLite hoac bo nho. */
   creditUsage: CreditUsageStore;
+  /** Kho su kien chan doan (hotfix WS §5.2, migration v4) — SQLite hoac bo nho. */
+  diagnosticEvents: DiagnosticEventsStore;
   alertLog: AlertLog;
   /** Kho lenh/vi the/journal/risk (GD8) — SQLite hoac bo nho. */
   execution: ExecutionStore;
@@ -171,6 +176,7 @@ function memoryStorage(note: string): DesktopStorage {
     htf: new InMemoryHtfStore(),
     contractSpecs: new InMemoryContractSpecStore(),
     creditUsage: new InMemoryCreditUsageStore(),
+    diagnosticEvents: new InMemoryDiagnosticEventsStore(),
     alertLog: new AlertLog(),
     execution: new MemoryExecutionLog(),
     killSwitchStore: new MemoryKillSwitchStore(),
@@ -232,6 +238,7 @@ export async function openDesktopStorage(
       htf: new SqlJsHtfStore(candles),
       contractSpecs: new SqlJsContractSpecStore(candles),
       creditUsage: new SqlJsCreditUsageStore(candles),
+      diagnosticEvents: new SqlJsDiagnosticEventsStore(db),
       alertLog,
       execution: new SqlJsExecutionLog(db),
       killSwitchStore: new SqlKillSwitchStore(db),

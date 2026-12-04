@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CandleAggregator } from "./candle-aggregator.js";
 import { EventBus } from "./event-bus.js";
 import { ServerClock } from "./clock.js";
@@ -16,11 +16,13 @@ import type { VolumeKind } from "./data-quality.js";
 import { staleFeedTicks, zeroVolumeCandles } from "./fixtures/v11-1-replay.js";
 import type {
   Candle,
+  DiagnosticEventPayload,
   HistoryTimeframe,
   IMarketDataProvider,
   ObservableLike,
   ProviderStatus,
   Tick,
+  WsCloseInfo,
 } from "./types.js";
 import { ReplayProvider } from "../../providers/src/replay.js";
 
@@ -67,6 +69,8 @@ class FakeProvider implements IMarketDataProvider {
   serverTimeValue: number | null = null;
   /** serverTime() throw neu true (test loi dong bo clock). */
   serverTimeThrows = false;
+  /** Hotfix WS (ADR-0050): thong tin dong socket gan nhat (test gan nhan). */
+  lastClose?: WsCloseInfo | null;
 
   get status$(): ObservableLike<ProviderStatus> {
     return {
@@ -1366,5 +1370,180 @@ describe("V11-1b — HTF + warm-start + TC-30 (D-27/D-26/D-29)", () => {
       expect(hub.htfCandles("XAUUSD", "H1")).toHaveLength(10);
       expect(hub.htfCandles("XAUUSD", "H1").find((c) => c.ts === holeTs)?.c).toBe(4005);
     });
+
+    it("hotfix WS: lo H1 va loi -> goi lai ngay khong goi history('1h'); sau 60s goi lai", async () => {
+      const provider = new FakeHtfProvider();
+      const { hub } = setup(provider);
+      const seed = htfCandles(NOW - 10 * H1, 10, H1).filter((_, i) => i !== 5);
+      const holeTs = NOW - 5 * H1;
+      provider.historyByTf["1h"] = [
+        { ts: holeTs, o: 4005, h: 4010, l: 4000, c: 4005, v: 10, closed: true },
+      ];
+      provider.throwsTf.add("1h");
+      await hub.start("XAUUSD", provider, { seededHtf: { H1: seed } });
+      expect(hub.htfCandles("XAUUSD", "H1")).toHaveLength(9);
+      provider.calls.length = 0;
+      provider.emitStatus("connected");
+      await sleep(50);
+      // history('1h') duoc goi 1 lan va loi — lo van thieu.
+      expect(provider.calls.filter((c) => c.tf === "1h")).toHaveLength(1);
+      expect(hub.htfCandles("XAUUSD", "H1")).toHaveLength(9);
+      // Dong Date.now de dieu khien cooldown (khong dung fake timer —
+      // start/async can timer that).
+      const nowSpy = vi.spyOn(Date, "now");
+      try {
+        let nowMs = Date.now();
+        nowSpy.mockImplementation(() => nowMs);
+        // Goi lai ngay (chua du 60s) -> khong goi history('1h').
+        provider.emitStatus("down");
+        provider.emitStatus("connected");
+        await sleep(50);
+        expect(provider.calls.filter((c) => c.tf === "1h")).toHaveLength(1);
+        // Sau 60s: goi lai duoc, va thanh cong.
+        nowMs += 61_000;
+        provider.throwsTf.delete("1h");
+        provider.emitStatus("down");
+        provider.emitStatus("connected");
+        await sleep(50);
+        expect(provider.calls.filter((c) => c.tf === "1h")).toHaveLength(2);
+        expect(hub.htfCandles("XAUUSD", "H1")).toHaveLength(10);
+        expect(hub.htfCandles("XAUUSD", "H1").find((c) => c.ts === holeTs)?.c).toBe(4005);
+      } finally {
+        nowSpy.mockRestore();
+      }
+      await hub.stop("XAUUSD");
+    });
+  });
+});
+
+describe("Hotfix WS — gap cooldown + diagnostic + circuit-open (ADR-0050)", () => {
+  it("gap M1 va loi -> goi lai ngay khong goi history; sau 60s goi lai", async () => {
+    const { hub } = makeHub();
+    const provider = new FakeProvider();
+    await hub.start("XAUUSD", provider);
+    provider.emitStatus("connected");
+    const base = Math.floor(Date.now() / MIN) * MIN;
+    const tick = (ts: number, price: number): Tick => ({
+      symbol: "XAUUSD",
+      ts,
+      bid: price,
+      last: price,
+      volume: 5,
+    });
+    provider.emitTick(tick(base, 3669));
+    provider.emitStatus("down");
+    provider.emitTick(tick(base + 3 * MIN, 3670)); // nhay qua 2 phut
+    expect(hub.candles("XAUUSD", 1).filter((c) => c.missing === true)).toHaveLength(2);
+    provider.historyThrows = true;
+    const callsBefore = provider.historyCalls.length;
+    provider.emitStatus("connected");
+    await sleep(50);
+    expect(provider.historyCalls.length).toBe(callsBefore + 1);
+    expect(hub.candles("XAUUSD", 1).filter((c) => c.missing === true)).toHaveLength(2);
+    // Dong Date.now de dieu khien cooldown (khong dung fake timer —
+    // start/async can timer that).
+    const nowSpy = vi.spyOn(Date, "now");
+    try {
+      let nowMs = Date.now();
+      nowSpy.mockImplementation(() => nowMs);
+      // Goi lai ngay (chua du 60s) -> khong goi history.
+      provider.emitStatus("down");
+      provider.emitStatus("connected");
+      await sleep(50);
+      expect(provider.historyCalls.length).toBe(callsBefore + 1);
+      // Sau 60s: goi lai duoc, va thanh cong.
+      nowMs += 61_000;
+      provider.historyThrows = false;
+      provider.historyData = [1, 2].map((k) => ({
+        ts: base + k * MIN,
+        o: 1,
+        h: 2,
+        l: 1,
+        c: 1.5,
+        v: 10,
+        closed: true,
+      }));
+      provider.emitStatus("down");
+      provider.emitStatus("connected");
+      await sleep(50);
+      expect(provider.historyCalls.length).toBe(callsBefore + 2);
+      expect(hub.candles("XAUUSD", 1).filter((c) => c.missing === true)).toHaveLength(0);
+    } finally {
+      nowSpy.mockRestore();
+    }
+    await hub.stop("XAUUSD");
+  });
+
+  it("Hub phat diagnostic + giu lastWsClose khi provider bao reconnecting/circuit-open", async () => {
+    const { bus, hub } = makeHub();
+    const provider = new FakeProvider();
+    const diagnostics: DiagnosticEventPayload[] = [];
+    bus.on("diagnostic", (p) => diagnostics.push(p));
+    await hub.start("XAUUSD", provider);
+    provider.emitStatus("connected");
+    expect(hub.getSourceState("XAUUSD").lastWsClose).toBeNull();
+    provider.lastClose = { code: 1006, reason: "", atMs: Date.now(), attempt: 2 };
+    provider.emitStatus("reconnecting");
+    expect(hub.getSourceState("XAUUSD").lastWsClose).toEqual(provider.lastClose);
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]).toEqual({
+      kind: "ws-close",
+      symbol: "XAUUSD",
+      detail: { code: 1006, reason: "", atMs: provider.lastClose.atMs, attempt: 2 },
+    });
+    // circuit-open cung cap nhat lastWsClose + den vang.
+    provider.lastClose = { code: 1011, reason: "server error", atMs: Date.now(), attempt: 5 };
+    provider.emitStatus("circuit-open");
+    expect(hub.getSourceState("XAUUSD").lastWsClose?.code).toBe(1011);
+    expect(hub.getSourceState("XAUUSD").providerStatus).toBe("circuit-open");
+    expect(hub.getSourceState("XAUUSD").light).toBe("yellow");
+    expect(diagnostics).toHaveLength(2);
+    expect(diagnostics[1]?.detail["code"]).toBe(1011);
+    await hub.stop("XAUUSD");
+  });
+
+  it("Hub khong phat diagnostic khi provider khong theo doi lastClose", async () => {
+    const { bus, hub } = makeHub();
+    const provider = new FakeProvider();
+    const diagnostics: DiagnosticEventPayload[] = [];
+    bus.on("diagnostic", (p) => diagnostics.push(p));
+    await hub.start("XAUUSD", provider);
+    provider.emitStatus("connected");
+    provider.emitStatus("reconnecting");
+    expect(hub.getSourceState("XAUUSD").lastWsClose).toBeNull();
+    expect(diagnostics).toHaveLength(0);
+    await hub.stop("XAUUSD");
+  });
+
+  it("tham do thanh cong sau circuit-open -> ghi dung 1 credit ws-subscribe (khong thieu, khong trung)", async () => {
+    const { hub } = makeHub();
+    const provider = new FakeTwelveProvider();
+    await hub.start("XAUUSD", provider);
+    provider.emitStatus("connected");
+    await sleep(20);
+    const before = hub.creditUsage().used;
+    // Reconnect thuong: +1.
+    provider.emitStatus("reconnecting");
+    provider.emitStatus("connected");
+    await sleep(20);
+    expect(hub.creditUsage().used).toBe(before + 1);
+    // Tham do thanh cong sau breaker: +1 (khong phai 0, khong phai 2).
+    provider.emitStatus("circuit-open");
+    provider.emitStatus("connected");
+    await sleep(20);
+    expect(hub.creditUsage().used).toBe(before + 2);
+    await hub.stop("XAUUSD");
+  });
+
+  it("computeLight: circuit-open -> vang (khong phai do)", async () => {
+    const { hub } = makeHub();
+    const provider = new FakeProvider();
+    await hub.start("XAUUSD", provider);
+    provider.emitStatus("circuit-open");
+    const state = hub.getSourceState("XAUUSD");
+    expect(state.providerStatus).toBe("circuit-open");
+    expect(state.light).toBe("yellow");
+    expect(state.circuitState).toBeNull(); // FakeProvider khong co breaker
+    await hub.stop("XAUUSD");
   });
 });

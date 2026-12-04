@@ -3,7 +3,14 @@ import type {
   FailoverPayload,
   SourceUnavailablePayload,
 } from "./multi-source.js";
-import type { AlertBusPayload, Candle, HtfDivergencePayload, SourceLight, Tick } from "./types.js";
+import type {
+  AlertBusPayload,
+  Candle,
+  DiagnosticEventPayload,
+  HtfDivergencePayload,
+  SourceLight,
+  Tick,
+} from "./types.js";
 
 /**
  * Event Bus noi bo (doc muc 5): cac lop noi chuyen qua cac event
@@ -38,6 +45,13 @@ export interface GoldPulseEvents {
    * Chi la tin hieu chan doan — khong chan tai, khong sua nen.
    */
   "htf:divergence": HtfDivergencePayload;
+  /**
+   * Su kien chan doan (hotfix WS, ADR-0050): Hub phat khi socket
+   * rot (kind "ws-close"); engine ghi ben vao diagnostic_events.
+   * ChartCell log "chart-refill"/"chart-cleared" truc tiep qua
+   * engine (khong qua bus) — xem engine.logDiagnostic.
+   */
+  diagnostic: DiagnosticEventPayload;
   "indicator:update": { indicatorId: string; values: Record<string, number | null> };
   "alert:pre": AlertBusPayload;
   "alert:confirm": AlertBusPayload;

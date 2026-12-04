@@ -35,7 +35,15 @@ import {
 } from "./htf-store.js";
 import { buildMarketSnapshotRow, type MarketSnapshotRow } from "./snapshot-fingerprint.js";
 import { filterWeekendFillerCandles } from "./weekend-filler.js";
-import type { Candle, IMarketDataProvider, ProviderStatus, SourceLight, Tick } from "./types.js";
+import type {
+  Candle,
+  CircuitState,
+  IMarketDataProvider,
+  ProviderStatus,
+  SourceLight,
+  Tick,
+  WsCloseInfo,
+} from "./types.js";
 
 /** Re-export de code cu (test, engine) van import tu day duoc. */
 export { goldMarketStatus } from "./gold-market-hours.js";
@@ -109,6 +117,16 @@ export interface SourceState {
   mid: number | null;
   /** V11-1: spread = ask-bid khi co ca 2; null khi khong co bid/ask that. */
   spread: number | null;
+  /**
+   * Hotfix WS (ADR-0050): thong tin dong socket gan nhat ma provider
+   * bat duoc (null khi chua dong lan nao hoac provider khong theo doi).
+   */
+  lastWsClose: WsCloseInfo | null;
+  /**
+   * Hotfix WS (ADR-0050): trang thai circuit breaker cua provider
+   * (null khi provider khong co breaker).
+   */
+  circuitState: CircuitState | null;
 }
 
 /**
@@ -122,7 +140,17 @@ export interface SourceState {
 interface Gap {
   from: number;
   to: number;
+  /**
+   * Hotfix WS (ADR-0050): moc som nhat duoc thu va lai (wall clock).
+   * Gap va loi duoc ghi nextRetryAtMs = luc loi + 60.000 ms; truoc
+   * moc nay patchGaps/patchHtfGaps bo qua (giu trong danh sach,
+   * khong goi history). Mac dinh 0 = toi han thu.
+   */
+  nextRetryAtMs?: number;
 }
+
+/** Hotfix WS (ADR-0050): gap va loi cho 60.000 ms moi duoc thu lai. */
+export const GAP_RETRY_COOLDOWN_MS = 60_000;
 
 interface SymbolState {
   provider: IMarketDataProvider;
@@ -156,6 +184,8 @@ interface SymbolState {
   htfFailed: Set<HtfTimeframe>;
   /** V11-1b: khoang HTF thieu trong vung seed — va khi reconnect (§2.4). */
   htfGaps: Partial<Record<HtfTimeframe, Gap[]>>;
+  /** Hotfix WS (ADR-0050): thong tin dong socket gan nhat (de panel hien). */
+  lastWsClose: WsCloseInfo | null;
 }
 
 const MIN_MS = 60_000;
@@ -297,6 +327,7 @@ export class MarketDataHub {
       htf: {},
       htfFailed: new Set(),
       htfGaps: {},
+      lastWsClose: null,
     };
     this.symbols.set(symbol, state);
     // Dang ky status$ TRUOC connect() de khong lo event "connected" dau tien.
@@ -432,6 +463,8 @@ export class MarketDataHub {
         ask: null,
         mid: null,
         spread: null,
+        lastWsClose: null,
+        circuitState: null,
       };
     }
     this.refreshStale(symbol, state, now);
@@ -453,6 +486,8 @@ export class MarketDataHub {
           : null,
       spread:
         state.lastBid !== null && state.lastAsk !== null ? state.lastAsk - state.lastBid : null,
+      lastWsClose: state.lastWsClose,
+      circuitState: state.provider.circuitState?.() ?? null,
     };
   }
 
@@ -910,10 +945,14 @@ export class MarketDataHub {
     for (const tf of HTF_TIMEFRAMES) {
       const gaps = state.htfGaps[tf] ?? [];
       if (gaps.length === 0) continue;
-      state.htfGaps[tf] = [];
+      // Hotfix WS (ADR-0050): gap chua toi han giu lai, khong goi history.
+      const now = Date.now();
+      const due = gaps.filter((g) => (g.nextRetryAtMs ?? 0) <= now);
+      const waiting = gaps.filter((g) => (g.nextRetryAtMs ?? 0) > now);
+      state.htfGaps[tf] = waiting;
       const remaining: Gap[] = [];
       const bucketMs = htfTimeframeMs(tf);
-      for (const gap of gaps) {
+      for (const gap of due) {
         let fetched: Candle[];
         try {
           fetched = await state.provider.history(
@@ -924,7 +963,8 @@ export class MarketDataHub {
           );
           this.recordCredit(state.provider.id, "history", symbol);
         } catch {
-          remaining.push(gap);
+          // Hotfix WS (ADR-0050): va loi → cho 60s moi thu lai.
+          remaining.push({ ...gap, nextRetryAtMs: Date.now() + GAP_RETRY_COOLDOWN_MS });
           continue;
         }
         const candles = this.prepareHtfCandles(symbol, fetched, vk);
@@ -933,11 +973,14 @@ export class MarketDataHub {
         state.htf[tf] = [...byTs.values()].sort((a, b) => a.ts - b.ts);
         this.checkHtfDivergence(symbol, state, tf, candles);
         const have = new Set((state.htf[tf] ?? []).map((c) => c.ts));
+        // Hotfix WS (ADR-0050): bucket con thieu sau va cung mang
+        // nextRetryAtMs nhu gap thuong (cung ban ghi — khong tach
+        // loai gap moi) de khong thu lai ngay vong "connected" sau.
         for (const g of this.missingBuckets(have, gap.from, gap.to, bucketMs)) {
-          remaining.push(g);
+          remaining.push({ ...g, nextRetryAtMs: Date.now() + GAP_RETRY_COOLDOWN_MS });
         }
       }
-      state.htfGaps[tf] = remaining;
+      state.htfGaps[tf] = [...waiting, ...remaining];
     }
   }
 
@@ -955,7 +998,10 @@ export class MarketDataHub {
 
   private computeLight(state: SymbolState): SourceLight {
     if (this.effectiveProviderStatus(state) === "down") return "red";
-    if (state.providerStatus === "reconnecting") return "yellow";
+    // Hotfix WS (ADR-0050): "circuit-open" = suy giam co chu y
+    // (app chu dong tam dung), khong phai chet — den vang.
+    if (state.providerStatus === "reconnecting" || state.providerStatus === "circuit-open")
+      return "yellow";
     if (state.latencyMs !== null && state.latencyMs > 1000) return "yellow";
     return "green";
   }
@@ -1205,6 +1251,26 @@ export class MarketDataHub {
     if (state.light !== prevLight || status !== prevStatus) {
       this.emitSourceStatus(symbol, state);
     }
+    // Hotfix WS (ADR-0050): socket rot (reconnecting / circuit-open)
+    // thi giu thong tin dong gan nhat tu provider + phat diagnostic
+    // event de engine ghi ben. Provider khong theo doi thi lastClose
+    // undefined — giu lastWsClose cu (khong xoa lich su da co).
+    if (status === "reconnecting" || status === "circuit-open") {
+      const lastClose = state.provider.lastClose ?? null;
+      if (lastClose !== null) {
+        state.lastWsClose = lastClose;
+        this.bus.emit("diagnostic", {
+          kind: "ws-close",
+          symbol,
+          detail: {
+            code: lastClose.code,
+            reason: lastClose.reason,
+            atMs: lastClose.atMs,
+            attempt: lastClose.attempt,
+          },
+        });
+      }
+    }
     if (status === "connected" && prevStatus !== "connected") {
       // V11-3 (D-34, L-06): reconnect that ton 1 WS subscribe = 1
       // credit (do M5). Connect dau co prevStatus === "down" nen
@@ -1212,7 +1278,9 @@ export class MarketDataHub {
       // sau connect dau = 1, khong dem trung. Ap cho moi provider:
       // recordCreditUse + creditCost chi tinh phi twelvedata (tra 0
       // cho Binance/AllTick) nen reconnect cua Binance ghi 0.
-      if (prevStatus === "reconnecting") {
+      // Hotfix WS (ADR-0050): tham do thanh cong sau breaker
+      // (prevStatus "circuit-open") cung la 1 subscribe moi — phai ghi.
+      if (prevStatus === "reconnecting" || prevStatus === "circuit-open") {
         this.recordCreditUse(state.provider.id, "ws-subscribe", symbol);
       }
       if (state.gaps.length > 0) await this.patchGaps(symbol, state);
@@ -1222,8 +1290,12 @@ export class MarketDataHub {
   }
 
   private async patchGaps(symbol: string, state: SymbolState): Promise<void> {
-    const gaps = state.gaps;
-    state.gaps = [];
+    // Hotfix WS (ADR-0050): gap va loi cho du 60s moi thu lai —
+    // gap chua toi han giu trong danh sach, khong goi history.
+    const now = Date.now();
+    const due = state.gaps.filter((g) => (g.nextRetryAtMs ?? 0) <= now);
+    state.gaps = state.gaps.filter((g) => (g.nextRetryAtMs ?? 0) > now);
+    const gaps = due;
     const patched: Candle[] = [];
     // V11-1: nen va gap mang nhan volumeKind cua provider.
     const vk = providerVolumeKind(state.provider);
@@ -1237,7 +1309,10 @@ export class MarketDataHub {
         // trong khoang va khong duoc tro thanh nen "that" da va.
         real = filterWeekendFillerCandles(symbol, fetched).kept;
       } catch {
-        state.gaps.push(gap);
+        // Hotfix WS (ADR-0050): va loi → cho 60s moi thu lai
+        // (khong thu ngay vong "connected" sau). Khong gioi han so
+        // lan thu — gap van hien "gap chua va" o data quality.
+        state.gaps.push({ ...gap, nextRetryAtMs: Date.now() + GAP_RETRY_COOLDOWN_MS });
         continue;
       }
       const byTs = new Map(real.map((c) => [c.ts, c] as const));

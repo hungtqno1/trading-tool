@@ -34,7 +34,51 @@ export interface Candle {
   volumeKind?: VolumeKind;
 }
 
-export type ProviderStatus = "connected" | "reconnecting" | "down";
+export type ProviderStatus = "connected" | "reconnecting" | "down" | "circuit-open";
+
+/**
+ * Hotfix WS (ADR-0050): thong tin dong socket gan nhat ma provider
+ * bat duoc tu CloseEvent (code/reason) hoac "error" (onerror khong
+ * mang code). code null = khong biet ma dong (vd. onclose gia trong
+ * test hoac error event). atMs = luc dong (wall clock); attempt =
+ * so lan reconnect da thu tai thoi diem dong.
+ */
+export interface WsCloseInfo {
+  code: number | null;
+  reason: string;
+  atMs: number;
+  attempt: number;
+}
+
+/**
+ * Hotfix WS (ADR-0050): trang thai circuit breaker cua provider.
+ * open = breaker dang mo (tam dung reconnect); openedAtMs = luc mo
+ * breaker (null khi breaker dong); cooldownMs = thoi gian nghi
+ * truoc khi mo 1 socket tham do (60.000 ms).
+ */
+export interface CircuitState {
+  open: boolean;
+  openedAtMs: number | null;
+  cooldownMs: number;
+}
+
+/** Loai su kien chan doan luu ben (hotfix WS, ADR-0050, migration v4). */
+export type DiagnosticEventKind = "ws-close" | "chart-refill" | "chart-cleared";
+
+/** 1 dong trong bang diagnostic_events (detail la JSON). */
+export interface DiagnosticEvent {
+  id?: number;
+  ts: number;
+  kind: DiagnosticEventKind;
+  detail: string;
+}
+
+/** Payload event bus "diagnostic" (hotfix WS, ADR-0050). */
+export interface DiagnosticEventPayload {
+  kind: DiagnosticEventKind;
+  symbol: string;
+  detail: Record<string, unknown>;
+}
 
 /** Den trang thai nguon du lieu (TC-10): green = tot, yellow = cham/moi noi lai, red = mat ket noi. */
 export type SourceLight = "green" | "yellow" | "red";
@@ -70,6 +114,15 @@ export interface IMarketDataProvider {
    * response khong hop le (khong tra gia doan).
    */
   latestQuote?(symbol: string): Promise<Tick>;
+  /**
+   * Hotfix WS (ADR-0050): thong tin dong socket gan nhat (chi
+   * provider nao theo doi moi cai dat; undefined/null = chua co
+   * hoac khong theo doi). Hub doc de dua vao source state + log
+   * chan doan — khong them event bus moi.
+   */
+  lastClose?: WsCloseInfo | null;
+  /** Hotfix WS (ADR-0050): trang thai circuit breaker (neu provider co). */
+  circuitState?: () => CircuitState;
   status$: ObservableLike<ProviderStatus>;
 }
 

@@ -37,6 +37,8 @@ function fullView(): DecisionPanelView {
     price: 2648.5,
     light: "green",
     sourceLabel: "Twelve Data",
+    lastWsClose: null,
+    circuitBreaker: null,
     marketClosed: false,
     decision: "WAIT",
     dataQuality: {
@@ -103,6 +105,8 @@ function emptyView(): DecisionPanelView {
     price: null,
     light: "red",
     sourceLabel: "—",
+    lastWsClose: null,
+    circuitBreaker: null,
     marketClosed: false,
     decision: "WAIT",
     dataQuality: null,
@@ -173,6 +177,19 @@ const DECISION_KEYS = [
   "candles",
   "gapUnpatched",
   "providerDown",
+  "wsLastClose",
+  "wsCloseUnknown",
+  "wsCloseCodeWord",
+  "wsCloseAt",
+  "wsCloseAttempt",
+  "wsCloseCode.1000",
+  "wsCloseCode.1001",
+  "wsCloseCode.1006",
+  "wsCloseCode.1008",
+  "wsCloseCode.1011",
+  "wsCloseCode.1012",
+  "wsCloseCode.1013",
+  "circuitOpen",
   "warmup",
   "warmupFailed",
   "volume",
@@ -277,6 +294,42 @@ describe("DecisionPanel render V11-3", () => {
     expect([...viKeys].sort()).toEqual([...enKeys].sort());
     expect((STRINGS.vi as Record<string, string>)["panel.decision"]).toBe("Quyết định");
     expect((STRINGS.en as Record<string, string>)["panel.decision"]).toBe("Decision");
+  });
+
+  it("hotfix WS: dong socket dong lan cuoi + breaker hien dung (vi)", () => {
+    const view = fullView();
+    view.lastWsClose = { code: 1006, reason: "", atMs: T0, attempt: 3 };
+    view.circuitBreaker = { remainingSec: 42 };
+    view.light = "yellow";
+    primeInitial({ view });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain("Socket đóng lần cuối");
+    // T0 = 2026-12-09 12:00 UTC = 19:00:00 gio Viet Nam.
+    expect(html).toContain("mã 1006 (đóng bất thường) lúc 19:00:00, lần thử 3");
+    expect(html).toContain("WS tạm dừng — quá nhiều lần rớt liên tiếp, thử lại tự động");
+    expect(html).toContain("42 s");
+    expectNoForbidden(html);
+  });
+
+  it("hotfix WS: dong socket dong lan cuoi + breaker hien dung (en)", () => {
+    const view = fullView();
+    view.lastWsClose = { code: 1011, reason: "server error", atMs: T0, attempt: 1 };
+    view.circuitBreaker = { remainingSec: 7 };
+    primeInitial({ view, language: "en" });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain("Last socket close");
+    expect(html).toContain("code 1011 (server error) at 19:00:00, attempt 1");
+    expect(html).toContain("WS paused — too many consecutive drops, retrying automatically");
+    expect(html).toContain("7 s");
+    expectNoForbidden(html);
+  });
+
+  it("hotfix WS: khong co lastWsClose/breaker thi khong hien dong chan doan", () => {
+    primeInitial({ view: fullView() });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).not.toContain("Socket đóng lần cuối");
+    expect(html).not.toContain("WS tạm dừng");
+    expectNoForbidden(html);
   });
 });
 
