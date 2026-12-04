@@ -1,6 +1,6 @@
 [package]
 name = "goldpulse-desktop"
-version = "0.2.0"
+version = "0.2.1"
 description = "GoldPulse Desktop — phan tich va canh bao vang XAUUSD / crypto realtime"
 authors = ["GoldPulse"]
 edition = "2021"

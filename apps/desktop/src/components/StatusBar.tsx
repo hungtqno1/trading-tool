@@ -83,7 +83,7 @@ export function StatusBar() {
           {tx(t, "status.marketClosed", "Thị trường đóng cửa")}
         </span>
       )}
-      <span>GoldPulse Desktop v0.2.0</span>
+      <span>GoldPulse Desktop v0.2.1</span>
       {availableUpdate !== null && (
         <span
           role="button"
