@@ -236,6 +236,33 @@ export function BacktestPanel() {
               {tx(t, "backtest.cancelledCount", "Hủy")}:{" "}
               <strong>{result.result.cancelledCount}</strong>
             </div>
+            <div>
+              {tx(t, "backtest.ambiguousCount", "Số lệnh mơ hồ")}:{" "}
+              <strong>{result.result.ambiguousCount}</strong>
+            </div>
+            <div>
+              {tx(t, "backtest.costModel", "Chi phí")}:{" "}
+              {result.result.costModel.spread === null
+                ? tx(t, "backtest.costSpreadNone", "Spread — (không có dữ liệu spread)")
+                : `Spread ${result.result.costModel.spread}`}{" "}
+              · {tx(t, "backtest.costSlippage", "Trượt giá")} {result.result.costModel.slippage} ·{" "}
+              {tx(t, "backtest.costFee", "Phí")} {result.result.costModel.feePerTrade} USD/
+              {tx(t, "backtest.costPerRound", "vòng")} · Model {result.result.costModel.version}
+              {result.result.costModel.spread === null &&
+                result.result.costModel.slippage === 0 &&
+                result.result.costModel.feePerTrade === 0 &&
+                ` — ${tx(
+                  t,
+                  "backtest.costZeroNote",
+                  "Chi phí = 0 theo giả định hiện tại (chưa có dữ liệu spread thực, slippage 0, phí 0)",
+                )}`}
+            </div>
+            {result.result.unfilledCount > 0 && (
+              <div>
+                {tx(t, "backtest.unfilledNote", "Có tín hiệu cuối khoảng chưa khớp (hết dữ liệu)")}:{" "}
+                <strong>{result.result.unfilledCount}</strong>
+              </div>
+            )}
           </div>
           {result.result.totalTrades === 0 ? (
             <p className="gp-alert-note">
@@ -256,6 +283,7 @@ export function BacktestPanel() {
                     <th>{tx(t, "backtest.colExitPrice", "Giá ra")}</th>
                     <th>{tx(t, "backtest.colPnl", "Lãi/lỗ")}</th>
                     <th>{tx(t, "backtest.colReason", "Lý do")}</th>
+                    <th>{tx(t, "backtest.colAmbiguous", "Mơ hồ")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -267,6 +295,7 @@ export function BacktestPanel() {
                       <td>{tr.exitPrice.toFixed(2)}</td>
                       <td>{tr.pnl.toFixed(2)}</td>
                       <td>{tr.exitReason ?? "—"}</td>
+                      <td>{tr.ambiguous ? tx(t, "backtest.ambiguousYes", "Có") : "—"}</td>
                     </tr>
                   ))}
                 </tbody>
