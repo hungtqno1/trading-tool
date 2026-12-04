@@ -210,14 +210,45 @@ describe("createIndicatorEngine (tang dan)", () => {
       "supertrend",
       "stochastic",
     ];
-    const engines = ids.map((id) => {
+    // Khang dinh tinh chat O(1) cua advance() bang DEM CONG VIEC, khong
+    // do dong ho: truoc day test do performance.now() va khang dinh
+    // < 50 ms — chay le duoi tai song song (tai hien 04/12: 2/8 lan chay
+    // song song do duoc 50,85 ms va 68,65 ms, trong khi chay rieng chi
+    // ~2 ms). Ngan sach 50 ms la yeu cau khoang tick demo (NFR-01),
+    // khong the khang dinh tin cay bang dong ho trong lan chay test
+    // song song — thay bang dem: 1 nen moi chi duoc update 1 lan,
+    // khong commit lai lich su. Neu advance() hoi quy ve tinh lai toan
+    // bo, moi engine se commit ~1441 nen thay vi 0.
+    const counters = ids.map(() => ({ commits: 0, updates: 0 }));
+    const engines = ids.map((id, i) => {
       const def = getDef(id) as IndicatorDef<Record<string, number | string>> | undefined;
       expect(def).toBeDefined();
-      return def
-        ? createIndicatorEngine(def, def.defaults as Record<string, number | string>)
-        : null;
+      if (!def) return null;
+      const counter = counters[i]!;
+      const counting: IndicatorDef<Record<string, number | string>> = {
+        ...def,
+        create: (p) => {
+          const state = def.create(p);
+          return {
+            update: (c) => {
+              counter.updates += 1;
+              return state.update(c);
+            },
+            commit: (c) => {
+              counter.commits += 1;
+              return state.commit(c);
+            },
+          };
+        },
+      };
+      return createIndicatorEngine(counting, def.defaults as Record<string, number | string>);
     });
     for (const e of engines) e?.advance(fixture);
+    // Reset bo dem sau khi nap lich su: chi dem cong viec cua 1 nen moi.
+    for (const c of counters) {
+      c.commits = 0;
+      c.updates = 0;
+    }
     const extra: Candle = {
       ts: (fixture[fixture.length - 1]?.ts ?? 0) + 60_000,
       o: 2650,
@@ -227,10 +258,25 @@ describe("createIndicatorEngine (tang dan)", () => {
       v: 12,
       closed: false,
     };
-    const t0 = performance.now();
-    for (const e of engines) e?.advance([...fixture, extra]);
-    const ms = performance.now() - t0;
-    // Do thuc te o lan chay 29/11: ~2 ms (tinh lai toan bo ~72 ms).
-    expect(ms).toBeLessThan(50);
+    const all = [...fixture, extra];
+    for (let i = 0; i < engines.length; i++) {
+      const e = engines[i];
+      const counter = counters[i]!;
+      const def = getDef(ids[i]!) as IndicatorDef<Record<string, number | string>> | undefined;
+      expect(def).toBeDefined();
+      if (!e || !def) continue;
+      const { points } = e.advance(all);
+      // 1 nen moi dang chay: dung 1 diem update, khong commit nen nao.
+      expect(counter.commits).toBe(0);
+      expect(counter.updates).toBe(1);
+      expect(points).toHaveLength(1);
+      // Gia tri khop tinh lai toan bo.
+      const expected = computeIndicatorSeries(
+        def,
+        def.defaults as Record<string, number | string>,
+        all,
+      );
+      expect(points[0]?.values).toEqual(expected[expected.length - 1]?.values);
+    }
   });
 });
