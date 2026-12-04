@@ -105,11 +105,22 @@ Job `release` trong `.github/workflows/windows.yml` chạy khi push tag
 5. Chạy `tauri build` (ký `.msi` Authenticode như nhóm A đã làm, rồi
    ký artifact updater bằng khóa minisign — Tauri tự ký file `.msi` khi
    có biến môi trường ở bước 3, sinh kèm file `.msi.sig`).
+   5b. Đổi tên `.msi` + `.msi.sig` (dấu cách → dấu chấm, R-01, ADR-0039):
+   Tauri đặt tên file từ `productName` nguyên dạng ("GoldPulse
+   Desktop") nên file gốc có dấu cách; URL trong `latest.json` lấy từ
+   tên file này sẽ 404. Đổi tên ngay sau build, trước ký Authenticode
+   và kiểm `.sig`, để mọi bước sau làm việc với tên file cuối cùng
+   sẽ phát hành. Đổi tên không đổi byte nên chữ ký `.sig` vẫn hợp lệ.
+   Bước này có ở cả hai job (build-windows để artifact khớp tên asset;
+   release để URL khớp tên asset).
 6. Soạn `latest.json` (đọc `version` từ `tauri.conf.json`, fail nếu
    tag không khớp version; tìm `.msi` bằng glob; đọc nội dung
    `.msi.sig` làm `signature`; `url` trỏ tới
    `releases/download/<tag>/<tên file .msi>`), kiểm tra lại parse được +
-   đủ `signature`, rồi tạo GitHub Release **không phải prerelease,
+   đủ `signature`, kiểm URL không chứa dấu cách và tên file trong URL
+   khớp tên asset sẽ upload (chốt chặn trước khi tạo release — fail
+   thì job dừng TRƯỚC khi release được tạo, chỉ cần chạy lại job),
+   rồi tạo GitHub Release **không phải prerelease,
    không phải draft** bằng `gh release create`, đính kèm cùng lúc:
    file `.msi`, file `.msi.sig` tương ứng, và `latest.json`.
 7. Tự kiểm trong job (ADR-0039, thêm sau lỗi R-01 của v0.1.0): trước
@@ -117,10 +128,13 @@ Job `release` trong `.github/workflows/windows.yml` chạy khi push tag
    bằng pubkey trong `tauri.conf.json` (minisign `-V`, cài qua
    Chocolatey) trên đúng file `.msi` cuối cùng — file `.sig` phải
    giải mã base64 ra text trước khi đưa cho minisign `-V` (C-01);
-   sai cặp khóa hay `.sig` không khớp thì job fail; sau khi
-   `gh release create`, job tải lại `latest.json` vừa phát hành và
+   sai cặp khóa hay `.sig` không khớp thì job fail; trước `gh release
+create`, job kiểm URL trong `latest.json` không chứa dấu cách và
+   tên file trong URL khớp tên asset sẽ upload (chốt chặn trước khi
+   tạo release — lớp chặn đầu); sau khi `gh release create`, job tải
+   lại `latest.json` vừa phát hành và
    kiểm tra URL trong đó trả về HTTP 200 + trường `signature` khớp
-   nội dung file `.sig` local.
+   nội dung file `.sig` local (lớp chặn cuối).
    Nếu bước sau phát hành fail thì Release đã tồn tại nhưng updater
    sẽ hỏng — sửa `latest.json` (upload lại qua trang Release, API
    upload không dùng được) hoặc xóa release rồi chạy lại job.
