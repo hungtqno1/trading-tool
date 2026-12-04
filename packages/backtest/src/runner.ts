@@ -16,6 +16,7 @@ import {
 } from "@goldpulse/alerts";
 import type { AlertRule, AlertSide } from "@goldpulse/alerts";
 import { BacktestValuesProvider } from "./values.js";
+import { computeK1Metrics } from "./metrics.js";
 
 /**
  * Backtest that — FR-18 / Giai doan 5 (doc muc 3, muc 10, man hinh 6).
@@ -158,6 +159,10 @@ export function emptyResult(): BacktestResult {
  *   = Infinity khi co lai ma khong co trade lo nao.
  * - maxDrawdown = muc giam lon nhat tu dinh xuong day cua duong von
  *   cong don theo gia dong (don vi gia, >= 0).
+ *
+ * Uy thac cho computeK1Metrics (metrics.ts) de 1 nguon su that duy
+ * nhat cho PF/MDD/winRate; hanh vi giong het ban cu — runner.test.ts
+ * pin cac gia tri nay.
  */
 export function computeMetrics(trades: readonly BacktestTrade[]): {
   totalTrades: number;
@@ -165,31 +170,22 @@ export function computeMetrics(trades: readonly BacktestTrade[]): {
   profitFactor: number;
   maxDrawdown: number;
 } {
-  const totalTrades = trades.length;
-  if (totalTrades === 0) {
-    return { totalTrades: 0, winRate: 0, profitFactor: 0, maxDrawdown: 0 };
-  }
-  let wins = 0;
-  let grossProfit = 0;
-  let grossLoss = 0;
-  let equity = 0;
-  let peak = 0;
-  let maxDrawdown = 0;
-  for (const t of trades) {
-    if (t.pnl > 0) {
-      wins += 1;
-      grossProfit += t.pnl;
-    } else if (t.pnl < 0) {
-      grossLoss += -t.pnl;
-    }
-    equity += t.pnl;
-    if (equity > peak) peak = equity;
-    const dd = peak - equity;
-    if (dd > maxDrawdown) maxDrawdown = dd;
-  }
-  const profitFactor =
-    grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? Number.POSITIVE_INFINITY : 0;
-  return { totalTrades, winRate: wins / totalTrades, profitFactor, maxDrawdown };
+  const k1 = computeK1Metrics(
+    trades.map((t) => ({
+      entryTs: t.entryTs,
+      exitTs: t.exitTs,
+      pnl: t.pnl,
+      pnlMoney: null,
+      pnlR: null,
+      ambiguous: t.ambiguous,
+    })),
+  );
+  return {
+    totalTrades: k1.totalTrades,
+    winRate: k1.winRate,
+    profitFactor: k1.profitFactor,
+    maxDrawdown: k1.maxDrawdown,
+  };
 }
 
 interface OpenPosition {

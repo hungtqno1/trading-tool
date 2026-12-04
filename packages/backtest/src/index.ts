@@ -1,5 +1,9 @@
 export * from "./runner.js";
 export * from "./values.js";
+export * from "./metrics.js";
+export * from "./fingerprint.js";
+export * from "./splits.js";
+export * from "./report-store.js";
 export * from "./csv.js";
 // Cost model (§1.3) dat o @goldpulse/core (O-V11-5-7: ca backtest lan
 // execution deu import duoc, khong dao chieu phu thuoc) — re-export o
