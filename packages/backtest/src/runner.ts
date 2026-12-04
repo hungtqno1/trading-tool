@@ -17,6 +17,9 @@ import {
 import type { AlertRule, AlertSide } from "@goldpulse/alerts";
 import { BacktestValuesProvider } from "./values.js";
 import { computeK1Metrics } from "./metrics.js";
+import { FILL_MODEL_VERSION, configFingerprint, dataFingerprint } from "./fingerprint.js";
+import { buildAssumptionLines } from "./report-store.js";
+import { DEFAULT_SPLIT_RATIOS, type SplitRatios } from "./splits.js";
 
 /**
  * Backtest that — FR-18 / Giai doan 5 (doc muc 3, muc 10, man hinh 6).
@@ -85,6 +88,13 @@ export interface BacktestConfig {
    * (spread null / slippage 0 / fee 0) — gia khong doi so voi v1.0.
    */
   costModel?: CostModel;
+  /**
+   * Ti le chia 3 doan train/validation/OOS (L-02 QC PR2: ghi ti le
+   * chia vao fingerprint/bao cao — mac dinh 60/20/20, O-V11-5-2).
+   * Panel truyen ti le nguoi dung chon; runner ghi vao fingerprint
+   * + bao cao + CSV.
+   */
+  splitRatios?: SplitRatios;
 }
 
 export type BacktestExitReason = "SL" | "TP" | "END";
@@ -128,6 +138,16 @@ export interface BacktestResult {
   unfilledCount: number;
   /** Cost model da ap cho dot chay nay (de bao cao/CSV hien thi §1.3). */
   costModel: CostModel;
+  /** Version mo hinh khop lenh (§6: "v11.5.0" moi / "v1.0" cu). */
+  fillModelVersion: string;
+  /** Fingerprint du lieu (TC-23) — null khi khong co nen de tinh. */
+  dataFingerprint: string | null;
+  /** Fingerprint config (rule + cost + split + fill — TC-23). */
+  configFingerprint: string | null;
+  /** Ti le chia 3 doan da dung (L-02 QC PR2) — null khi chua chay. */
+  splitRatios: SplitRatios | null;
+  /** Dong gia dinh hien tren bao cao + CSV (L-01 QC PR1). */
+  assumptionLines: string[];
 }
 
 export function emptyResult(): BacktestResult {
@@ -143,6 +163,11 @@ export function emptyResult(): BacktestResult {
     ambiguousCount: 0,
     unfilledCount: 0,
     costModel: DEFAULT_COST_MODEL,
+    fillModelVersion: FILL_MODEL_VERSION,
+    dataFingerprint: null,
+    configFingerprint: null,
+    splitRatios: null,
+    assumptionLines: buildAssumptionLines(DEFAULT_COST_MODEL),
   };
 }
 
@@ -291,6 +316,44 @@ export function executeBacktest(config: BacktestConfig): BacktestResult {
   if (bars.length === 0) return emptyResult();
   const barMs = tfMin * 60_000;
 
+  // L-02 QC PR2: fingerprint + ti le chia ghi vao bao cao (giong
+  // decision runner §6 — cung du lieu + cung config -> cung fingerprint).
+  const splitRatios = config.splitRatios ?? DEFAULT_SPLIT_RATIOS;
+  const dataFp = dataFingerprint(m1, { symbol: rule.symbol, timeframe: rule.timeframe });
+  // sortedStringify throw khi gap undefined — chi dua field da dinh
+  // nghia cua rule vao fingerprint (optional field chi them khi co gia tri).
+  const configFp = configFingerprint({
+    rule: {
+      id: rule.id,
+      name: rule.name,
+      symbol: rule.symbol,
+      timeframe: rule.timeframe,
+      side: rule.side,
+      leadTimeSec: rule.leadTimeSec,
+      stabilitySec: rule.stabilitySec,
+      logic: rule.logic,
+      conditions: rule.conditions,
+      channels: rule.channels,
+      cooldownBars: rule.cooldownBars,
+      ...(rule.preMode !== undefined ? { preMode: rule.preMode } : {}),
+      ...(rule.minReactionSec !== undefined ? { minReactionSec: rule.minReactionSec } : {}),
+      ...(rule.proximity !== undefined ? { proximity: rule.proximity } : {}),
+      ...(rule.projected !== undefined ? { projected: rule.projected } : {}),
+      ...(rule.riskHint !== undefined ? { riskHint: rule.riskHint } : {}),
+    },
+    slAtr,
+    tpAtr,
+    costModel,
+    splitRatios,
+    fillModelVersion: FILL_MODEL_VERSION,
+  });
+  const assumptionLines = [
+    ...buildAssumptionLines(costModel),
+    `Chia 3 đoạn: train ${Math.round(splitRatios.train * 100)}% / validation ${Math.round(splitRatios.validation * 100)}% / OOS ${Math.round(splitRatios.oos * 100)}%.`,
+    `Mô hình khớp lệnh ${FILL_MODEL_VERSION} (vào lệnh tại giá mở nến sau, thoát theo nến, SL trước khi chạm cả SL+TP).`,
+    "Không phải khuyến nghị đầu tư.",
+  ];
+
   const bus = new EventBus();
   const values = new BacktestValuesProvider(rule);
   // V11-4a (D-22): dong ho wall-clock cua engine phai theo gio mo phong
@@ -376,8 +439,15 @@ export function executeBacktest(config: BacktestConfig): BacktestResult {
     // TC-21 (§2.1): khop tai gia MO cua nen SAU nen xac nhan — gia kha
     // dung som nhat sau tin hieu. Khong co nen sau (tin hieu o nen cuoi
     // cung cua khoang chay) -> khong mo lenh, khong bia gia khop.
-    const nextIndex = (barIndexByTs.get(p.barTs) ?? -1) + 1;
-    const nextBar = bars[nextIndex];
+    // L-02 QC PR1 (siet): barTs khong co trong map la bat thuong (engine
+    // chi confirm tren nen no da xu ly) — dem unfilled thay vi lang lang
+    // dung bars[0] lam nen sau.
+    const idx = barIndexByTs.get(p.barTs);
+    if (idx === undefined) {
+      unfilledCount += 1;
+      return;
+    }
+    const nextBar = bars[idx + 1];
     if (nextBar === undefined) {
       unfilledCount += 1;
       return;
@@ -474,5 +544,10 @@ export function executeBacktest(config: BacktestConfig): BacktestResult {
     ambiguousCount: trades.filter((t) => t.ambiguous).length,
     unfilledCount,
     costModel,
+    fillModelVersion: FILL_MODEL_VERSION,
+    dataFingerprint: dataFp,
+    configFingerprint: configFp,
+    splitRatios,
+    assumptionLines,
   };
 }

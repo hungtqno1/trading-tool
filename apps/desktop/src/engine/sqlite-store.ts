@@ -33,6 +33,11 @@ import {
 } from "@goldpulse/core";
 import { AlertLog, SqlJsAlertLog } from "@goldpulse/alerts";
 import {
+  InMemoryBacktestReportStore,
+  SqlJsBacktestReportStore,
+  type BacktestReportStore,
+} from "@goldpulse/backtest";
+import {
   MemoryExecutionLog,
   SqlJsExecutionLog,
   SqlKillSwitchStore,
@@ -149,6 +154,8 @@ export interface DesktopStorage {
   alertLog: AlertLog;
   /** Kho lenh/vi the/journal/risk (GD8) — SQLite hoac bo nho. */
   execution: ExecutionStore;
+  /** Kho lich su backtest (V11-5 §4.4, buoc 9) — SQLite hoac bo nho. */
+  backtestReports: BacktestReportStore;
   /** Kho trang thai kill switch (GD8) — SQLite hoac bo nho. */
   killSwitchStore: KillSwitchStore;
   /** true = SQLite mo duoc, du lieu con sau khi tat app. */
@@ -191,6 +198,7 @@ function memoryStorage(note: string): DesktopStorage {
     riskAccounts: new InMemoryRiskAccountStore(),
     alertLog: new AlertLog(),
     execution: new MemoryExecutionLog(),
+    backtestReports: new InMemoryBacktestReportStore(),
     killSwitchStore: new MemoryKillSwitchStore(),
     durable: false,
     note,
@@ -255,6 +263,7 @@ export async function openDesktopStorage(
       riskAccounts: new SqlJsRiskAccountStore(candles),
       alertLog,
       execution: new SqlJsExecutionLog(db),
+      backtestReports: new SqlJsBacktestReportStore(db),
       killSwitchStore: new SqlKillSwitchStore(db),
       durable: true,
       note,

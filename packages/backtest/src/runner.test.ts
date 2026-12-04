@@ -125,6 +125,19 @@ describe("Backtest — runner that FR-18", () => {
         feePerTrade: 0,
         version: "v11.5.0",
       },
+      fillModelVersion: "v11.5.0",
+      dataFingerprint: null,
+      configFingerprint: null,
+      splitRatios: null,
+      assumptionLines: [
+        "Spread: — (không có dữ liệu spread)",
+        "Slippage: 0 USD",
+        "Fee: 0 USD/vòng",
+        "Model v11.5.0",
+        "Chưa mô hình hóa funding/overnight",
+        "Chi phí là ước tính khi chưa có dữ liệu thực",
+        "Chi phí = 0 theo giả định hiện tại (chưa có dữ liệu spread thực, slippage 0, phí 0)",
+      ],
     });
   });
 
@@ -451,5 +464,45 @@ describe("Backtest — runner that FR-18", () => {
     expect(result.unfilledCount).toBe(0);
     expect(result.preCount).toBe(1);
     expect(result.confirmedCount).toBe(1);
+  });
+
+  it("fingerprint + ti le chia (L-02 QC PR2): cung du lieu -> cung fingerprint; doi 1 nen / doi ti le -> khac", async () => {
+    const fixture = handFixture();
+    const rule = priceRule("BUY", 100, ">=");
+    const run = (
+      candles: typeof fixture,
+      splitRatios?: { train: number; validation: number; oos: number },
+    ) =>
+      new BacktestRunner().run({
+        rule,
+        from: T0,
+        to: T0 + 23 * MIN,
+        candles,
+        ...(splitRatios !== undefined ? { splitRatios } : {}),
+      });
+    const r1 = await run(fixture);
+    const r2 = await run(fixture);
+    expect(r1.dataFingerprint).toMatch(/^[0-9a-f]{64}$/);
+    expect(r1.configFingerprint).toMatch(/^[0-9a-f]{64}$/);
+    expect(r1.dataFingerprint).toBe(r2.dataFingerprint);
+    expect(r1.configFingerprint).toBe(r2.configFingerprint);
+    expect(r1.fillModelVersion).toBe("v11.5.0");
+    // Mac dinh 60/20/20 (O-V11-5-2) + ghi vao bao cao.
+    expect(r1.splitRatios).toEqual({ train: 0.6, validation: 0.2, oos: 0.2 });
+    // Hop gia dinh day du (L-01 QC PR1).
+    expect(r1.assumptionLines).toContain("Chưa mô hình hóa funding/overnight");
+    expect(r1.assumptionLines).toContain("Chia 3 đoạn: train 60% / validation 20% / OOS 20%.");
+    expect(r1.assumptionLines.some((l) => l.includes("Mô hình khớp lệnh v11.5.0"))).toBe(true);
+    // Doi 1 nen -> dataFingerprint khac (config khong doi).
+    const changed = fixture.map((c, i) => (i === 5 ? { ...c, c: c.c + 1 } : c));
+    const r3 = await run(changed);
+    expect(r3.dataFingerprint).not.toBe(r1.dataFingerprint);
+    expect(r3.configFingerprint).toBe(r1.configFingerprint);
+    // Doi ti le chia -> configFingerprint khac (data khong doi).
+    const r4 = await run(fixture, { train: 0.5, validation: 0.25, oos: 0.25 });
+    expect(r4.configFingerprint).not.toBe(r1.configFingerprint);
+    expect(r4.dataFingerprint).toBe(r1.dataFingerprint);
+    expect(r4.splitRatios).toEqual({ train: 0.5, validation: 0.25, oos: 0.25 });
+    expect(r4.assumptionLines).toContain("Chia 3 đoạn: train 50% / validation 25% / OOS 25%.");
   });
 });

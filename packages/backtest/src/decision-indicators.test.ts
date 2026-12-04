@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 import { CandleAggregator, type Candle } from "@goldpulse/core";
 import { computeIndicatorSeries, getDef } from "@goldpulse/indicators";
 import type { IndicatorDef } from "@goldpulse/core";
-import { DECISION_ENTRY_WARMUP_CANDLES, DecisionIndicatorBuilder } from "./decision-indicators.js";
+import {
+  DECISION_ENTRY_WARMUP_CANDLES,
+  DecisionIndicatorBuilder,
+  emaOfSeries,
+} from "./decision-indicators.js";
 import { DEFAULT_DECISION_WEIGHTS } from "./scoring.js";
 
 /** Doc fixture CSV 1 ngay (1440 nen M1) — chi dung trong test Node. */
@@ -113,5 +117,60 @@ describe("DecisionIndicatorBuilder", () => {
 
   it("DECISION_ENTRY_WARMUP_CANDLES = 200 (giong realtime)", () => {
     expect(DECISION_ENTRY_WARMUP_CANDLES).toBe(200);
+  });
+});
+
+/**
+ * emaOfSeries — L-02 QC PR3: mirror ham private engine.ts, test truc
+ * tiep bang gia tri tinh tay (seed SMA + k = 2/(period+1) + live +
+ * cua so 200). Backstop TC-36 so replay vs backtest (ca 2 qua builder)
+ * nen khong kiem duoc mirror — test nay la bang chung mirror dung.
+ */
+describe("emaOfSeries (mirror engine.ts)", () => {
+  it("seed = SMA(period) khi dung period gia tri", () => {
+    expect(emaOfSeries([10, 20, 30], 3, null)).toBe(20);
+  });
+
+  it("k = 2/(period+1) ap cho gia tri tiep theo", () => {
+    // seed SMA(10,20,30) = 20; k = 0,5; ema = 40*0,5 + 20*0,5 = 30.
+    expect(emaOfSeries([10, 20, 30, 40], 3, null)).toBe(30);
+  });
+
+  it("live ap 1 buoc EMA nua ma khong doi committed", () => {
+    // ema committed = 30; live 50: 50*0,5 + 30*0,5 = 40.
+    expect(emaOfSeries([10, 20, 30, 40], 3, 50)).toBe(40);
+    // live null = khong ap them buoc nao.
+    expect(emaOfSeries([10, 20, 30, 40], 3, null)).toBe(30);
+  });
+
+  it("EMA20: seed SMA(1..20) = 10,5; gia tri 21 -> 11,5", () => {
+    const committed = Array.from({ length: 20 }, (_, i) => i + 1);
+    expect(emaOfSeries(committed, 20, null)).toBe(10.5);
+    expect(emaOfSeries([...committed, 21], 20, null)).toBeCloseTo(11.5, 10);
+  });
+
+  it("null khi chua du period gia tri da dong", () => {
+    expect(emaOfSeries([10, 20], 3, null)).toBeNull();
+    expect(emaOfSeries([], 3, null)).toBeNull();
+    expect(emaOfSeries([10, 20, 30], 3, 999)).not.toBeNull();
+  });
+
+  it("bo qua null/NaN/Infinity trong committed", () => {
+    expect(emaOfSeries([10, null, 20, 30], 3, null)).toBe(20);
+    expect(emaOfSeries([10, Number.NaN, 20, 30], 3, null)).toBe(20);
+    expect(emaOfSeries([10, Number.POSITIVE_INFINITY, 20, 30], 3, null)).toBe(20);
+    // Khong du gia tri huu han -> null.
+    expect(emaOfSeries([10, null, 20], 3, null)).toBeNull();
+  });
+
+  it("cua so 200 gia tri gan nhat: gia tri cu hon khong anh huong seed", () => {
+    // 1 gia tri 0 + 200 gia tri 10: cua so 200 = toan 10 -> seed 10.
+    const committed = [0, ...Array.from({ length: 200 }, () => 10)];
+    expect(emaOfSeries(committed, 3, null)).toBe(10);
+  });
+
+  it("period khong hop le -> null", () => {
+    expect(emaOfSeries([10, 20, 30], 0, null)).toBeNull();
+    expect(emaOfSeries([10, 20, 30], 2.5, null)).toBeNull();
   });
 });

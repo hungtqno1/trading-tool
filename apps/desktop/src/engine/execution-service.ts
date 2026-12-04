@@ -381,6 +381,21 @@ export type AlertConfirmOutcome =
   | { kind: "rejected"; intentId: string; code: string; reason: string }
   | { kind: "ignored"; reason: string };
 
+/**
+ * Dau vao dat lenh tu Trade Plan (V11-5 §8.3, buoc 9) — dang rut gon
+ * cua TradePlan (D-63), chi cac truong producer can; khong import
+ * @goldpulse/decision vao execution (xem plan-adherence.ts).
+ */
+export interface DecisionPlanOrderInput {
+  decisionId: string;
+  side: "BUY" | "SELL";
+  entry: number;
+  sl: number;
+  tp1: number;
+  /** Moc het han: luc dong nen vao lenh tiep theo sau nen CONFIRM. */
+  expiryTs: number;
+}
+
 export type ConfirmOutcome = { ok: true; intent: ExecutionIntent } | { ok: false; reason: string };
 
 /** Adapter: admin bypass license (GD7) -> ghi audit vao risk_events. */
@@ -736,6 +751,79 @@ export class ExecutionService {
     this.store.saveIntent(pending);
     this.logEvent(pending, "DRAFT", "Chuyển sang xét RiskGate");
     return this.gateAndPresent(pending, payload.barTs, rule.name, rule.timeframe, suggestion, now);
+  }
+
+  /**
+   * Dat lenh Paper tu Trade Plan cua quyet dinh CONFIRM — V11-5 §8.3
+   * (buoc 9, producer decisionId). Nhan plan dang rut gon (khong
+   * import @goldpulse/decision — execution chi phu thuoc core + risk).
+   * - Chi nhan plan CONFIRM (DecisionPanel chi hien nut khi
+   *   setupState === "CONFIRMED"); plan het han -> ignored.
+   * - Intent mang decisionId (plumbing PR3: intent -> tracker ->
+   *   journal -> DB); ruleId = "decision-plan" (khong xuat phat tu
+   *   rule canh bao — hien ro o bang Orders/Journal).
+   * - PAPER mode nhu duong alert; qua RiskGate + hop xac nhan nhu
+   *   lenh canh bao (khong bypass).
+   */
+  async onDecisionPlanOrder(
+    plan: DecisionPlanOrderInput,
+    symbol: string,
+    timeframeMin: number,
+    decisionTs: number,
+    nowMs?: number,
+  ): Promise<AlertConfirmOutcome> {
+    const now = nowMs ?? this.now();
+    if (now > plan.expiryTs) {
+      return {
+        kind: "ignored",
+        reason: "Kế hoạch đã hết hạn (quá thời điểm đóng nến vào lệnh tiếp theo)",
+      };
+    }
+    this.ensureDay(now);
+    const session = this.deps.getSession();
+    const intent: ExecutionIntent = {
+      id: createClientOrderId(this.seq++),
+      ruleId: "decision-plan",
+      alertEventId: null,
+      decisionId: plan.decisionId,
+      symbol,
+      side: plan.side,
+      mode: "PAPER",
+      state: "DRAFT",
+      entryPrice: plan.entry,
+      stopLoss: plan.sl,
+      takeProfit: plan.tp1,
+      lot: null,
+      riskAmount: null,
+      riskPct: null,
+      retcode: null,
+      brokerTicket: null,
+      fillPrice: null,
+      rejectCode: null,
+      rejectReason: null,
+      isPaper: true,
+      isAdminTest: session.role === "admin",
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.store.saveIntent(intent);
+    this.logEvent(intent, null, `Đặt lệnh theo kế hoạch quyết định ${plan.decisionId}`);
+    this.pendingBarTs.set(intent.id, decisionTs);
+    this.pendingRules.set(intent.id, {
+      name: `Kế hoạch ${plan.decisionId}`,
+      timeframe: `M${timeframeMin}`,
+    });
+    const pending = transition(intent, "PENDING_RISK", now);
+    this.store.saveIntent(pending);
+    this.logEvent(pending, "DRAFT", "Chuyển sang xét RiskGate");
+    return this.gateAndPresent(
+      pending,
+      decisionTs,
+      `Kế hoạch ${plan.decisionId}`,
+      `M${timeframeMin}`,
+      { stopLoss: plan.sl, takeProfit: plan.tp1 },
+      now,
+    );
   }
 
   /**

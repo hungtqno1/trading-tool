@@ -170,6 +170,9 @@ function PolicyBlock({
   const [equityInput, setEquityInput] = useState(() =>
     paperEquity === null ? "" : String(paperEquity),
   );
+  // Phi moi vong giao dich Paper (USD/vong) — V11-5 §8.1 (buoc 9).
+  // Chi khoi Paper co; mac dinh 0 (truoc buoc 9 chua co truong nhap).
+  const [feeInput, setFeeInput] = useState(() => String(getEngine().getPaperFeePerTrade()));
   const [ackChecked, setAckChecked] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
@@ -193,10 +196,18 @@ function PolicyBlock({
     };
     // Khoi Paper: equity phai > 0 — kiem tra truoc khi luu policy.
     let equity: number | null = null;
+    let fee: number | null = null;
     if (paperEquity !== null) {
       equity = Number(equityInput);
       if (!Number.isFinite(equity) || equity <= 0) {
         setErrors(["Equity tài khoản Paper phải là số > 0 (USD)."]);
+        setSaved(false);
+        return;
+      }
+      // Phi moi vong Paper (V11-5 §8.1, buoc 9): so >= 0, mac dinh 0.
+      fee = Number(feeInput);
+      if (!Number.isFinite(fee) || fee < 0) {
+        setErrors(["Phí mỗi vòng giao dịch Paper phải là số ≥ 0 (USD/vòng)."]);
         setSaved(false);
         return;
       }
@@ -214,6 +225,9 @@ function PolicyBlock({
         setSaved(false);
         return;
       }
+    }
+    if (fee !== null) {
+      getEngine().setPaperFeePerTrade(fee);
     }
     setErrors([]);
     setSaved(true);
@@ -332,20 +346,41 @@ function PolicyBlock({
         ))}
       </fieldset>
       {paperEquity !== null && (
-        <label className="gp-alert-field">
-          Equity tài khoản Paper (USD, &gt; 0)
-          <input
-            type="number"
-            inputMode="decimal"
-            min={0}
-            step="any"
-            value={equityInput}
-            onChange={(e) => {
-              setEquityInput(e.target.value);
-              setSaved(false);
-            }}
-          />
-        </label>
+        <>
+          <label className="gp-alert-field">
+            Equity tài khoản Paper (USD, &gt; 0)
+            <input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="any"
+              value={equityInput}
+              onChange={(e) => {
+                setEquityInput(e.target.value);
+                setSaved(false);
+              }}
+            />
+          </label>
+          <label className="gp-alert-field">
+            Phí mỗi vòng giao dịch Paper (USD/vòng, ≥ 0 — trừ lúc đóng lệnh)
+            <input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="any"
+              value={feeInput}
+              onChange={(e) => {
+                setFeeInput(e.target.value);
+                setSaved(false);
+              }}
+            />
+          </label>
+          <p className="gp-alert-note">
+            Phí Paper dùng chung mô hình chi phí với backtest (§1.2): spread (không có dữ liệu
+            spread) + trượt giá 0 + phí này — trừ vào lãi/lỗ lúc đóng lệnh, nhật ký luôn ghi lãi/lỗ
+            ròng sau phí.
+          </p>
+        </>
       )}
       <label className="gp-check-row">
         <input

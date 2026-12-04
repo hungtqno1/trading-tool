@@ -8,6 +8,7 @@ export * from "./csv.js";
 export * from "./scoring.js";
 export * from "./decision-indicators.js";
 export * from "./decision-runner.js";
+export * from "./parity.js";
 // Cost model (§1.3) dat o @goldpulse/core (O-V11-5-7: ca backtest lan
 // execution deu import duoc, khong dao chieu phu thuoc) — re-export o
 // day de consumer cua backtest import tu 1 cho.
