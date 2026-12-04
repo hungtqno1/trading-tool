@@ -123,3 +123,67 @@ Header comment của job `release` ghi ".msi.zip + .sig" — sai từ PR #9
 - Bước 2b fail SAU khi Release đã tạo — đúng thiết kế (fail to còn
   hơn lặng lẽ phát hành bản hỏng), nhưng cần người sửa tay theo thông
   điệp lỗi (xem §2b.4).
+
+## 5. Bổ sung sau v0.2.0 — đổi tên `.msi`/`.sig` + chốt chặn trước khi tạo release (2026-12-04)
+
+### 5.1 R-01 tái diễn ở v0.2.0 dù đã có bước 2b
+
+Release v0.2.0 (04/12/2026, run #47261816667): bước 2b hoạt động đúng —
+bắt được URL 404 và fail job ở bước 12 (`URL trong latest.json tra ve
+HTTP 404 ... (loi lop R-01)`). Nhưng bước 2b chạy SAU `gh release
+create`, nên release lỗi đã publish rồi mới phải sửa tay `latest.json`
+(R4 sửa lúc 11:15, R7 QC ĐẠT sau đó). v0.1.0 cũng dính R-01 nhưng lúc đó
+chưa có bước 2b nên lọt lặng lẽ.
+
+### 5.2 Nguyên nhân gốc (điều tra R4, báo cáo `R4_Dieu-tra-R01-workflow_2026-12-04.md`)
+
+Tauri v2 đặt tên file `.msi` trực tiếp từ `productName`
+("GoldPulse Desktop") mà không chuẩn hóa khoảng trắng — file trên disk
+của runner là `GoldPulse Desktop_0.2.0_x64_en-US.msi` (chứng minh bằng
+source Tauri 2.13.0 `app_installer_output_path`, artifact job
+build-windows, và log job release). Bước 12 dựng URL từ `$msi.Name`
+(tên file thật) nên URL chứa dấu cách → 404. Asset trên GitHub lại tên
+dấu chấm (`GoldPulse.Desktop_...`) — điểm đổi tên nằm ở khâu upload
+qua `gh`/GitHub, không xác định tuyệt đối được từ bên ngoài (workflow
+không có code đổi tên; `gh` dùng `fi.Name()` nguyên dạng; log job
+không có tên dấu chấm).
+
+**Hệ quả cho thiết kế chốt chặn:** kiểm tra "đối chiếu tên file trong
+URL với tên asset sẽ upload" theo nghĩa đen KHÔNG bắt được lỗi này —
+cả hai giá trị đều suy ra từ cùng biến `$msi`, đối chiếu sẽ luôn khớp;
+điểm lệch nằm SAU cả hai. Chốt chặn trước `create` phải kiểm TÍNH HỢP
+LỆ của URL (không chứa dấu cách), chứ không phải đối chiếu hai tên
+suy ra từ cùng một biến. R6 chấp nhận điểm chỉnh này (04/12).
+
+### 5.3 Quyết định bổ sung (R6 quyết 04/12, thực hiện cùng PR này)
+
+1. **Bước đổi tên `.msi` + `.msi.sig` (dấu cách → dấu chấm)** ngay sau
+   build Tauri, trước bước ký Authenticode và bước kiểm `.sig`, ở CẢ
+   HAI job (`build-windows` và `release`) — để URL, tên file trên disk
+   và tên asset trùng nhau theo cấu trúc, bất kể khâu upload làm gì
+   với dấu cách. Các bước sau không cần đổi code (glob lại tự thấy
+   file mới). Đổi tên không đổi byte nên chữ ký `.sig` vẫn hợp lệ
+   (minisign kiểm trên byte; R7 đã xác minh asset tên dấu chấm hiện
+   tại có chữ ký hợp lệ). Trusted comment trong `.sig` vẫn ghi tên có
+   dấu cách — chỉ lệch thẩm mỹ; muốn khớp hẳn phải đổi `productName`
+   (quyết định thương hiệu, cần Founder/R5 riêng — KHÔNG làm trong
+   PR này).
+2. **Chốt chặn trong bước 12, trước `gh release create`:** fail job
+   nếu URL trong `latest.json` còn dấu cách hoặc tên file trong URL
+   khác `$msi.Name`. Lỗi tương tự sẽ fail TRƯỚC khi release được tạo
+   — chỉ cần chạy lại job, không phải sửa tay release đã publish.
+3. Giữ nguyên bước 2b (tự kiểm sau phát hành) làm lớp chặn cuối.
+   Không URL-encode `%20` (asset tên dấu chấm nên vẫn 404), không
+   đổi `productName`, không động vào release/tag v0.2.0.
+
+### 5.4 Kiểm chứng
+
+- PR CI chạy được bước đổi tên ở job `build-windows` (job này chạy
+  trên PR) — log phải in `Doi ten: GoldPulse Desktop_... ->
+GoldPulse.Desktop_...`.
+- Job `release` chỉ chạy khi push tag `v*` nên bước đổi tên ở job
+  `release` + chốt chặn trước `create` KHÔNG kiểm được bằng PR CI
+  (giống giới hạn §4) — kiểm thật lần đầu ở tag sau (v0.2.1 / GD4a):
+  bước đổi tên in đúng tên mới, bước 12 qua chốt trước `create`,
+  job release SUCCESS ngay lần đầu, bước 2b báo
+  `Tu kiem sau phat hanh OK: URL tra ve 200, signature khop file .sig.`

@@ -49,6 +49,32 @@ jobs:
       - name: Build Tauri (.msi)
         run: pnpm --filter @goldpulse/desktop tauri build
 
+      # Doi ten .msi/.sig: bo dau cach (R-01, ADR-0039).
+      # Tauri dat ten file tu productName ("GoldPulse Desktop") nen file
+      # goc co dau cach ("GoldPulse Desktop_0.2.0_x64_en-US.msi"); URL
+      # trong latest.json lay tu ten file nay se 404 (loi R-01, v0.1.0
+      # va v0.2.0 deu dinh). Doi ten ngay sau build, TRUOC buoc ky
+      # Authenticode va buoc kiem .sig, de moi buoc sau lam viec voi
+      # ten file CUOI CUNG se phat hanh. Doi ten KHONG doi byte file
+      # nen chu ky updater (.sig) van hop le (minisign kiem tren byte,
+      # khong kiem ten file trong trusted comment — R7 da xac minh
+      # asset ten dau cham hien tai co chu ky hop le). Buoc nay co o
+      # ca hai job (build-windows de artifact khop ten asset; release
+      # de URL khop ten asset).
+      - name: Doi ten .msi/.sig (bo dau cach, R-01)
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi/*.msi" | Select-Object -First 1
+          if (-not $msi) { throw "Khong tim thay file .msi." }
+          $newName = $msi.Name -replace ' ', '.'
+          if ($newName -ne $msi.Name) {
+            $sigOld = "$($msi.FullName).sig"
+            Rename-Item $msi.FullName $newName
+            if (Test-Path $sigOld) { Rename-Item $sigOld "$newName.sig" }
+            Write-Host "Doi ten: $($msi.Name) -> $newName"
+          }
+          if ($newName -match ' ') { throw "Ten file .msi van chua dau cach sau khi doi ten: $newName" }
+
       # Ky so .msi (NFR-09, GĐ6 nhom A — ADR-0022):
       # Chung thu code signing do nguoi dung cung cap qua GitHub Secrets:
       #   WINDOWS_CERTIFICATE          — file PFX (.p12) ma hoa base64
@@ -169,6 +195,23 @@ jobs:
           Set-Content -Path $cfg -Value '{"bundle":{"createUpdaterArtifacts":true}}' -Encoding utf8
           pnpm --filter @goldpulse/desktop tauri build --config "$cfg"
 
+      # Doi ten .msi/.sig: bo dau cach (R-01, ADR-0039) — giong job
+      # build-windows. Dat TRUOC buoc ky Authenticode va buoc kiem
+      # .sig de cac buoc do kiem dung file CUOI CUNG se phat hanh.
+      - name: Doi ten .msi/.sig (bo dau cach, R-01)
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi/*.msi" | Select-Object -First 1
+          if (-not $msi) { throw "Khong tim thay file .msi." }
+          $newName = $msi.Name -replace ' ', '.'
+          if ($newName -ne $msi.Name) {
+            $sigOld = "$($msi.FullName).sig"
+            Rename-Item $msi.FullName $newName
+            if (Test-Path $sigOld) { Rename-Item $sigOld "$newName.sig" }
+            Write-Host "Doi ten: $($msi.Name) -> $newName"
+          }
+          if ($newName -match ' ') { throw "Ten file .msi van chua dau cach sau khi doi ten: $newName" }
+
       # Ky so .msi (giong job build-windows — ADR-0022). Chi chay khi co secret.
       - name: Code signing (.msi)
         if: env.WINDOWS_CERTIFICATE != ''
@@ -271,6 +314,18 @@ jobs:
           $latest | ConvertTo-Json -Depth 5 | Set-Content "latest.json" -Encoding utf8
           $check = Get-Content "latest.json" -Raw | ConvertFrom-Json
           if (-not $check.platforms."windows-x86_64".signature) { throw "latest.json thieu signature." }
+          # Chong R-01 TRUOC khi tao release (ADR-0039): URL trong
+          # latest.json phai khong chua dau cach va ten file trong URL
+          # phai khop ten asset se upload. Kiem tra "doi chieu ten file
+          # trong URL voi ten asset" theo nghia den KHONG bat duoc loi
+          # nay (ca hai deu suy ra tu cung $msi) — diem lech nam o khau
+          # upload sau ca hai — nen chot nay kiem TINH HOP LE cua URL.
+          # Fail o day thi job dung TRUOC khi release duoc tao: chi can
+          # sua roi chay lai job, khong phai sua tay release da publish.
+          $url = $latest.platforms."windows-x86_64".url
+          if ($url -match ' ') { throw "URL trong latest.json chua dau cach — dung phat hanh (loi lop R-01): $url" }
+          $urlFile = [IO.Path]::GetFileName($url)
+          if ($urlFile -ne $msi.Name) { throw "Ten file trong URL ($urlFile) khac ten asset se upload ($($msi.Name)) — dung phat hanh (loi lop R-01)." }
           gh release create $tag --title "GoldPulse Desktop $tag" --notes "GoldPulse Desktop $tag — huong dan su dung: docs/huong-dan-su-dung.md." $msi.FullName $sigFile "latest.json"
           if ($LASTEXITCODE -ne 0) { throw "gh release create that bai (exit $LASTEXITCODE) — neu release da ton tai (chay lai sau khi loi), xoa release cu roi chay lai job." }
           # Tu kiem sau phat hanh (R-01, ADR-0039): tai latest.json vua
@@ -278,6 +333,8 @@ jobs:
           # DA TON TAI nhung updater se hong — sua latest.json (upload lai
           # qua trang Release, API upload khong dung duoc) hoac xoa
           # release roi chay lai job; KHONG de loi nay lang le qua.
+          # Chot chan truoc khi tao release o tren (kiem URL khong dau
+          # cach) la lop chan dau; buoc nay la lop chan cuoi.
           # Luu y: `curl` trong PowerShell la alias cua Invoke-WebRequest
           # nen goi thang `curl.exe`; URL download cua GitHub tra 302 ve
           # CDN nen bat buoc -L, ma 200 cuoi cung moi la dat.
