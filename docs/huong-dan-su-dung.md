@@ -470,7 +470,7 @@ TP2) / R:R / Khối lượng / Số tiền rủi ro** và thời gian hết hạ
 
 - Khung vào lệnh cần **≥ 200 nến đóng**; các khung cao hơn (H1/H4/D1)
   cần **≥ 600 nến đóng** mỗi khung. Chưa đủ → panel hiện
-  "INSUFFICIENT_DATA" kèm lý do (như CHỜ). Nến filler cuối tuần của vàng
+  "CHƯA ĐỦ DỮ LIỆU — chưa đủ nến để tính điểm" kèm lý do (như CHỜ). Nến filler cuối tuần của vàng
   (thứ Sáu 22:00 UTC → Chủ nhật 22:00 UTC) được lọc trước khi tính.
 - Tính toán chạy mỗi giây trên máy của bạn; không gửi dữ liệu đi đâu.
 

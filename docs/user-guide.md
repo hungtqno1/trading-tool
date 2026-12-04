@@ -501,7 +501,7 @@ time.
 
 - The entry timeframe needs **≥ 200 closed candles**; higher
   timeframes (H1/H4/D1) need **≥ 600 closed candles** each. Not enough
-  → the panel shows "INSUFFICIENT_DATA" with a reason (like WAIT).
+  → the panel shows "INSUFFICIENT DATA — not enough candles to score" with a reason (like WAIT).
   Gold weekend-filler candles (Friday 22:00 UTC → Sunday 22:00 UTC)
   are filtered out before computing.
 - Computation runs every second on your machine; no data is sent

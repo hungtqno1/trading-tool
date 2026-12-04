@@ -204,8 +204,8 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "risk.settings.enforcedNote":
       "Giới hạn rủi ro chỉ được cưỡng chế ở gói Pro Full; gói Free chỉ hiển thị, không chặn thiết lập.",
     "risk.settings.mt5Note": "MT5 chỉ có ở v2.0 — chưa chọn được ở v1.x.",
-    "contract.specMissing": "Khối lượng: — (chưa có thông số hợp đồng đã xác nhận)",
-    "contract.specMissingRisk": "Số tiền rủi ro: — (chưa có thông số hợp đồng đã xác nhận)",
+    "contract.specMissing": "— (chưa có thông số hợp đồng đã xác nhận)",
+    "contract.specMissingRisk": "— (chưa có thông số hợp đồng đã xác nhận)",
     "contract.specMissingExplain":
       "Thiếu thông số hợp đồng không chặn tín hiệu — bạn vẫn thấy kế hoạch theo giá và R. Nhập và xác nhận thông số theo broker của bạn để thấy khối lượng và số tiền rủi ro.",
     "contract.enterSpecs": "Nhập thông số",
@@ -656,8 +656,8 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "risk.settings.enforcedNote":
       "Risk limits are only enforced on the Pro Full plan; on Free they are shown, not enforced.",
     "risk.settings.mt5Note": "MT5 is only available in v2.0 — not selectable in v1.x.",
-    "contract.specMissing": "Position size: — (no confirmed contract specs)",
-    "contract.specMissingRisk": "Risk amount: — (no confirmed contract specs)",
+    "contract.specMissing": "— (no confirmed contract specs yet)",
+    "contract.specMissingRisk": "— (no confirmed contract specs yet)",
     "contract.specMissingExplain":
       "Missing contract specs do not block the signal — you still see the plan in price and R terms. Enter and confirm the specs from your broker to see the position size and risk amount.",
     "contract.enterSpecs": "Enter specs",

@@ -327,11 +327,6 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
             )}
           </div>
         )}
-        {view.decision === "INSUFFICIENT_DATA" && (
-          <div className="gp-decision-note">
-            {tx(t, "decision.insufficientData", "CHƯA ĐỦ DỮ LIỆU — chưa đủ nến để tính điểm")}
-          </div>
-        )}
         {view.decision === "WAIT" && !hasScores && (
           <div className="gp-decision-wait-explain">
             {tx(
