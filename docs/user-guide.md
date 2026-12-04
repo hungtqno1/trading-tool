@@ -351,7 +351,7 @@ Notes on reading the results:
 - The **assumption box** under the results states everything: the cost
   model, the fill model, the data + config fingerprints (so a run can be
   reproduced exactly), the 3-segment split ratios, and the line
-  "overnight funding is not modelled". The CSV contains the same lines.
+  "Chưa mô hình hóa funding/overnight" (funding/overnight is not modelled). The CSV contains the same lines.
 - Every run is saved to the **Backtest history** at the bottom of the
   tab — click a row to reopen a saved report summary (metrics,
   fingerprint, run period).

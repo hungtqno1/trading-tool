@@ -488,7 +488,7 @@ export function BacktestPanel() {
           wfNote = tx(
             t,
             "backtest.wfNotEnoughData",
-            "Không đủ dữ liệu cho walk-forward — cần dữ liệu dài hơn (dữ liệu live, bước 9).",
+            "Không đủ dữ liệu cho walk-forward — cần dữ liệu dài hơn (dữ liệu live).",
           );
         }
       } catch (e) {
@@ -562,7 +562,7 @@ export function BacktestPanel() {
         sourceNote = tx(
           t,
           "backtest.decisionDemoNote",
-          "Dữ liệu mẫu chỉ 1 ngày — chưa đủ warm-up (cần ≥630 nến entry), mọi nến đều INSUFFICIENT_DATA. Dùng dữ liệu live (Pro Full) để chạy có ý nghĩa.",
+          "Dữ liệu mẫu chỉ 1 ngày — chưa đủ warm-up (cần ≥630 nến entry), mọi nến đều CHƯA ĐỦ DỮ LIỆU. Dùng dữ liệu live (Pro Full) để chạy có ý nghĩa.",
         );
       } else {
         const engine = getEngine();
@@ -826,7 +826,7 @@ export function BacktestPanel() {
               {tx(
                 t,
                 "backtest.m15WarmupNote",
-                "M15 cần ≥100 ngày M1 để đủ warm-up H4 (600 nến) — dữ liệu ngắn hơn sẽ cho toàn INSUFFICIENT_DATA. M5 chỉ cần ~25 ngày.",
+                "M15 cần ≥100 ngày M1 để đủ warm-up H4 (600 nến) — dữ liệu ngắn hơn sẽ cho toàn CHƯA ĐỦ DỮ LIỆU. M5 chỉ cần ~25 ngày.",
               )}
             </p>
           )}
@@ -1064,7 +1064,7 @@ export function BacktestPanel() {
               {tx(t, "backtest.wfDays", "ngày")} / test {wfTestDays}{" "}
               {tx(t, "backtest.wfDays", "ngày")} / {tx(t, "backtest.wfStep", "trượt")} {wfStepDays}{" "}
               {tx(t, "backtest.wfDays", "ngày")}) —{" "}
-              {tx(t, "backtest.wfPending", "chưa chạy fold (cần dữ liệu live, bước 9).")}
+              {tx(t, "backtest.wfPending", "chưa chạy fold (cần dữ liệu live).")}
             </p>
           )}
           {result.result.totalTrades === 0 ? (
@@ -1097,7 +1097,7 @@ export function BacktestPanel() {
                       <td>{tr.entryPrice.toFixed(2)}</td>
                       <td>{tr.exitPrice.toFixed(2)}</td>
                       <td>{tr.pnl.toFixed(2)}</td>
-                      <td>{tr.exitReason ?? "—"}</td>
+                      <td>{tr.exitReason === "END" ? "Hết dữ liệu" : (tr.exitReason ?? "—")}</td>
                       <td>{tr.ambiguous ? tx(t, "backtest.ambiguousYes", "Có") : "—"}</td>
                     </tr>
                   ))}
@@ -1211,7 +1211,7 @@ export function BacktestPanel() {
               {tx(
                 t,
                 "backtest.wfNotEnoughData",
-                "Không đủ dữ liệu cho walk-forward — cần dữ liệu dài hơn (dữ liệu live, bước 9).",
+                "Không đủ dữ liệu cho walk-forward — cần dữ liệu dài hơn (dữ liệu live).",
               )}
             </p>
           ) : (
@@ -1328,7 +1328,7 @@ export function BacktestPanel() {
                       <td>{formatMoneyOrDash(tr.pnlMoney)}</td>
                       <td>{formatMoneyOrDash(tr.pnlR)}</td>
                       <td>{tr.size === null ? "—" : formatNum(tr.size)}</td>
-                      <td>{tr.exitReason ?? "—"}</td>
+                      <td>{tr.exitReason === "END" ? "Hết dữ liệu" : (tr.exitReason ?? "—")}</td>
                       <td>{tr.ambiguous ? tx(t, "backtest.ambiguousYes", "Có") : "—"}</td>
                     </tr>
                   ))}

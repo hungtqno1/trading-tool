@@ -329,8 +329,7 @@ Lưu ý khi đọc kết quả:
   (không biết trong nến giá chạm mức nào trước).
 - **Hộp giả định** dưới kết quả ghi đầy đủ: mô hình chi phí, mô hình
   khớp lệnh, fingerprint dữ liệu + cấu hình (để chạy lại giống hệt),
-  tỉ lệ chia 3 đoạn, và dòng "quỹ qua đêm (funding) không được mô hình
-  hóa". CSV cũng chứa các dòng này.
+  tỉ lệ chia 3 đoạn, và dòng "Chưa mô hình hóa funding/overnight". CSV cũng chứa các dòng này.
 - Mọi lần chạy được lưu vào **Lịch sử backtest** cuối tab — bấm 1 dòng để
   mở lại tóm tắt báo cáo (chỉ số, fingerprint, khoảng chạy).
 
