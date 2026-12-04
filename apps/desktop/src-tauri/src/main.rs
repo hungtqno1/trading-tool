@@ -30,6 +30,12 @@
 //! (reqwest) de vuot CORS cua AllTick/FRED — webview chan fetch toi
 //! 2 host nay vi thieu Access-Control-Allow-Origin. Chi 16 host trong
 //! CSP connect-src duoc phep, timeout 10s, khong log URL/key.
+//! Lat tray (ADR-0051): plugin single-instance (lan mo thu 2 focus cua
+//! so dang chay thay vi khoi dong tien trinh moi — moi tien trinh tao
+//! 1 tray icon rieng) + set icon tray ro rang (truoc day builder khong
+//! goi .icon() nen Shell_NotifyIcon dang ky slot khong co anh — o trang
+//! trong popup hidden bar; xem ADR-0051). Rust chua bien dich tren VM
+//! nay (khong co cargo) — CI Windows kiem chung, xem ADR-0016.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use keyring::{Entry, Error as KeyringError};
@@ -370,6 +376,21 @@ mod http_fetch_tests {
 
 fn main() {
     tauri::Builder::default()
+        // Chi 1 tien trinh (lat tray, ADR-0051): dang ky DAU TIEN, truoc
+        // moi plugin khac (theo tai lieu chinh thuc). Lan mo thu 2: plugin
+        // chan tien trinh moi, goi callback nay tren tien trinh dang chay
+        // — hien + focus cua so "main" (cua so an xuong tray khi dong, nen
+        // chi show/set_focus chua du neu cua so dang minimize — them
+        // unminimize). Khong co cua so "main" thi khong lam gi (khong
+        // panic). Plugin khong co JS API nen khong can them quyen vao
+        // capabilities/default.json.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_notification::init())
         // Tu cap nhat (GĐ6, nhom B — FR-21, ADR-0023): plugin updater
         // doc cau hinh plugins.updater trong tauri.conf.json (endpoint
@@ -399,9 +420,28 @@ fn main() {
             let menu = MenuBuilder::new(app)
                 .items(&[&show_hide, &alert_count, &quit])
                 .build()?;
-            let _tray = TrayIconBuilder::with_id(TRAY_ID)
+            // Icon tray (lat tray, ADR-0051): BAT BUOC goi .icon() — truoc
+            // day builder khong set icon nen tray-icon dang ky slot
+            // Shell_NotifyIcon khong co anh (o trang trong popup hidden
+            // bar, du asset goc da duc). Icon rieng cho tray:
+            // icons/tray-icon.png — nen vang dac + glyph xanh navy (dao
+            // mau tu icon app), doc duoc ca nen sang lan nen toi; icon
+            // app goc (icon.png/icon.ico) khong doi. Nap that bai thi
+            // dung icon mac dinh cua app (van hon khong co icon).
+            let mut tray_builder = TrayIconBuilder::with_id(TRAY_ID)
                 .menu(&menu)
-                .tooltip("GoldPulse Desktop")
+                .tooltip("GoldPulse Desktop");
+            if let Ok(icon) =
+                tauri::image::Image::from_bytes(include_bytes!("../icons/tray-icon.png"))
+            {
+                tray_builder = tray_builder.icon(icon);
+            } else if let Some(icon) = app.default_window_icon() {
+                // C-01 (R7 QC PR #27): icon.clone() tren &Image tra &Image,
+                // nhung TrayIconBuilder::icon() can Image owned (E0308) —
+                // phai clone gia tri: (*icon).clone().
+                tray_builder = tray_builder.icon((*icon).clone());
+            }
+            let _tray = tray_builder
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "show-hide" => {
                         if let Some(window) = app.get_webview_window("main") {

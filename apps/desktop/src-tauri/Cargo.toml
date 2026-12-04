@@ -11,11 +11,21 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 # Tray can feature "tray-icon" cua tauri 2 (module tauri::tray bi gate
 # sau feature nay — CI #46282177581 loi E0432 khi chua bat feature).
-tauri = { version = "2", features = ["tray-icon"] }
+# Feature "image-png" de doc PNG runtime (lat tray, ADR-0051):
+# Image::from_bytes can no de nap icons/tray-icon.png; khong co
+# feature nay thi ham bi cfg-gate (chi co "image/ico" | "image/png").
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
 # Toast Windows that (tich hop GD4): plugin notification Tauri 2, dong bo
 # voi @tauri-apps/plugin-notification 2.8.1 o apps/desktop/package.json.
 # Can CI Windows bien dich (VM nay khong co cargo) — xem ADR-0016.
 tauri-plugin-notification = "2"
+# Chi 1 tien trinh (lat tray, ADR-0051): plugin single-instance Tauri 2
+# (v2.tauri.app/plugin/single-instance) — lan mo thu 2 focus cua so
+# dang chay thay vi khoi dong tien trinh moi (moi tien trinh tao 1 tray
+# icon rieng). Khong co JS API nen khong can them quyen vao
+# capabilities (theo tai lieu chinh thuc, muc Permissions). Can Rust
+# >= 1.94; can CI Windows bien dich (VM nay khong co cargo).
+tauri-plugin-single-instance = "2"
 # Tu cap nhat qua GitHub Releases (GĐ6, nhom B — FR-21, ADR-0023):
 # plugin updater Tauri 2, dong bo voi @tauri-apps/plugin-updater 2.14.1
 # o apps/desktop/package.json. Kiem tra latest.json o endpoint trong
