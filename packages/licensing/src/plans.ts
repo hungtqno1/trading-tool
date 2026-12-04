@@ -58,9 +58,9 @@ export const FEATURE_LABELS: Readonly<Record<FeatureId, string>> = {
   "chart.realtime": "Biểu đồ realtime + 17 chỉ báo + đa nguồn (v1.0)",
   "alerts.two-tier": "Cảnh báo 2 tầng (sớm + xác nhận) (v1.0)",
   "backtest.demo": "Backtest trên dữ liệu mẫu (v1.0, GD5)",
-  "backtest.live": "Backtest thật: dữ liệu live 180 ngày + phí/trượt giá (GD10)",
+  "backtest.live": "Backtest thật: dữ liệu live 180 ngày + phí/trượt giá (GD10)", // D-64: cổng này = Pro Full ($18); Pro Execution không gồm — tách tầng ở GĐ1/Q2
   "backtest.optimizer": "Tối ưu tham số + walk-forward + Monte Carlo (GD10)",
-  "scanner.realtime": "Scanner realtime (GD10; Pro ≤ 8 jobs, VIP không giới hạn)",
+  "scanner.realtime": "Scanner realtime (GD10; Pro ≤ 8 jobs, VIP không giới hạn)", // D-64: như backtest.live
   "journal.full": "Nhật ký giao dịch + phân tích hiệu suất (GD8+)",
   "execution.paper": "Đặt lệnh Paper qua MT5 (GD8)",
   "execution.live": "Đặt lệnh Live qua MT5 — cần mở khóa live riêng (GD9)",
@@ -94,6 +94,13 @@ export const ALL_FEATURES: readonly FeatureId[] = [
  *   + RiskGate + xác nhận từng lệnh (R3 §6 D2, §7.4) — cổng license
  *   cho phép KHÔNG có nghĩa là được đặt lệnh live ngay (GD9).
  * - vip: pro + mobile.read, support.1-1.
+ *
+ * D-64 (R6, 04/12): "Pro" ở 2 cổng scanner.realtime + backtest.live = Pro Full ($18/tháng, $15 trả năm).
+ * Pro Execution ($10) KHÔNG gồm Scanner (FR-29) và Backtest live (FR-32) — theo D-4.
+ * plans.ts hiện chỉ có 3 tầng (free/pro/vip); tầng "pro" duy nhất đang gộp cả tính năng
+ * Pro Execution (execution.paper/live) lẫn Pro Full (scanner/backtest.live/optimizer/sync.cloud).
+ * Tách tầng pro-execution/pro-full trong code thuộc Q2, làm ở v2.0 GĐ1 (tích hợp thanh toán),
+ * trước khi bán Pro lần đầu — KHÔNG tách ở V11-5 (chỉ ghi chú này).
  */
 export const PLAN_FEATURES: Readonly<Record<Plan, readonly FeatureId[]>> = {
   free: ["chart.realtime", "alerts.two-tier", "backtest.demo"],

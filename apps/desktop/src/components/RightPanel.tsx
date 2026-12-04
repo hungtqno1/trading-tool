@@ -7,6 +7,7 @@ import { BacktestPanel } from "./BacktestPanel.js";
 import { OrdersTab } from "./OrdersTab.js";
 import { JournalTab } from "./JournalTab.js";
 import { DecisionPanel } from "./DecisionPanel.js";
+import { ScannerPanel } from "./ScannerPanel.js";
 import { createIndicatorEngine, getDef, getIndicator } from "@goldpulse/indicators";
 import type { IndicatorEngine } from "@goldpulse/indicators";
 import type { IndicatorDef } from "@goldpulse/core";
@@ -810,6 +811,8 @@ export function RightPanel() {
             <>
               {/* V11-3 §4.1: Decision Panel la muc tren cung cua tab (khong them tab thu 7); duoi la SignalsTable hien co. */}
               <DecisionPanel symbol={activeCell.symbol} />
+              {/* V11-5 §10.2: ScannerPanel duoi Decision Panel trong tab Quyet dinh (khong them tab thu 7). */}
+              <ScannerPanel />
               <SignalsTable cell={activeCell} />
             </>
           ) : (
