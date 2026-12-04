@@ -349,7 +349,12 @@ jobs:
           if ($dlCode -ne "200") { throw "Khong tai duoc latest.json vua phat hanh ($publishedUrl): HTTP $dlCode sau 3 lan thu. Release DA TON TAI nhung updater se hong — sua latest.json (upload lai qua trang Release) hoac xoa release roi chay lai job." }
           $pub = Get-Content $tmpLatest -Raw | ConvertFrom-Json
           $pubUrl = $pub.platforms."windows-x86_64".url
-          $code = curl.exe -s -o $null -w "%{http_code}" -L $pubUrl
+          # Tai .msi vao file tam that thay vi -o $null: $null truyen thanh
+          # chuoi rong cho curl.exe nen curl xa body ra stdout va $code nhan
+          # ca body thay vi ma HTTP (fail gia o tag v0.2.1). Theo mau $tmpLatest
+          # o tren (file that — dung).
+          $tmpMsi = Join-Path $env:RUNNER_TEMP "goldpulse-published.msi"
+          $code = curl.exe -s -o $tmpMsi -w "%{http_code}" -L $pubUrl
           if ($code -ne "200") { throw "URL trong latest.json tra ve HTTP $code, khong phai 200: $pubUrl (loi lop R-01)." }
           $pubSig = $pub.platforms."windows-x86_64".signature
           if ($pubSig -ne $signature) { throw "Signature trong latest.json vua phat hanh khac noi dung file .sig local. Release DA TON TAI nhung updater se hong — sua latest.json (upload lai qua trang Release) hoac xoa release roi chay lai job." }
