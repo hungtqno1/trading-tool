@@ -1,9 +1,10 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { volumeKindLabel } from "@goldpulse/core";
 import type { WsCloseInfo } from "@goldpulse/core";
 import type { AlertState } from "@goldpulse/alerts";
 import { useAppStore } from "../store.js";
 import { useT } from "../i18n.js";
+import { ContractSpecForm } from "./ContractSpecForm.js";
 
 /**
  * Decision Panel (V11-3 §4.3) — muc tren cung cua tab "Quyet dinh".
@@ -120,10 +121,96 @@ function Row({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
+function formatScore(value: number, lang: string): string {
+  return value.toLocaleString(lang === "vi" ? "vi-VN" : "en-US", {
+    maximumFractionDigits: 1,
+  });
+}
+
+function fillTemplate(template: string, vars: Record<string, string>): string {
+  let out = template;
+  for (const [key, value] of Object.entries(vars)) {
+    out = out.replaceAll(`{${key}}`, value);
+  }
+  return out;
+}
+
+/** Tu dinh nghia / MUA-BAN theo ngon ngu (D-51: Tang/Giam). */
+function sideWord(side: "BUY" | "SELL", lang: string): string {
+  if (lang === "vi") return side === "BUY" ? "MUA" : "BÁN";
+  return side;
+}
+
+function dirWord(dir: "up" | "down", lang: string): string {
+  if (lang === "vi") return dir === "up" ? "tăng" : "giảm";
+  return dir === "up" ? "rising" : "falling";
+}
+
+function regimeLabel(
+  regime: "UPTREND" | "DOWNTREND" | "RANGE" | "HIGH_VOLATILITY" | "UNCERTAIN" | null,
+  t: (key: string) => string,
+): string {
+  switch (regime) {
+    case "UPTREND":
+      return tx(t, "decision.regimeUptrend", "Tăng");
+    case "DOWNTREND":
+      return tx(t, "decision.regimeDowntrend", "Giảm");
+    case "RANGE":
+      return tx(t, "decision.regimeRange", "Đi ngang");
+    case "HIGH_VOLATILITY":
+      return tx(t, "decision.regimeHighVolatility", "Biến động mạnh");
+    case "UNCERTAIN":
+      return tx(t, "decision.regimeUncertain", "Không rõ");
+    default:
+      return "—";
+  }
+}
+
+function scoreGroupLabel(
+  group: "trend" | "momentum" | "volume" | "structure" | "volatility" | "mtf",
+  t: (key: string) => string,
+): string {
+  return tx(t, `decision.scoreGroup.${group}`, group);
+}
+
+/**
+ * Ma ly do (gate/service) -> chu tieng Viet/Anh hien thi. Ma chua co
+ * nhan thi tra nguyen ma (trung thuc, khong bia nhan).
+ */
+function reasonLabel(code: string, t: (key: string) => string): string {
+  switch (code) {
+    case "SCORE_DROP":
+      return tx(t, "decision.cancelScoreDrop", "Điểm giảm");
+    case "GATE_DATA":
+      return tx(t, "decision.cancelGateData", "Dữ liệu lỗi");
+    case "RR_FAILED":
+      return tx(t, "decision.cancelRrFailed", "R:R không đạt");
+    case "MTF_CONFLICT":
+      return tx(t, "decision.cancelMtfConflict", "Xung đột đa khung");
+    case "RISK_DAILY_LOSS":
+      return tx(t, "decision.cancelRiskDailyLoss", "Chạm giới hạn lỗ ngày");
+    case "RISK_OPEN_EXPOSURE":
+      return tx(t, "decision.cancelRiskOpenExposure", "Vượt tổng rủi ro mở");
+    case "RISK_DRAWDOWN":
+      return tx(t, "decision.cancelRiskDrawdown", "Chạm giới hạn drawdown");
+    case "RISK_MAX_POSITIONS":
+      return tx(t, "decision.cancelRiskMaxPositions", "Đã đủ số vị thế mở tối đa");
+    case "SPREAD_TOO_WIDE":
+      return tx(t, "decision.cancelSpreadTooWide", "Spread quá rộng");
+    case "NO_INVALIDATION":
+      return tx(t, "decision.cancelNoInvalidation", "Không có mức vô hiệu");
+    default:
+      return code;
+  }
+}
+
+const SCORE_GROUPS = ["trend", "momentum", "volume", "structure", "volatility", "mtf"] as const;
+
 export function DecisionPanel({ symbol }: { symbol: string }) {
   const t = useT();
   const language = useAppStore((s) => s.language);
   const view = useAppStore((s) => s.decisionPanels[symbol]);
+  const [specFormOpen, setSpecFormOpen] = useState(false);
 
   if (!view) {
     return <p>{tx(t, "decision.noData", "Chưa có dữ liệu cho mã này")}</p>;
@@ -132,6 +219,25 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
   const q = view.dataQuality;
   const vol = view.volume;
   const credit = view.credit;
+
+  const decisionWord =
+    view.decision === "BUY"
+      ? tx(t, "decision.buy", "MUA")
+      : view.decision === "SELL"
+        ? tx(t, "decision.sell", "BÁN")
+        : view.decision === "NO_TRADE"
+          ? tx(t, "decision.noTrade", "KHÔNG GIAO DỊCH")
+          : view.decision === "INSUFFICIENT_DATA"
+            ? tx(t, "decision.insufficientData", "CHƯA ĐỦ DỮ LIỆU — chưa đủ nến để tính điểm")
+            : tx(t, "decision.wait", "CHỜ — chưa có quyết định");
+
+  const hasScores = view.buyScore !== null || view.sellScore !== null;
+  const volumeExcluded = hasScores && !view.applicableGroups.includes("volume");
+  const dominantSide = (view.buyScore ?? 0) >= (view.sellScore ?? 0) ? "BUY" : ("SELL" as const);
+  const dominantScore = dominantSide === "BUY" ? view.buyScore : view.sellScore;
+  const otherReasons = view.reasons.filter(
+    (r) => r !== "REGIME_CAP" && r !== "MTF_CONFLICT" && r !== "BELOW_THRESHOLD",
+  );
 
   return (
     <div className="gp-decision">
@@ -151,21 +257,287 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
         </span>
       </div>
 
-      {/* 2. Trang thai quyet dinh: V11-3 chi co WAIT */}
+      {/* 2. Quyết định (V11-4b, ADR-0049 §10) */}
       <div className="gp-decision-wait">
         <div className="gp-decision-wait-title">
-          {tx(t, "decision.wait", "CHỜ — chưa có quyết định")}
+          {decisionWord}
+          {view.setupState === "PRE"
+            ? " · PRE"
+            : view.setupState === "CONFIRMED"
+              ? ` · ${tx(t, "decision.confirmed", "Đã xác nhận")}`
+              : ""}
         </div>
-        <div className="gp-decision-wait-explain">
-          {tx(
-            t,
-            "decision.waitExplain",
-            "Decision Engine ở V11-4b. Panel hiện chỉ hiển thị dữ liệu — chưa có điểm số, chưa có thiết lập MUA/BÁN, chưa có kế hoạch giao dịch.",
-          )}
-        </div>
+        {hasScores && (
+          <>
+            <Row
+              label={tx(t, "decision.buyScore", "Điểm MUA")}
+              value={view.buyScore === null ? "—" : `${formatScore(view.buyScore, language)}/100`}
+            />
+            <Row
+              label={tx(t, "decision.sellScore", "Điểm BÁN")}
+              value={view.sellScore === null ? "—" : `${formatScore(view.sellScore, language)}/100`}
+            />
+            <div className="gp-decision-note">
+              {tx(
+                t,
+                "decision.scoreSubtext",
+                "Điểm số là mức độ đồng thuận của tín hiệu, không phải xác suất thắng. Điểm được chuẩn hóa trên các nhóm có dữ liệu — xem chi tiết điểm.",
+              )}
+            </div>
+          </>
+        )}
+        {view.explanation !== null && <div className="gp-decision-note">{view.explanation}</div>}
+        {view.reasons.includes("REGIME_CAP") && view.regime.entry !== null && (
+          <div className="gp-decision-note">
+            {fillTemplate(
+              tx(
+                t,
+                "decision.regimeCap",
+                "Điểm {side} đang bị chặn ở 60 vì khung vào lệnh đang {dir} — hệ thống không giao dịch ngược xu hướng mặc định (TC-38).",
+              ),
+              {
+                side: sideWord(view.regime.entry === "UPTREND" ? "SELL" : "BUY", language),
+                dir: dirWord(view.regime.entry === "UPTREND" ? "up" : "down", language),
+              },
+            )}
+          </div>
+        )}
+        {view.mtfConflict !== null && (
+          <div className="gp-decision-note">
+            {fillTemplate(
+              tx(
+                t,
+                "decision.mtfConflict",
+                "Khung {tf} đang {dir} trong khi bạn xét {side} — xung đột đa khung, quyết định: CHỜ (MTF_CONFLICT).",
+              ),
+              {
+                tf: view.mtfConflict.tfLabel,
+                dir: dirWord(view.mtfConflict.dir, language),
+                side: sideWord(view.mtfConflict.side, language),
+              },
+            )}
+          </div>
+        )}
+        {view.hysteresisApplied && (
+          <div className="gp-decision-note">
+            {tx(
+              t,
+              "decision.hysteresis",
+              "Điểm đang dao động quanh ngưỡng — thiết lập vẫn được giữ cho tới khi điểm xuống dưới 70 hoặc chênh lệch dưới 10 (TC-33).",
+            )}
+          </div>
+        )}
+        {view.decision === "WAIT" && !hasScores && (
+          <div className="gp-decision-wait-explain">
+            {tx(
+              t,
+              "decision.waitExplain",
+              "Chưa đủ điều kiện để có thiết lập — điểm chưa đạt ngưỡng, đang chờ thêm dữ liệu, hoặc thiết lập đã bị chặn bởi một cổng kiểm tra.",
+            )}
+          </div>
+        )}
+        {otherReasons.length > 0 && (
+          <div className="gp-decision-note">
+            {otherReasons.map((r) => reasonLabel(r, t)).join(" · ")}
+          </div>
+        )}
+        {(view.regime.entry !== null ||
+          view.regime.setup !== null ||
+          view.regime.trend !== null) && (
+          <>
+            <Row
+              label={tx(t, "decision.regimeEntry", "Khung vào lệnh")}
+              value={regimeLabel(view.regime.entry, t)}
+            />
+            <Row
+              label={tx(t, "decision.regimeSetup", "Khung setup")}
+              value={regimeLabel(view.regime.setup, t)}
+            />
+            <Row
+              label={tx(t, "decision.regimeTrend", "Khung xu hướng")}
+              value={regimeLabel(view.regime.trend, t)}
+            />
+          </>
+        )}
       </div>
 
-      {/* 3. Chat luong du lieu (K-U7) */}
+      {/* 3. Chi tiết điểm (D-4: chi tiết từng nhóm chỉ ở gói Pro Full) */}
+      {hasScores && (
+        <Section title={tx(t, "decision.breakdown", "Chi tiết điểm")}>
+          {!view.breakdownAllowed ? (
+            <>
+              <p>
+                {tx(
+                  t,
+                  "decision.breakdownProOnly",
+                  "Chi tiết từng nhóm điểm chỉ có ở gói Pro Full.",
+                )}
+              </p>
+              <Row
+                label={tx(t, "decision.applicableGroups", "Nhóm có dữ liệu")}
+                value={
+                  view.applicableGroups.length === 0
+                    ? "—"
+                    : view.applicableGroups
+                        .map((g) => scoreGroupLabel(g as (typeof SCORE_GROUPS)[number], t))
+                        .join(", ")
+                }
+              />
+            </>
+          ) : (
+            <>
+              {SCORE_GROUPS.map((g) => (
+                <Row
+                  key={g}
+                  label={scoreGroupLabel(g, t)}
+                  value={
+                    view.applicableGroups.includes(g) &&
+                    view.breakdownBuy !== null &&
+                    view.breakdownSell !== null
+                      ? `${tx(t, "decision.buy", "MUA")} ${formatScore(view.breakdownBuy[g], language)} · ${tx(t, "decision.sell", "BÁN")} ${formatScore(view.breakdownSell[g], language)}`
+                      : "—"
+                  }
+                />
+              ))}
+            </>
+          )}
+          {volumeExcluded && (
+            <div className="gp-decision-note">
+              {tx(
+                t,
+                "decision.volumeUnavailable",
+                "Nhóm Volume: không khả dụng — không có dữ liệu volume phù hợp, nên không tính vào điểm (xem §5).",
+              )}
+            </div>
+          )}
+          {volumeExcluded && dominantScore !== null && (
+            <div className="gp-decision-note">
+              {language === "vi"
+                ? `${formatScore(dominantScore, language)} là điểm phù hợp của các điều kiện ${dominantSide === "BUY" ? "mua" : "bán"} — không phải ${formatScore(dominantScore, language)}% thắng. Điểm được tính trên các nhóm có dữ liệu (ở đây không có nhóm Volume), không phải trên thang 100 đầy đủ.`
+                : `${formatScore(dominantScore, language)} is the fit score of the ${dominantSide === "BUY" ? "buy" : "sell"} conditions — not a ${formatScore(dominantScore, language)}% win rate. It is computed over the groups that have data (here without the Volume group), not on a full 100-point scale.`}
+            </div>
+          )}
+        </Section>
+      )}
+
+      {/* 4. Kế hoạch giao dịch (D-63) */}
+      {view.tradePlan !== null && (
+        <Section title={tx(t, "decision.tradePlan", "Kế hoạch giao dịch")}>
+          <Row
+            label={tx(t, "decision.entry", "Vào lệnh")}
+            value={formatNumber(view.tradePlan.entry, language)}
+          />
+          <Row
+            label={tx(t, "decision.stopLoss", "Cắt lỗ (SL)")}
+            value={formatNumber(view.tradePlan.sl, language)}
+          />
+          <Row
+            label={tx(t, "decision.takeProfit1", "Chốt lời 1 (TP1)")}
+            value={formatNumber(view.tradePlan.tp1, language)}
+          />
+          <Row
+            label={tx(t, "decision.takeProfit2", "Chốt lời 2 (TP2)")}
+            value={formatNumber(view.tradePlan.tp2, language)}
+          />
+          <Row
+            label={tx(t, "decision.rr", "R:R (sau chi phí)")}
+            value={`${view.tradePlan.rr.toLocaleString(language === "vi" ? "vi-VN" : "en-US", { maximumFractionDigits: 2 })}`}
+          />
+          {view.tradePlan.assumptions.method === "atr-fallback" && (
+            <div className="gp-decision-note">
+              {tx(
+                t,
+                "decision.planFallback",
+                "Kế hoạch dùng mức dự phòng theo ATR (không có vùng order-block gần nhất).",
+              )}
+            </div>
+          )}
+          {view.tradePlan.size === null ? (
+            <>
+              <Row
+                label={tx(t, "decision.size", "Khối lượng")}
+                value={tx(
+                  t,
+                  "contract.specMissing",
+                  "Khối lượng: — (chưa có thông số hợp đồng đã xác nhận)",
+                )}
+              />
+              <Row
+                label={tx(t, "decision.riskAmount", "Số tiền rủi ro")}
+                value={tx(
+                  t,
+                  "contract.specMissingRisk",
+                  "Số tiền rủi ro: — (chưa có thông số hợp đồng đã xác nhận)",
+                )}
+              />
+              <div className="gp-decision-note">
+                {tx(
+                  t,
+                  "contract.specMissingExplain",
+                  "Thiếu thông số hợp đồng không chặn tín hiệu — bạn vẫn thấy kế hoạch theo giá và R. Nhập và xác nhận thông số theo broker của bạn để thấy khối lượng và số tiền rủi ro.",
+                )}
+              </div>
+              <button
+                type="button"
+
+                onClick={() => setSpecFormOpen(true)}
+              >
+                {tx(t, "contract.enterSpecs", "Nhập thông số")}
+              </button>
+            </>
+          ) : (
+            <>
+              <Row
+                label={tx(t, "decision.size", "Khối lượng")}
+                value={formatNumber(view.tradePlan.size, language)}
+              />
+              <Row
+                label={tx(t, "decision.riskAmount", "Số tiền rủi ro")}
+                value={
+                  view.tradePlan.riskAmount === null
+                    ? "—"
+                    : formatNumber(view.tradePlan.riskAmount, language)
+                }
+              />
+            </>
+          )}
+          <Row
+            label={tx(t, "decision.expiry", "Hết hạn")}
+            value={formatDayTime(view.tradePlan.expiryTs, language)}
+          />
+          {view.tradePlan.assumptions.spreadUsd === null && (
+            <div className="gp-decision-note">
+              {tx(t, "decision.spreadNotAdded", "không cộng spread (không có dữ liệu spread)")}
+            </div>
+          )}
+        </Section>
+      )}
+
+      {/* 5. Tài khoản rủi ro (§6) */}
+      <Section title={tx(t, "decision.riskAccount", "Tài khoản rủi ro")}>
+        <p>{view.riskAccount.label}</p>
+        {view.riskAccount.warning !== null && (
+          <div className="gp-decision-note">{view.riskAccount.warning}</div>
+        )}
+        {!view.riskAccount.enforced && view.riskAccount.source !== "none" && (
+          <div className="gp-decision-note">
+            {tx(
+              t,
+              "decision.riskNotEnforced",
+              "Gói Free: giới hạn rủi ro chỉ hiển thị, không chặn thiết lập.",
+            )}
+          </div>
+        )}
+        {view.riskAccount.source === "manual" && (
+          <div className="gp-decision-note" title={tx(t, "risk.sourceManualTip", "")}>
+            {tx(t, "risk.sourceManualTip", "")}
+          </div>
+        )}
+      </Section>
+
+      {specFormOpen && <ContractSpecForm symbol={symbol} onClose={() => setSpecFormOpen(false)} />}
+
+      {/* 6. Chat luong du lieu (K-U7) */}
       <Section title={tx(t, "decision.dataQuality", "Chất lượng dữ liệu")}>
         {q === null ? (
           <p>{tx(t, "decision.noData", "Chưa có dữ liệu cho mã này")}</p>
@@ -241,7 +613,7 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
         )}
       </Section>
 
-      {/* 4. Volume (V11-2 + R5 §2.3) */}
+      {/* 7. Volume (V11-2 + R5 §2.3) */}
       <Section title={tx(t, "decision.volume", "Volume")}>
         {vol === null ? (
           <p>{tx(t, "decision.noData", "Chưa có dữ liệu cho mã này")}</p>
@@ -297,7 +669,7 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
         )}
       </Section>
 
-      {/* 5. Credit */}
+      {/* 8. Credit */}
       <Section title={tx(t, "decision.credit", "Credit")}>
         {!credit.hasKey ? (
           <p>{tx(t, "decision.noKey", "Chưa có key Twelve Data — không tính credit")}</p>
@@ -355,7 +727,7 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
         )}
       </Section>
 
-      {/* 6. Rui ro GD8 */}
+      {/* 9. Rui ro GD8 */}
       <Section title={tx(t, "decision.risk", "Rủi ro")}>
         {view.risk === null ? (
           <p>{tx(t, "decision.noData", "Chưa có dữ liệu cho mã này")}</p>
@@ -389,16 +761,25 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
         )}
       </Section>
 
-      {/* 7. Thong so hop dong */}
+      {/* 10. Thong so hop dong */}
       <Section title={tx(t, "decision.contractSpec", "Thông số hợp đồng")}>
         {!view.contractSpec.present ? (
-          <p>
-            {tx(
-              t,
-              "decision.contractSpecMissing",
-              "Chưa có thông số hợp đồng đã xác nhận — nhập và xác nhận ở V11-4b.",
-            )}
-          </p>
+          <>
+            <p>
+              {tx(
+                t,
+                "decision.contractSpecMissing",
+                "Chưa có thông số hợp đồng đã xác nhận — bấm “Nhập thông số” để nhập và xác nhận.",
+              )}
+            </p>
+            <button
+              type="button"
+
+              onClick={() => setSpecFormOpen(true)}
+            >
+              {tx(t, "contract.enterSpecs", "Nhập thông số")}
+            </button>
+          </>
         ) : (
           <>
             <Row
@@ -418,7 +799,7 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
         )}
       </Section>
 
-      {/* 8. Canh bao dieu kien (v1.0) — khong dung chu MUA/BAN (R5 §1.2, S-4) */}
+      {/* 11. Canh bao dieu kien (v1.0) — khong dung chu MUA/BAN (R5 §1.2, S-4) */}
       <Section title={tx(t, "decision.conditionAlerts", "Cảnh báo điều kiện")}>
         <div className="gp-decision-note">
           {tx(
@@ -440,7 +821,7 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
         )}
       </Section>
 
-      {/* 9. Ghi chu khung M1 (R5 §2.1) — chi khi khung vao lenh la M1 */}
+      {/* 12. Ghi chu khung M1 (R5 §2.1) — chi khi khung vao lenh la M1 */}
       {view.entryTimeframe === "M1" && (
         <div className="gp-decision-note" title={tx(t, "decision.m1noteTip", "")}>
           {tx(t, "decision.m1note", "Khung M1 chỉ báo trước tối đa 30 giây")}

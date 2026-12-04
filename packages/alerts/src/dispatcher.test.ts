@@ -262,6 +262,67 @@ describe("NotificationDispatcher", () => {
     );
   });
 
+  it("formatText (decision, V11-4b F4): explanation hien ngay duoi diem so o PRE/CONFIRM, thieu thi bo dong", () => {
+    const d = new NotificationDispatcher({ senders: {} });
+    const rule = makeRule(["popup"]);
+    const f4 =
+      "Các điều kiện mua đang đồng thuận hơn điều kiện bán. Đây là ứng viên theo quy tắc cửa sổ — chưa phải lệnh.";
+    const pre: AlertEvent = {
+      ...makeEvent("PRE"),
+      kind: "decision",
+      payload: { buyScore: 78, explanation: f4 },
+    };
+    const text = d.formatText(pre, rule);
+    const scoreIdx = text.indexOf("Điểm MUA 78/100");
+    const f4Idx = text.indexOf(f4);
+    expect(scoreIdx).toBeGreaterThanOrEqual(0);
+    expect(f4Idx).toBeGreaterThan(scoreIdx);
+
+    const confirm: AlertEvent = {
+      ...makeEvent("CONFIRM"),
+      kind: "decision",
+      payload: {
+        buyScore: 82,
+        explanation:
+          "Các điều kiện mua đang đồng thuận hơn điều kiện bán. Đây là đã xác nhận theo quy tắc cửa sổ — chưa phải lệnh.",
+      },
+    };
+    expect(d.formatText(confirm, rule)).toContain("Đây là đã xác nhận theo quy tắc cửa sổ");
+
+    // Thieu explanation -> khong co dong F4, khong bia.
+    const noF4: AlertEvent = {
+      ...makeEvent("PRE"),
+      kind: "decision",
+      payload: { buyScore: 78 },
+    };
+    expect(d.formatText(noF4, rule)).not.toContain("ứng viên theo quy tắc cửa sổ");
+  });
+
+  it("formatText (decision, V11-4b R5 §3.4): PRE co remainingSec thi tieu de ghi 'còn N giây tới khi nến đóng'", () => {
+    const d = new NotificationDispatcher({ senders: {} });
+    const rule = makeRule(["popup"]);
+    const pre: AlertEvent = {
+      ...makeEvent("PRE"),
+      kind: "decision",
+      payload: { buyScore: 78, remainingSec: 42 },
+    };
+    expect(d.formatText(pre, rule)).toContain("còn 42 giây tới khi nến đóng");
+    // Thieu remainingSec -> khong co cum "còn ... giây".
+    const noRemaining: AlertEvent = {
+      ...makeEvent("PRE"),
+      kind: "decision",
+      payload: { buyScore: 78 },
+    };
+    expect(d.formatText(noRemaining, rule)).not.toContain("còn");
+    // CONFIRM khong ghi "còn N giây" (nen da dong).
+    const confirm: AlertEvent = {
+      ...makeEvent("CONFIRM"),
+      kind: "decision",
+      payload: { buyScore: 82, remainingSec: 0 },
+    };
+    expect(d.formatText(confirm, rule)).not.toContain("còn");
+  });
+
   it("formatText: thieu kind -> mac dinh condition (event cu van chay)", () => {
     const d = new NotificationDispatcher({ senders: {} });
     const text = d.formatText(makeEvent("PRE"), makeRule(["popup"]));

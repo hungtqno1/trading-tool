@@ -34,7 +34,7 @@ import {
   type HtfTimeframe,
 } from "./htf-store.js";
 import { buildMarketSnapshotRow, type MarketSnapshotRow } from "./snapshot-fingerprint.js";
-import { filterWeekendFillerCandles } from "./weekend-filler.js";
+import { filterWeekendFillerCandles, isWeekendFillerCandle } from "./weekend-filler.js";
 import type {
   Candle,
   CircuitState,
@@ -780,7 +780,7 @@ export class MarketDataHub {
             now,
           );
           this.recordCredit(provider.id, "history", symbol);
-          const fresh = this.prepareHtfCandles(symbol, tail, vk);
+          const fresh = this.prepareHtfCandles(symbol, tf, tail, vk);
           const byTs = new Map(state.htf[tf]?.map((c) => [c.ts, c] as const) ?? []);
           for (const c of fresh) {
             if (c.ts > lastTs) byTs.set(c.ts, c);
@@ -801,7 +801,7 @@ export class MarketDataHub {
           now,
         );
         this.recordCredit(provider.id, "history", symbol);
-        const candles = this.prepareHtfCandles(symbol, fetched, vk);
+        const candles = this.prepareHtfCandles(symbol, tf, fetched, vk);
         state.htf[tf] = candles;
         state.htfGaps[tf] = [];
         state.htfFailed.delete(tf);
@@ -872,15 +872,22 @@ export class MarketDataHub {
   }
 
   /**
-   * Chuan hoa nen HTF vua tai: loc filler cuoi tuan (vang) nhu M1,
-   * chi giu nen da dong, sap xep tang dan, gan nhan volumeKind.
-   * GHI CHU: filterWeekendFillerCandles nhan dien chuoi theo buoc
-   * 1 phut nen voi nen HTF no la no-op — loai filler HTF cuoi tuan
-   * (neu co) thuoc pham vi sau (xem ADR-0041).
+   * Chuan hoa nen HTF vua tai: loc filler cuoi tuan (vang) theo
+   * quy tac M-01 (V11-4b §7, ADR-0049): nen HTF nao toan bo nam
+   * trong cua so dong cua (thu Sau 22:00 UTC -> Chu nhat 22:00
+   * UTC) thi loai; nen choi giua 2 cua so thi giu. Chi giu nen da
+   * dong, sap xep tang dan, gan nhan volumeKind. Crypto 24/7
+   * khong loc.
    */
-  private prepareHtfCandles(symbol: string, fetched: readonly Candle[], vk: VolumeKind): Candle[] {
-    const { kept } = filterWeekendFillerCandles(symbol, fetched);
-    return [...kept]
+  private prepareHtfCandles(
+    symbol: string,
+    tf: HtfTimeframe,
+    fetched: readonly Candle[],
+    vk: VolumeKind,
+  ): Candle[] {
+    const tfMs = htfTimeframeMs(tf);
+    return [...fetched]
+      .filter((c) => !isWeekendFillerCandle(symbol, c.ts, tfMs))
       .filter((c) => c.closed === true && c.missing !== true)
       .sort((a, b) => a.ts - b.ts)
       .map((c) => ({ ...c, closed: true, volumeKind: c.volumeKind ?? vk }));
@@ -967,7 +974,7 @@ export class MarketDataHub {
           remaining.push({ ...gap, nextRetryAtMs: Date.now() + GAP_RETRY_COOLDOWN_MS });
           continue;
         }
-        const candles = this.prepareHtfCandles(symbol, fetched, vk);
+        const candles = this.prepareHtfCandles(symbol, tf, fetched, vk);
         const byTs = new Map((state.htf[tf] ?? []).map((c) => [c.ts, c] as const));
         for (const c of candles) byTs.set(c.ts, c);
         state.htf[tf] = [...byTs.values()].sort((a, b) => a.ts - b.ts);

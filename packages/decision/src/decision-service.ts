@@ -1,0 +1,490 @@
+/**
+ * Decision Service — V11-4b §4 + §6 (may trang thai + dieu phoi).
+ *
+ * Dieu phoi 1 lan chay (1 giay / 1 lan dong nen) cho 1 symbol + 1
+ * khung vao lenh:
+ *   ScoreCalculator -> Decision Gate -> may trang thai PRE/CONFIRM/
+ *   CANCEL -> Trade Plan -> decision_events records.
+ *
+ * May trang thai (moi symbol|TF — candidate chi co toi da 1 phia
+ * tai 1 thoi diem):
+ *   NO_CANDIDATE -> CANDIDATE (candidate on dinh, chua PRE)
+ *                -> PRE (da phat thong bao PRE, co Trade Plan tam)
+ *                -> CONFIRMED (dong nen, R:R dat) / CANCELLED
+ *   - Candidate CHI ton tai trong 1 nen: dong nen thi candidate bi
+ *     tieu thu (CONFIRM/CANCEL) hoac roi (khong PRE thi im lang).
+ *   - Toi da 1 PRE / nen / phia (preEmitted, reset theo nen).
+ *   - PRE chi khi on dinh >= stabilitySec + nam trong cua so
+ *     [dong-60s, dong-10s] (preMode "window"); "earliest" thi PRE
+ *     ngay khi on dinh, khong kiem cua so.
+ *   - Late CONFIRM (TC-04c): candidate hinh thanh khi con
+ *     < minReactionSec (khong kip PRE) van CONFIRM o dong nen neu
+ *     dat chuan — khong can PRE truoc.
+ *   - R:R chi kiem o CONFIRM (D-62): PRE hien R:R that ke ca < 1,5.
+ *   - Nen dong bi gap-filled (closeGapFilled): khong CONFIRM;
+ *     PRE -> CANCEL GATE_DATA; khong PRE -> im lang, nen sau danh
+ *     gia lai.
+ *   - Nen moi ma khong qua lan dong nen (mat du lieu): candidate cu
+ *     het hieu luc im lang (khong CONFIRM/CANCEL vi khong co gia dong).
+ *
+ * Service THUAN theo nghia: moi input duoc truyen vao (khong doc
+ * Hub/store, khong Date.now — nowMs do driver truyen); trang thai
+ * noi bo chi la candidate/confirmed cua tung slot. Service TRA VE
+ * records + events — driver moi ghi DB / phat thong bao (tach rieng
+ * de test duoc bang replay + dong ho gia).
+ *
+ * Records (TC-36 writer): 1 record moi lan chuyen trang thai
+ * (PRE/CONFIRM/CANCEL) + 1 record moi nen dong (khi service chay o
+ * nen dong do). reasons[0] = loai su kien (PRE/CONFIRM/CANCEL/CLOSE).
+ * Diem trong record: diem da chan tran cua Gate khi Gate vuot cong 3,
+ * neu khong thi diem tho tu ScoreCalculator (xac dinh — xem
+ * decision-events-store.ts).
+ */
+
+import type { Regime } from "@goldpulse/regime";
+import type { DecisionEventRecord } from "@goldpulse/core";
+import type { ContractSpec } from "@goldpulse/core";
+import { evaluateGate, type GateInput, type GateResult } from "./decision-gate.js";
+import { buildTradePlan } from "./trade-plan.js";
+import type { RiskAccountCheckResult } from "./risk-account.js";
+import type { ScoreOutput } from "./score-calculator.js";
+import type { Decision, DecisionResult, TradePlan } from "./types.js";
+import type { StrategyConfig } from "./strategy-config.js";
+import { decisionParamsOf, thresholdsOf } from "./strategy-config.js";
+
+export type DecisionMachineState = "NO_CANDIDATE" | "CANDIDATE" | "PRE" | "CONFIRMED" | "CANCELLED";
+
+export interface DecisionRunInput {
+  symbol: string;
+  timeframeMinutes: number;
+  /** Dong ho gia — driver truyen Date.now() that; test truyen gia tri co dinh. */
+  nowMs: number;
+  /**
+   * Moc dong cua nen ma lan chay nay thuoc ve. Lan dong nen: moc dong
+   * cua nen vua dong. Lan tick: moc dong cua nen dang chay.
+   */
+  candleCloseTs: number;
+  /** ms con lai toi khi nen hien tai dong (>= 0; = 0 o lan dong nen). */
+  timeToCloseMs: number;
+  /** true khi lan chay nay o dung luc dong nen (gia tri commit). */
+  isCandleClose: boolean;
+  /** true khi nen vua dong la nen duoc va (gap-filled) — khong CONFIRM. */
+  closeGapFilled: boolean;
+  /** PRE: gia live; CONFIRM: gia dong. */
+  price: number;
+  /** Output cua ScoreCalculator cho lan chay nay. */
+  scores: ScoreOutput;
+  entryRegime: Regime;
+  setupRegime: Regime;
+  trendRegime: Regime;
+  regimeConfidence: number | null;
+  mtfConflict: boolean;
+  marketOpen: boolean;
+  providerDown: boolean;
+  timeSyncOk: boolean;
+  dataStale: boolean;
+  gapUnpatched: boolean;
+  risk: RiskAccountCheckResult | null;
+  riskEnforce: boolean;
+  spread: number | null;
+  atr14: number | null;
+  invalidation: number | null;
+  /** Muc TP1: khang cu gan nhat phia tren (BUY) / ho tro gan nhat phia duoi (SELL). */
+  nearestTarget: number | null;
+  /** Spec hop dong da kiem tra dung duoc; null = SPEC_MISSING. */
+  spec: ContractSpec | null;
+  equity: number;
+  /** % von rui ro moi lenh — driver lay tu RiskPolicy (paper 0,005 — D-2). */
+  riskPct: number;
+  config: StrategyConfig;
+}
+
+export interface DecisionEmittedEvent {
+  kind: "PRE" | "CONFIRM" | "CANCEL";
+  side: "BUY" | "SELL";
+  /** Trade Plan kem theo (PRE/CONFIRM); CANCEL thi plan cua PRE bi huy (co the null). */
+  plan: TradePlan | null;
+  /** Ma huy (chi CANCEL): SCORE_DROP / GATE_DATA / MTF_CONFLICT / RR_FAILED / RISK_*. */
+  code: string | null;
+}
+
+export interface DecisionRunOutput {
+  result: DecisionResult;
+  machineState: DecisionMachineState;
+  /** Su kien driver can phat (thong bao) — rong khi khong co chuyen trang thai. */
+  emitted: DecisionEmittedEvent[];
+  /** Records driver can ghi vao decision_events. */
+  records: DecisionEventRecord[];
+  /** Trade Plan hien hanh (PRE hoac CONFIRM) — panel hien thi; null khi khong co. */
+  plan: TradePlan | null;
+}
+
+interface CandidateState {
+  side: "BUY" | "SELL";
+  sinceTs: number;
+  preEmitted: boolean;
+  plan: TradePlan | null;
+}
+
+interface SlotState {
+  candidate: CandidateState | null;
+  confirmed: { side: "BUY" | "SELL"; plan: TradePlan } | null;
+  currentCandleCloseTs: number | null;
+}
+
+type RecordKind = "PRE" | "CONFIRM" | "CANCEL" | "CLOSE";
+
+function slotKey(symbol: string, timeframeMinutes: number): string {
+  return `${symbol}|${timeframeMinutes}`;
+}
+
+export class DecisionService {
+  private readonly slots = new Map<string, SlotState>();
+
+  constructor(private config: StrategyConfig) {}
+
+  updateConfig(config: StrategyConfig): void {
+    this.config = config;
+  }
+
+  /** Trang thai may hien tai (phuc vu panel/test). */
+  machineState(symbol: string, timeframeMinutes: number): DecisionMachineState {
+    const slot = this.slots.get(slotKey(symbol, timeframeMinutes));
+    if (slot === undefined) return "NO_CANDIDATE";
+    if (slot.confirmed !== null) return "CONFIRMED";
+    if (slot.candidate === null) return "NO_CANDIDATE";
+    return slot.candidate.preEmitted ? "PRE" : "CANDIDATE";
+  }
+
+  /** Plan CONFIRM dang hieu luc (chua het han) — panel hien thi. */
+  confirmedPlan(symbol: string, timeframeMinutes: number, nowMs: number): TradePlan | null {
+    const slot = this.slots.get(slotKey(symbol, timeframeMinutes));
+    if (slot?.confirmed === null || slot?.confirmed === undefined) return null;
+    if (nowMs > slot.confirmed.plan.expiryTs) return null;
+    return slot.confirmed.plan;
+  }
+
+  run(input: DecisionRunInput): DecisionRunOutput {
+    const key = slotKey(input.symbol, input.timeframeMinutes);
+    let slot = this.slots.get(key);
+    if (slot === undefined) {
+      slot = { candidate: null, confirmed: null, currentCandleCloseTs: null };
+      this.slots.set(key, slot);
+    }
+
+    // Nen moi ma khong qua lan dong nen (mat du lieu): candidate cu het
+    // hieu luc im lang.
+    if (
+      !input.isCandleClose &&
+      slot.currentCandleCloseTs !== null &&
+      input.candleCloseTs !== slot.currentCandleCloseTs
+    ) {
+      slot.candidate = null;
+    }
+    slot.currentCandleCloseTs = input.candleCloseTs;
+
+    // Het han CONFIRM cu (qua expiry) thi xoa — panel khong hien plan cu.
+    if (slot.confirmed !== null && input.nowMs > slot.confirmed.plan.expiryTs) {
+      slot.confirmed = null;
+    }
+
+    const params = decisionParamsOf(this.config);
+    const thresholds = thresholdsOf(this.config);
+    const gateInput: GateInput = {
+      buyScore: input.scores.insufficientData ? null : input.scores.buyScore,
+      sellScore: input.scores.insufficientData ? null : input.scores.sellScore,
+      insufficientData: input.scores.insufficientData,
+      insufficientReason: input.scores.insufficientReason,
+      structureBuy: input.scores.structureBuy,
+      structureSell: input.scores.structureSell,
+      entryRegime: input.entryRegime,
+      setupRegime: input.setupRegime,
+      trendRegime: input.trendRegime,
+      mtfConflict: input.mtfConflict,
+      heldSide: slot.candidate?.side ?? null,
+      buyMin: thresholds.buyMin,
+      sellMin: thresholds.sellMin,
+      minDiff: thresholds.minDiff,
+      params,
+      marketOpen: input.marketOpen,
+      providerDown: input.providerDown,
+      timeSyncOk: input.timeSyncOk,
+      dataStale: input.dataStale,
+      gapUnpatched: input.gapUnpatched,
+      risk: input.risk,
+      riskEnforce: input.riskEnforce,
+      spread: input.spread,
+      atr14: input.atr14,
+      invalidation: input.invalidation,
+    };
+    const gate = evaluateGate(gateInput);
+
+    const timeframeLabel = `M${input.timeframeMinutes}`;
+    const recordScores = {
+      buy: gate.buyScore ?? input.scores.buyScore,
+      sell: gate.sellScore ?? input.scores.sellScore,
+    };
+    const makeRecord = (
+      ts: number,
+      kind: RecordKind,
+      decision: Decision,
+      reasons: string[],
+    ): DecisionEventRecord => ({
+      id: `${input.symbol}|${timeframeLabel}|${ts}|${kind}`,
+      symbol: input.symbol,
+      timeframe: timeframeLabel,
+      ts,
+      decision,
+      buyScore: recordScores.buy,
+      sellScore: recordScores.sell,
+      regime: input.entryRegime,
+      reasons: [kind, ...reasons],
+      strategyVersion: this.config.version,
+      dataSnapshotId: null,
+    });
+
+    if (input.isCandleClose) {
+      return this.runClose(input, slot, gate, thresholds.rrMin, makeRecord);
+    }
+    return this.runTick(input, slot, gate, params, makeRecord);
+  }
+
+  private runTick(
+    input: DecisionRunInput,
+    slot: SlotState,
+    gate: GateResult,
+    params: ReturnType<typeof decisionParamsOf>,
+    makeRecord: (
+      ts: number,
+      kind: RecordKind,
+      decision: Decision,
+      reasons: string[],
+    ) => DecisionEventRecord,
+  ): DecisionRunOutput {
+    const emitted: DecisionEmittedEvent[] = [];
+    const records: DecisionEventRecord[] = [];
+    const currentPlan = (): TradePlan | null =>
+      slot.candidate?.plan ?? this.confirmedPlan(input.symbol, input.timeframeMinutes, input.nowMs);
+
+    if (gate.decision === "BUY" || gate.decision === "SELL") {
+      const side = gate.decision;
+      if (slot.candidate === null) {
+        slot.candidate = { side, sinceTs: input.nowMs, preEmitted: false, plan: null };
+      } else if (slot.candidate.side !== side) {
+        // Doi phia: PRE cu (neu co) bi huy.
+        if (slot.candidate.preEmitted) {
+          const code = gate.code ?? "SCORE_DROP";
+          emitted.push({
+            kind: "CANCEL",
+            side: slot.candidate.side,
+            plan: slot.candidate.plan,
+            code,
+          });
+          records.push(makeRecord(input.nowMs, "CANCEL", "WAIT", [code]));
+        }
+        slot.candidate = { side, sinceTs: input.nowMs, preEmitted: false, plan: null };
+      }
+      const cand = slot.candidate;
+      const stable = input.nowMs - cand.sinceTs >= params.stabilitySec * 1000;
+      const inWindow =
+        params.preMode === "earliest"
+          ? true
+          : input.timeToCloseMs <= params.leadTimeSec * 1000 &&
+            input.timeToCloseMs >= params.minReactionSec * 1000;
+      if (stable && inWindow && !cand.preEmitted) {
+        const plan = this.buildPlan(
+          input,
+          side,
+          input.price,
+          input.candleCloseTs + input.timeframeMinutes * 60_000,
+          `pre-${input.symbol}-${input.candleCloseTs}-${side}`,
+        );
+        if (plan !== null) {
+          cand.preEmitted = true;
+          cand.plan = plan;
+          emitted.push({ kind: "PRE", side, plan, code: null });
+          records.push(makeRecord(input.nowMs, "PRE", side, gate.reasons));
+        }
+      }
+      return {
+        result: this.toResult(input, gate),
+        machineState: this.machineState(input.symbol, input.timeframeMinutes),
+        emitted,
+        records,
+        plan: currentPlan(),
+      };
+    }
+
+    // Gate khong con candidate: PRE (neu co) bi huy, candidate roi.
+    if (slot.candidate?.preEmitted === true) {
+      const code = gate.code ?? "SCORE_DROP";
+      emitted.push({ kind: "CANCEL", side: slot.candidate.side, plan: slot.candidate.plan, code });
+      records.push(makeRecord(input.nowMs, "CANCEL", gate.decision, [code]));
+      slot.candidate = null;
+      return {
+        result: this.toResult(input, gate, code),
+        machineState: "CANCELLED",
+        emitted,
+        records,
+        plan: this.confirmedPlan(input.symbol, input.timeframeMinutes, input.nowMs),
+      };
+    }
+    slot.candidate = null;
+    return {
+      result: this.toResult(input, gate),
+      machineState: this.machineState(input.symbol, input.timeframeMinutes),
+      emitted,
+      records,
+      plan: this.confirmedPlan(input.symbol, input.timeframeMinutes, input.nowMs),
+    };
+  }
+
+  private runClose(
+    input: DecisionRunInput,
+    slot: SlotState,
+    gate: GateResult,
+    rrMin: number,
+    makeRecord: (
+      ts: number,
+      kind: RecordKind,
+      decision: Decision,
+      reasons: string[],
+    ) => DecisionEventRecord,
+  ): DecisionRunOutput {
+    const emitted: DecisionEmittedEvent[] = [];
+    const records: DecisionEventRecord[] = [];
+    const closingTs = input.candleCloseTs;
+    const expiryTs = closingTs + input.timeframeMinutes * 60_000;
+    const hadPre = slot.candidate?.preEmitted === true;
+    const preSide = slot.candidate?.side ?? null;
+    const prePlan = slot.candidate?.plan ?? null;
+    slot.candidate = null;
+
+    const cancelPre = (code: string): DecisionRunOutput => {
+      if (hadPre && preSide !== null) {
+        emitted.push({ kind: "CANCEL", side: preSide, plan: prePlan, code });
+        records.push(makeRecord(closingTs, "CANCEL", "NO_TRADE", [code]));
+        return {
+          result: this.toResult(input, gate, code, "NO_TRADE"),
+          machineState: "CANCELLED",
+          emitted,
+          records,
+          plan: this.confirmedPlan(input.symbol, input.timeframeMinutes, input.nowMs),
+        };
+      }
+      records.push(makeRecord(closingTs, "CLOSE", "NO_TRADE", [code]));
+      return {
+        result: this.toResult(input, gate, code, "NO_TRADE"),
+        machineState: "NO_CANDIDATE",
+        emitted,
+        records,
+        plan: this.confirmedPlan(input.symbol, input.timeframeMinutes, input.nowMs),
+      };
+    };
+
+    // Nen gap-filled: khong CONFIRM.
+    if (input.closeGapFilled) {
+      return cancelPre("GATE_DATA");
+    }
+
+    // Gate van dat o dong nen -> xet CONFIRM.
+    if (gate.decision === "BUY" || gate.decision === "SELL") {
+      const side = gate.decision;
+      const plan = this.buildPlan(
+        input,
+        side,
+        input.price,
+        expiryTs,
+        `dec-${input.symbol}-${closingTs}-${side}`,
+      );
+      if (plan === null) {
+        // Khong lap duoc plan (atr14 null): nhu GATE_DATA.
+        return cancelPre("GATE_DATA");
+      }
+      // R:R chi kiem o CONFIRM (D-62).
+      if (plan.rr < rrMin) {
+        return cancelPre("RR_FAILED");
+      }
+      slot.confirmed = { side, plan };
+      emitted.push({ kind: "CONFIRM", side, plan, code: null });
+      records.push(makeRecord(closingTs, "CONFIRM", side, gate.reasons));
+      return {
+        result: this.toResult(input, gate),
+        machineState: "CONFIRMED",
+        emitted,
+        records,
+        plan,
+      };
+    }
+
+    // Gate khong dat o dong nen: PRE (neu co) bi huy.
+    if (hadPre && preSide !== null) {
+      const code = gate.code ?? "SCORE_DROP";
+      emitted.push({ kind: "CANCEL", side: preSide, plan: prePlan, code });
+      records.push(makeRecord(closingTs, "CANCEL", gate.decision, [code]));
+      return {
+        result: this.toResult(input, gate, code),
+        machineState: "CANCELLED",
+        emitted,
+        records,
+        plan: this.confirmedPlan(input.symbol, input.timeframeMinutes, input.nowMs),
+      };
+    }
+    records.push(makeRecord(closingTs, "CLOSE", gate.decision, gate.reasons));
+    return {
+      result: this.toResult(input, gate),
+      machineState: "NO_CANDIDATE",
+      emitted,
+      records,
+      plan: this.confirmedPlan(input.symbol, input.timeframeMinutes, input.nowMs),
+    };
+  }
+
+  private buildPlan(
+    input: DecisionRunInput,
+    side: "BUY" | "SELL",
+    entry: number,
+    expiryTs: number,
+    decisionId: string,
+  ): TradePlan | null {
+    return buildTradePlan({
+      decisionId,
+      side,
+      entry,
+      atr14: input.atr14,
+      invalidation: input.invalidation,
+      nearestTarget: input.nearestTarget,
+      expiryTs,
+      spread: input.spread,
+      slippage: 0,
+      spec: input.spec,
+      equity: input.equity,
+      riskPct: input.riskPct,
+      strategyVersion: this.config.version,
+    });
+  }
+
+  private toResult(
+    input: DecisionRunInput,
+    gate: GateResult,
+    codeOverride?: string | null,
+    decisionOverride?: Decision,
+  ): DecisionResult {
+    const showScores = gate.buyScore !== null && gate.sellScore !== null;
+    return {
+      decision: decisionOverride ?? gate.decision,
+      candidateSide: decisionOverride !== undefined ? null : gate.candidateSide,
+      buyScore: gate.buyScore,
+      sellScore: gate.sellScore,
+      breakdownBuy: showScores ? input.scores.breakdownBuy : null,
+      breakdownSell: showScores ? input.scores.breakdownSell : null,
+      applicableGroups: input.scores.applicableGroups,
+      regime: input.entryRegime,
+      regimeConfidence: input.regimeConfidence,
+      reasons: gate.reasons,
+      code: codeOverride ?? gate.code,
+      spreadSkipped: gate.spreadSkipped,
+      invalidation: input.invalidation,
+    };
+  }
+}

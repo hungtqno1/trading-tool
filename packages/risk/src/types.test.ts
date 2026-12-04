@@ -11,21 +11,26 @@ function validPolicy(overrides: Partial<RiskPolicy> = {}): RiskPolicy {
 }
 
 describe("DEFAULT_RISK_POLICY_PAPER / LIVE", () => {
-  it("Paper và Live mặc định giống nhau trừ mode (thói quen test = thói quen live)", () => {
-    const { mode: _paperMode, ...paperRest } = DEFAULT_RISK_POLICY_PAPER;
-    const { mode: _liveMode, ...liveRest } = DEFAULT_RISK_POLICY_LIVE;
+  it("Paper và Live mặc định giống nhau trừ mode + riskPct (D-2: paper 0,5%, live 1%)", () => {
+    const { mode: _paperMode, riskPct: _paperRisk, ...paperRest } = DEFAULT_RISK_POLICY_PAPER;
+    const { mode: _liveMode, riskPct: _liveRisk, ...liveRest } = DEFAULT_RISK_POLICY_LIVE;
     expect(paperRest).toEqual(liveRest);
     expect(DEFAULT_RISK_POLICY_PAPER.mode).toBe("PAPER");
     expect(DEFAULT_RISK_POLICY_LIVE.mode).toBe("LIVE");
+    expect(DEFAULT_RISK_POLICY_PAPER.riskPct).toBe(0.005);
+    expect(DEFAULT_RISK_POLICY_LIVE.riskPct).toBe(0.01);
   });
 
-  it("giá trị mặc định theo R3 §3.3", () => {
-    expect(DEFAULT_RISK_POLICY_PAPER.riskPct).toBe(0.01);
+  it("giá trị mặc định theo R3 §3.3 + D-2 (paper 0,5%) + field mới V11-4b §6.2", () => {
+    expect(DEFAULT_RISK_POLICY_PAPER.riskPct).toBe(0.005);
+    expect(DEFAULT_RISK_POLICY_LIVE.riskPct).toBe(0.01);
     expect(DEFAULT_RISK_POLICY_PAPER.dailyLossLimitPct).toBe(0.02);
     expect(DEFAULT_RISK_POLICY_PAPER.maxOpenPositions).toBe(3);
     expect(DEFAULT_RISK_POLICY_PAPER.maxPendingIntents).toBe(1);
     expect(DEFAULT_RISK_POLICY_PAPER.maxLot).toBeNull();
     expect(DEFAULT_RISK_POLICY_PAPER.newsPauseMin).toBe(15);
+    expect(DEFAULT_RISK_POLICY_PAPER.maxTotalOpenRiskPct).toBe(0.02);
+    expect(DEFAULT_RISK_POLICY_PAPER.maxDrawdownPct).toBe(0.1);
     expect(DEFAULT_RISK_POLICY_PAPER.allowedSymbols).toEqual([
       "XAUUSD",
       "XAGUSD",
@@ -148,5 +153,21 @@ describe("validateRiskPolicy", () => {
         }),
       ),
     ).toHaveLength(1);
+  });
+});
+
+describe("validateRiskPolicy — field mới V11-4b §6.4 (0 < pct <= 0,5)", () => {
+  it("thieu 2 field moi (config cu) van hop le — dung mac dinh khi doc", () => {
+    const { maxTotalOpenRiskPct: _a, maxDrawdownPct: _b, ...old } = validPolicy();
+    expect(validateRiskPolicy(old)).toEqual([]);
+  });
+
+  it("gia tri bien 0,5 hop le; 0 hoac > 0,5 hoac NaN thi loi", () => {
+    expect(validateRiskPolicy(validPolicy({ maxTotalOpenRiskPct: 0.5 }))).toEqual([]);
+    expect(validateRiskPolicy(validPolicy({ maxDrawdownPct: 0.5 }))).toEqual([]);
+    expect(validateRiskPolicy(validPolicy({ maxTotalOpenRiskPct: 0 }))).toHaveLength(1);
+    expect(validateRiskPolicy(validPolicy({ maxDrawdownPct: 0 }))).toHaveLength(1);
+    expect(validateRiskPolicy(validPolicy({ maxTotalOpenRiskPct: 0.51 }))).toHaveLength(1);
+    expect(validateRiskPolicy(validPolicy({ maxDrawdownPct: Number.NaN }))).toHaveLength(1);
   });
 });

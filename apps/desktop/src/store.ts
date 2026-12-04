@@ -5,6 +5,7 @@ import { RuleStore } from "@goldpulse/alerts";
 import type { AlertLogEntry } from "@goldpulse/alerts";
 import { getIndicator, MAX_INDICATORS_PER_CHART } from "@goldpulse/indicators";
 import type { DecisionPanelView } from "./engine/decision-panel-view.js";
+import type { RiskAccountSource } from "@goldpulse/decision";
 
 /** Loai thong bao popup trong app (V11-3 §4.4, R3 quyet): PRE thiet lap dat chuan = vang, canh bao dieu kien = xanh. */
 export type NoticeKind = "info" | "condition" | "decision";
@@ -145,6 +146,14 @@ interface AppState {
   notice: string | null;
   /** Loai popup hien tai (mau): "info" mac dinh, "condition" xanh, "decision" vang. */
   noticeKind: NoticeKind;
+  /**
+   * Nguon tai khoan rui ro dang chon (V11-4b §6): "paper" mac dinh khi
+   * cai moi; "manual" = tu khai; "mt5" = v2.0 (khong mo o UI v1.x);
+   * "none" = tat cong rui ro tai khoan. Luu localStorage (mau
+   * sourceMode); doi nguon phai qua engine.setRiskAccountSource (D-59:
+   * reset bo dem ngay + ghi risk_config_log), khong set truc tiep.
+   */
+  riskAccountSource: RiskAccountSource;
   /** View-model Decision Panel theo symbol (V11-3 §4.2) — engine cap nhat 1 lan/giay. */
   decisionPanels: Record<string, DecisionPanelView>;
   rightOpen: boolean;
@@ -170,6 +179,8 @@ interface AppState {
   settingsFocusProvider: string | null;
   setLanguage(l: Language): void;
   setSourceMode(m: SourceMode): void;
+  /** Dat nguon tai khoan rui ro + luu localStorage (goi tu engine sau khi lam D-59). */
+  setRiskAccountSource(s: RiskAccountSource): void;
   setLayout(l: LayoutMode): void;
   setActiveCell(id: string): void;
   setCellSymbol(cellId: string, symbol: string): void;
@@ -246,6 +257,33 @@ function persistSourceMode(mode: SourceMode): void {
   }
 }
 
+/**
+ * V11-4b §6.1: luu nguon tai khoan rui ro dang chon qua lan mo app.
+ * Chi luu ten nguon, KHONG luu von/key. Gia tri la thi bo qua (ve
+ * null -> mac dinh "paper").
+ */
+const RISK_ACCOUNT_SOURCE_KEY = "goldpulse.riskAccountSource";
+
+export function readPersistedRiskAccountSource(): RiskAccountSource | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(RISK_ACCOUNT_SOURCE_KEY);
+    if (raw === "paper" || raw === "manual" || raw === "mt5" || raw === "none") return raw;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function persistRiskAccountSource(source: RiskAccountSource): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(RISK_ACCOUNT_SOURCE_KEY, source);
+  } catch {
+    // Bo nho trinh duyet khong ghi duoc — giu nguon trong phien, khong vo app.
+  }
+}
+
 function defaultCell(id: string, symbol: string, timeframe: string): ChartCellState {
   return { id, symbol, timeframe, candleType: "candles", indicators: [] };
 }
@@ -290,6 +328,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   settingsInstanceId: null,
   notice: null,
   noticeKind: "info",
+  riskAccountSource: readPersistedRiskAccountSource() ?? "paper",
   decisionPanels: {},
   rightOpen: true,
   rightTab: "watchlist",
@@ -311,6 +350,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
     // V11-3b (spec §2.7): luu lua chon mode de lan mo sau giu nguyen.
     persistSourceMode(sourceMode);
     set({ sourceMode });
+  },
+  setRiskAccountSource: (riskAccountSource) => {
+    persistRiskAccountSource(riskAccountSource);
+    set({ riskAccountSource });
   },
   setLayout: (layout) => {
     const cells = [...get().cells];

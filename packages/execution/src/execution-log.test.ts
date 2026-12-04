@@ -263,7 +263,13 @@ describe("SqlJsExecutionLog — risk policies (seed mac dinh)", () => {
     );
     // Mo log: ensureExecutionSchema phai tu them cot pending_json (khong xoa bang).
     const log = new SqlJsExecutionLog(db);
-    expect(log.getRiskPolicy("PAPER")).toEqual(DEFAULT_RISK_POLICY_PAPER);
+    // Du lieu cu nguyen ven: riskPct 0,01 da luu GIU NGUYEN (khong bi ghi
+    // de bang default moi 0,005 cua D-2 — D-2 chi doi default cho seed moi);
+    // 2 cot moi V11-4b (NULL o DB cu) duoc dien mac dinh 0,02 / 0,10.
+    expect(log.getRiskPolicy("PAPER")).toEqual({
+      ...DEFAULT_RISK_POLICY_PAPER,
+      riskPct: 0.01,
+    });
     // Luu pending -> doc lai dung.
     log.saveRiskPolicy({
       ...DEFAULT_RISK_POLICY_PAPER,

@@ -22,6 +22,65 @@ giá đóng cuối ngày thứ Sáu; file 5000 nến dùng lại seed 20261127 n
 Chỉ dùng cho unit test / replay (TC-01...). Giá trị kỳ vọng cho đối chiếu
 chỉ báo với TA-Lib (mục 12, TC-02) sẽ được bổ sung ở Giai đoạn 2.
 
+## V11-4b — TC-30 / TC-37 / TC-38 (Decision Engine)
+
+**Tất cả là dữ liệu mẫu tổng hợp, KHÔNG phải giá thật.** Sinh lại:
+
+```sh
+python3 fixtures/generate_fixtures.py    # TC-30 (CSV + JSON tham chiếu)
+python3 fixtures/generate_tc37_tc38.py  # TC-37 + TC-38 (đoạn làm tay)
+```
+
+- **TC-30** — `xauusd_h4_600.csv` (600 nến H4 XAUUSD) +
+  `reference/tc30_ema200_expected.json` (EMA200 tham chiếu).
+  Sinh bởi `gen_tc30()` trong `fixtures/generate_fixtures.py`:
+  random walk từ 4260,00, **seed 20261204**, lưới H4 chỉ trong giờ mở cửa
+  (bỏ qua các slot nằm trọn trong cửa sổ đóng cửa cuối tuần) từ thứ Hai
+  2026-11-30 00:00 UTC; 598 nến thật + **2 nến filler thứ Bảy 05/12/2026
+  00:00 và 04:00 UTC** (OHLC phẳng = giá đóng nến thật trước đó), chèn
+  theo đúng thứ tự thời gian. EMA200 tham chiếu: **TA-Lib 0.8.3**
+  (`talib.EMA(close, 200)`) trên 598 giá đóng **đã lọc filler** (M-01),
+  đối chiếu chéo với implementation EMA Python độc lập thứ hai
+  (seed = SMA 200 nến đầu, cùng quy ước với `fixtures/reference/
+reference.py` và `packages/indicators/src/ema.ts`) — lệch lớn nhất
+  **2,274e-11**, ghi trong `meta`. Nếu TA-Lib không có sẵn, script dùng
+  implementation độc lập làm tham chiếu chính và ghi rõ `method` trong
+  `meta` (cài TA-Lib: `pip install --break-system-packages TA-Lib`).
+  JSON dạng `{"meta": {...}, "values": {"ema200": [...]}}` (598 giá trị,
+  null ở 199 nến đầu, xếp theo 598 nến đã lọc). Test:
+  `packages/indicators/src/tc30-ema200.test.ts` (EMA200 lệch ≤ 1e-6,
+  cả toàn bộ 399 giá trị khác null lẫn riêng 100 nến cuối),
+  `packages/core/src/tc30-warmup.test.ts` (lọc → 598, nến straddle
+  thứ Sáu 20:00 được giữ, crypto không bị lọc),
+  `packages/decision/src/tc30-insufficient-data.test.ts` (provider trả
+  < 600 nến → `warmupReady = false` → INSUFFICIENT_DATA).
+- **TC-37** — `tc37_regime_segments.json`: 6 đoạn regime làm tay
+  (uptrend, downtrend, range, high_volatility_atr, uncertain,
+  high_volatility_priority), mỗi đoạn = 1 `RegimeInput` trực tiếp cho
+  `detectRegime` + 10 nến đóng tay làm minh họa hướng giá (giá đóng
+  nến cuối = `input.close`). Giá trị chỉ báo (EMA/ADX/DI/phân vị) **đặt
+  tay theo đúng ngưỡng thiết kế §2** (HIGH_VOLATILITY: phân vị ATR ≥ 90
+  hoặc spread/ATR > 0,15; UPTREND/DOWNTREND: ADX ≥ 25; RANGE: ADX < 20
+  và phân vị độ rộng Bollinger ≤ 50) — không tính ngược từ nến, vì mục
+  đích là kiểm tra logic phân loại của detector, không phải tính chỉ báo;
+  xem trường `method` từng đoạn. Sinh bởi script
+  `fixtures/generate_tc37_tc38.py` (không đưa vào `generate_fixtures.py`
+  vì đoạn làm tay, không phải random walk — muốn sinh lại thì chạy script
+  đó; nội dung JSON đã commit là nguồn chính). Test: `packages/regime/src/tc37-fixture.test.ts`
+  (đọc từ fixture file, không hard-code lại số trong test).
+- **TC-38** — `tc38_sell_capped.json`: 1 `ScoreInput` làm tay (entry H1,
+  UPTREND) + input Gate. SELL mạnh toàn diện: EMA50 < EMA200, close <
+  EMA50, EMA21 < EMA55, SuperTrend down, −DI > +DI, ADX 30; RSI 38 <
+  50 và < MA9 45, MACD hist −0,8 < 0 và giảm, Stoch %K 30 < %D 40;
+  S1–S3 SELL đạt hết với ATR14 = 5 (vùng kháng cự [2992, 3000] cách
+  close 2 ≤ 0,5×ATR; close < swing low 2996; hỗ trợ gần nhất phía dưới
+  cách 20 ≥ 1,5×ATR); X1 = 1 (phân vị ATR 50, spread null → hệ số 1);
+  MTF DOWNTREND cả 2 khung → F1 = F2 = 1 cho SELL; volume "none" →
+  nhóm Volume loại khỏi A (A = 85) → raw SELL = 100, raw BUY = 11,76
+  → Gate chặn trần SELL = 60 < 75 → WAIT, lý do REGIME_CAP. Sinh bởi
+  script `fixtures/generate_tc37_tc38.py` (lý do như TC-37). Test:
+  `packages/decision/src/tc38-fixture.test.ts`.
+
 ## Dữ liệu thật cho huấn luyện AI (2026-11-29)
 
 - `btcusdt_m1_30d.csv` — **43.666 nến M1 BTCUSDT THẬT**, 2026-10-30 00:00

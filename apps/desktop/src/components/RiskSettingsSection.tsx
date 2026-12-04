@@ -11,8 +11,138 @@
  */
 import { useState } from "react";
 import { DEFAULT_ALLOWED_SYMBOLS, type RiskPolicy } from "@goldpulse/risk";
+import type { RiskAccountSource } from "@goldpulse/decision";
 import { useExecutionStore } from "../engine/executionStore.js";
+import { getEngine } from "../engine/engine.js";
+import { useAppStore } from "../store.js";
+import { useT } from "../i18n.js";
 import { formatDateTime } from "./execution-format.js";
+
+function tx(t: (key: string) => string, key: string, fallback: string): string {
+  const v = t(key);
+  return v === key ? fallback : v;
+}
+
+/**
+ * Khoi "Tai khoan rui ro" (V11-4b §6): chon nguon paper/manual/none
+ * (MT5 khong co o UI v1.x) + nhap von tu khai cho manual. Doi nguon
+ * goi engine.setRiskAccountSource (D-59: reset bo dem ngay + ghi log)
+ * — khong goi truc tiep store setter.
+ */
+function RiskAccountBlock() {
+  const t = useT();
+  const source = useAppStore((s) => s.riskAccountSource);
+  const [capitalInput, setCapitalInput] = useState(() => {
+    const saved = getEngine().getManualCapital();
+    return saved === null ? "" : String(saved);
+  });
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function handleSourceChange(next: RiskAccountSource): void {
+    getEngine().setRiskAccountSource(next);
+    setSaved(false);
+    setError(null);
+  }
+
+  function handleSaveCapital(): void {
+    const value = Number(capitalInput);
+    if (!Number.isFinite(value) || value <= 0) {
+      setError(tx(t, "risk.settings.invalidCapital", "Vốn tự khai phải là số > 0 (USD)."));
+      setSaved(false);
+      return;
+    }
+    try {
+      getEngine().setManualCapital(value);
+    } catch {
+      setError(tx(t, "risk.settings.storageNotReady", "Kho lưu trữ chưa mở xong — thử lại sau."));
+      setSaved(false);
+      return;
+    }
+    setError(null);
+    setSaved(true);
+  }
+
+  return (
+    <div className="gp-settings-group">
+      <strong>{tx(t, "risk.settings.title", "Tài khoản rủi ro")}</strong>
+      <fieldset className="gp-alert-channels">
+        <legend>{tx(t, "risk.settings.source", "Nguồn tài khoản rủi ro")}</legend>
+        <label>
+          <input
+            type="radio"
+            name="risk-account-source"
+            checked={source === "paper"}
+            onChange={() => handleSourceChange("paper")}
+          />
+          {tx(t, "risk.settings.sourcePaper", "Paper Trading (giả lập)")}
+        </label>
+        <label>
+          <input
+            type="radio"
+            name="risk-account-source"
+            checked={source === "manual"}
+            onChange={() => handleSourceChange("manual")}
+          />
+          {tx(t, "risk.settings.sourceManual", "Tự khai (lệnh thật tự ghi)")}
+        </label>
+        <label>
+          <input
+            type="radio"
+            name="risk-account-source"
+            checked={source === "none"}
+            onChange={() => handleSourceChange("none")}
+          />
+          {tx(t, "risk.settings.sourceNone", "Chưa chọn")}
+        </label>
+      </fieldset>
+      <p className="gp-alert-note">
+        {tx(t, "risk.settings.mt5Note", "MT5 chỉ có ở v2.0 — chưa chọn được ở v1.x.")}
+      </p>
+      {source === "manual" && (
+        <>
+          <p className="gp-alert-note">
+            {tx(
+              t,
+              "risk.sourceManualTip",
+              "Số liệu tự khai nghĩa là GoldPulse chỉ biết những gì bạn tự ghi vào.",
+            )}
+          </p>
+          <label className="gp-alert-field">
+            {tx(t, "risk.settings.manualCapital", "Vốn tự khai (USD, > 0)")}
+            <input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="any"
+              value={capitalInput}
+              onChange={(e) => {
+                setCapitalInput(e.target.value);
+                setSaved(false);
+              }}
+            />
+          </label>
+          <div className="gp-settings-row">
+            <button onClick={handleSaveCapital}>{tx(t, "risk.settings.save", "Lưu")}</button>
+            {saved && (
+              <span className="gp-settings-result--ok">
+                {tx(t, "risk.settings.saved", "Đã lưu")}
+              </span>
+            )}
+          </div>
+        </>
+      )}
+      {error !== null && <p className="gp-alert-error">{error}</p>}
+      <p className="gp-alert-note">
+        {tx(
+          t,
+          "risk.settings.enforcedNote",
+          "Giới hạn rủi ro chỉ được cưỡng chế ở gói Pro Full; gói Free chỉ hiển thị, không chặn thiết lập.",
+        )}
+      </p>
+    </div>
+  );
+}
 
 /** 1 khoi chinh sach cho 1 mode. State nhap giu cuc bo; chi luu khi bam Luu. */
 function PolicyBlock({
@@ -276,6 +406,7 @@ export function RiskSettingsSection() {
         Admin sửa policy cũng bị ghi log. Sửa policy KHÔNG bypass RiskGate — mọi lệnh mới vẫn phải
         qua RiskGate, hộp xác nhận và kill switch.
       </p>
+      <RiskAccountBlock />
       <PolicyBlock policy={policies.PAPER} paperEquity={paperAccount.equity} />
       <PolicyBlock policy={policies.LIVE} paperEquity={null} />
 

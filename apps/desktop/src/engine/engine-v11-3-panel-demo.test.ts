@@ -41,11 +41,16 @@ describe("engine V11-3 — buildDecisionPanelView (demo)", () => {
     vi.useRealTimers();
   });
 
-  it("demo khong goi mang; panel WAIT, gia that, nguon Demo, khung M1", () => {
+  it("demo khong goi mang; panel INSUFFICIENT_DATA (demo chua du warm-up), gia that, nguon Demo, khung M1", () => {
     expect(fetchCalls).toBe(0);
     const view = engine.buildDecisionPanelView("XAGUSD");
     expect(view.symbol).toBe("XAGUSD");
-    expect(view.decision).toBe("WAIT");
+    // V11-4b (D-56): fixture demo chi co ~200 nen M1, warm-up H1/H4/D1 = 0
+    // nen dong -> warmupReady=false -> INSUFFICIENT_DATA (hien nhu WAIT
+    // kem ly do), khong co diem so. Day la hanh vi dung, khong phai loi.
+    expect(view.decision).toBe("INSUFFICIENT_DATA");
+    expect(view.buyScore).toBeNull();
+    expect(view.sellScore).toBeNull();
     expect(view.running).toBe(true);
     expect(view.entryTimeframe).toBe("M1");
     expect(view.price).not.toBeNull();
@@ -96,10 +101,10 @@ describe("engine V11-3 — buildDecisionPanelView (demo)", () => {
     expect(view.credit.silverPoll.stoppedReason).toBe("none");
   });
 
-  it("rui ro GD8: policy PAPER mac dinh; spec chua co; khong canh bao dieu kien", () => {
+  it("rui ro GD8: policy PAPER mac dinh (D-2: 0,5%); spec chua co; khong canh bao dieu kien", () => {
     const view = engine.buildDecisionPanelView("XAGUSD");
     expect(view.risk).not.toBeNull();
-    expect(view.risk?.riskPct).toBe(0.01);
+    expect(view.risk?.riskPct).toBe(0.005);
     expect(view.risk?.dailyLossLimitPct).toBe(0.02);
     expect(view.risk?.maxOpenPositions).toBe(3);
     expect(view.risk?.newsPauseMin).toBe(15);

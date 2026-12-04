@@ -60,7 +60,7 @@ export function createDefaultRulePreset(symbol: string, timeframe: string): Rule
   return {
     name: "Xu hướng + Động lượng",
     description:
-      "Preset mẫu: Dải EMA 21/55 + SuperTrend + RSI cắt MA + ADX > 20 (2 quy tắc MUA/BÁN).",
+      "Preset mẫu: Dải EMA 21/55 + SuperTrend + RSI cắt MA + ADX > 20 (2 quy tắc Tăng/Giảm).",
     createdAt: new Date().toISOString(),
     rules: createTrendMomentumRules(symbol, timeframe),
   };

@@ -1,0 +1,604 @@
+{
+  "meta": {
+    "test": "TC-37",
+    "design": "Thiet-ke-V11-4b-Decision-Engine-R3.md §2, §12.2, §12.5",
+    "source": "Du lieu mau tong hop, lam tay — KHONG phai gia that.",
+    "method": "Moi doan la 1 RegimeInput truc tiep cho detectRegime + 10 nen dong tay lam minh hoa huong gia (gia dong nen cuoi = input.close). Gia tri chi bao dat tay theo dung nguong thiet ke §2 (HIGH_VOLATILITY: ATR percentile >= 90 hoac spread/ATR > 0,15; UPTREND/DOWNTREND: ADX >= 25; RANGE: ADX < 20 va phan vi do rong Bollinger <= 50); xem 'method' tung doan."
+  },
+  "segments": [
+    {
+      "id": "uptrend",
+      "expectedRegime": "UPTREND",
+      "method": "EMA50 3020 > EMA200 2980, close 3050 > EMA50, ADX 32 >= 25, +DI 28 > -DI 14; ATR percentile 55 < 90 va spread null nen khong HIGH_VOLATILITY. Nen dong: close tang deu 5 USD/nen (3005 -> 3050).",
+      "closedCandles": [
+        {
+          "ts": 1700000000000,
+          "o": 3000,
+          "h": 3008,
+          "l": 3003,
+          "c": 3005,
+          "volume": 100
+        },
+        {
+          "ts": 1700003600000,
+          "o": 3005,
+          "h": 3013,
+          "l": 3008,
+          "c": 3010,
+          "volume": 100
+        },
+        {
+          "ts": 1700007200000,
+          "o": 3010,
+          "h": 3018,
+          "l": 3013,
+          "c": 3015,
+          "volume": 100
+        },
+        {
+          "ts": 1700010800000,
+          "o": 3015,
+          "h": 3023,
+          "l": 3018,
+          "c": 3020,
+          "volume": 100
+        },
+        {
+          "ts": 1700014400000,
+          "o": 3020,
+          "h": 3028,
+          "l": 3023,
+          "c": 3025,
+          "volume": 100
+        },
+        {
+          "ts": 1700018000000,
+          "o": 3025,
+          "h": 3033,
+          "l": 3028,
+          "c": 3030,
+          "volume": 100
+        },
+        {
+          "ts": 1700021600000,
+          "o": 3030,
+          "h": 3038,
+          "l": 3033,
+          "c": 3035,
+          "volume": 100
+        },
+        {
+          "ts": 1700025200000,
+          "o": 3035,
+          "h": 3043,
+          "l": 3038,
+          "c": 3040,
+          "volume": 100
+        },
+        {
+          "ts": 1700028800000,
+          "o": 3040,
+          "h": 3048,
+          "l": 3043,
+          "c": 3045,
+          "volume": 100
+        },
+        {
+          "ts": 1700032400000,
+          "o": 3045,
+          "h": 3053,
+          "l": 3048,
+          "c": 3050,
+          "volume": 100
+        }
+      ],
+      "input": {
+        "close": 3050,
+        "ema50": 3020,
+        "ema200": 2980,
+        "adx14": 32,
+        "diPlus": 28,
+        "diMinus": 14,
+        "atrPercentile": 55,
+        "bollingerBandwidthPercentile": 40,
+        "spread": null,
+        "atr14": 6
+      }
+    },
+    {
+      "id": "downtrend",
+      "expectedRegime": "DOWNTREND",
+      "method": "Doi xung UPTREND: EMA50 2980 < EMA200 3020, close 2950 < EMA50, ADX 32 >= 25, -DI 28 > +DI 14; ATR percentile 55 < 90, spread null. Nen dong: close giam deu 5 USD/nen (2995 -> 2950).",
+      "closedCandles": [
+        {
+          "ts": 1700000000000,
+          "o": 2990,
+          "h": 2997,
+          "l": 2992,
+          "c": 2995,
+          "volume": 100
+        },
+        {
+          "ts": 1700003600000,
+          "o": 2995,
+          "h": 2992,
+          "l": 2987,
+          "c": 2990,
+          "volume": 100
+        },
+        {
+          "ts": 1700007200000,
+          "o": 2990,
+          "h": 2987,
+          "l": 2982,
+          "c": 2985,
+          "volume": 100
+        },
+        {
+          "ts": 1700010800000,
+          "o": 2985,
+          "h": 2982,
+          "l": 2977,
+          "c": 2980,
+          "volume": 100
+        },
+        {
+          "ts": 1700014400000,
+          "o": 2980,
+          "h": 2977,
+          "l": 2972,
+          "c": 2975,
+          "volume": 100
+        },
+        {
+          "ts": 1700018000000,
+          "o": 2975,
+          "h": 2972,
+          "l": 2967,
+          "c": 2970,
+          "volume": 100
+        },
+        {
+          "ts": 1700021600000,
+          "o": 2970,
+          "h": 2967,
+          "l": 2962,
+          "c": 2965,
+          "volume": 100
+        },
+        {
+          "ts": 1700025200000,
+          "o": 2965,
+          "h": 2962,
+          "l": 2957,
+          "c": 2960,
+          "volume": 100
+        },
+        {
+          "ts": 1700028800000,
+          "o": 2960,
+          "h": 2957,
+          "l": 2952,
+          "c": 2955,
+          "volume": 100
+        },
+        {
+          "ts": 1700032400000,
+          "o": 2955,
+          "h": 2952,
+          "l": 2947,
+          "c": 2950,
+          "volume": 100
+        }
+      ],
+      "input": {
+        "close": 2950,
+        "ema50": 2980,
+        "ema200": 3020,
+        "adx14": 32,
+        "diPlus": 14,
+        "diMinus": 28,
+        "atrPercentile": 55,
+        "bollingerBandwidthPercentile": 40,
+        "spread": null,
+        "atr14": 6
+      }
+    },
+    {
+      "id": "range",
+      "expectedRegime": "RANGE",
+      "method": "ADX 15 < 20 VA phan vi do rong Bollinger 30 <= 50; ADX < 25 nen khong the la trend; ATR percentile 45 < 90. Nen dong: close dao dong quanh 3000 (bien do +-3).",
+      "closedCandles": [
+        {
+          "ts": 1700000000000,
+          "o": 2993,
+          "h": 3000,
+          "l": 2996,
+          "c": 2998,
+          "volume": 100
+        },
+        {
+          "ts": 1700003600000,
+          "o": 2998,
+          "h": 3004,
+          "l": 3000,
+          "c": 3002,
+          "volume": 100
+        },
+        {
+          "ts": 1700007200000,
+          "o": 3002,
+          "h": 3001,
+          "l": 2997,
+          "c": 2999,
+          "volume": 100
+        },
+        {
+          "ts": 1700010800000,
+          "o": 2999,
+          "h": 3005,
+          "l": 3001,
+          "c": 3003,
+          "volume": 100
+        },
+        {
+          "ts": 1700014400000,
+          "o": 3003,
+          "h": 3002,
+          "l": 2998,
+          "c": 3000,
+          "volume": 100
+        },
+        {
+          "ts": 1700018000000,
+          "o": 3000,
+          "h": 3004,
+          "l": 3000,
+          "c": 3002,
+          "volume": 100
+        },
+        {
+          "ts": 1700021600000,
+          "o": 3002,
+          "h": 3001,
+          "l": 2997,
+          "c": 2999,
+          "volume": 100
+        },
+        {
+          "ts": 1700025200000,
+          "o": 2999,
+          "h": 3003,
+          "l": 2999,
+          "c": 3001,
+          "volume": 100
+        },
+        {
+          "ts": 1700028800000,
+          "o": 3001,
+          "h": 3002,
+          "l": 2998,
+          "c": 3000,
+          "volume": 100
+        },
+        {
+          "ts": 1700032400000,
+          "o": 3000,
+          "h": 3002,
+          "l": 2998,
+          "c": 3000,
+          "volume": 100
+        }
+      ],
+      "input": {
+        "close": 3000,
+        "ema50": 2995,
+        "ema200": 2990,
+        "adx14": 15,
+        "diPlus": 20,
+        "diMinus": 18,
+        "atrPercentile": 45,
+        "bollingerBandwidthPercentile": 30,
+        "spread": null,
+        "atr14": 6
+      }
+    },
+    {
+      "id": "high_volatility_atr",
+      "expectedRegime": "HIGH_VOLATILITY",
+      "method": "Chi kich bang ATR: phan vi ATR14 = 91 >= 90. Khong thoa trend (ADX 18 < 25) de chac rang HIGH_VOLATILITY den tu ATR, khong phai tu dieu kien trend. Nen dong: close nhieu, bien do lon (+-15).",
+      "closedCandles": [
+        {
+          "ts": 1700000000000,
+          "o": 3005,
+          "h": 3014,
+          "l": 3006,
+          "c": 3010,
+          "volume": 100
+        },
+        {
+          "ts": 1700003600000,
+          "o": 3010,
+          "h": 3009,
+          "l": 3001,
+          "c": 3005,
+          "volume": 100
+        },
+        {
+          "ts": 1700007200000,
+          "o": 3005,
+          "h": 3019,
+          "l": 3011,
+          "c": 3015,
+          "volume": 100
+        },
+        {
+          "ts": 1700010800000,
+          "o": 3015,
+          "h": 3004,
+          "l": 2996,
+          "c": 3000,
+          "volume": 100
+        },
+        {
+          "ts": 1700014400000,
+          "o": 3000,
+          "h": 2999,
+          "l": 2991,
+          "c": 2995,
+          "volume": 100
+        },
+        {
+          "ts": 1700018000000,
+          "o": 2995,
+          "h": 3012,
+          "l": 3004,
+          "c": 3008,
+          "volume": 100
+        },
+        {
+          "ts": 1700021600000,
+          "o": 3008,
+          "h": 2996,
+          "l": 2988,
+          "c": 2992,
+          "volume": 100
+        },
+        {
+          "ts": 1700025200000,
+          "o": 2992,
+          "h": 3006,
+          "l": 2998,
+          "c": 3002,
+          "volume": 100
+        },
+        {
+          "ts": 1700028800000,
+          "o": 3002,
+          "h": 2992,
+          "l": 2984,
+          "c": 2988,
+          "volume": 100
+        },
+        {
+          "ts": 1700032400000,
+          "o": 2988,
+          "h": 2994,
+          "l": 2986,
+          "c": 2990,
+          "volume": 100
+        }
+      ],
+      "input": {
+        "close": 2990,
+        "ema50": 3000,
+        "ema200": 3010,
+        "adx14": 18,
+        "diPlus": 16,
+        "diMinus": 20,
+        "atrPercentile": 91,
+        "bollingerBandwidthPercentile": 40,
+        "spread": null,
+        "atr14": 6
+      }
+    },
+    {
+      "id": "uncertain",
+      "expectedRegime": "UNCERTAIN",
+      "method": "Khong khop truong hop nao: ADX 22 (khong >= 25 cho trend, khong < 20 cho range), phan vi Bollinger 65 > 50, ATR percentile 55 < 90, spread null. Nen dong: close dao dong hep quanh 3000.",
+      "closedCandles": [
+        {
+          "ts": 1700000000000,
+          "o": 2996,
+          "h": 3003,
+          "l": 2999,
+          "c": 3001,
+          "volume": 100
+        },
+        {
+          "ts": 1700003600000,
+          "o": 3001,
+          "h": 3001,
+          "l": 2997,
+          "c": 2999,
+          "volume": 100
+        },
+        {
+          "ts": 1700007200000,
+          "o": 2999,
+          "h": 3004,
+          "l": 3000,
+          "c": 3002,
+          "volume": 100
+        },
+        {
+          "ts": 1700010800000,
+          "o": 3002,
+          "h": 3002,
+          "l": 2998,
+          "c": 3000,
+          "volume": 100
+        },
+        {
+          "ts": 1700014400000,
+          "o": 3000,
+          "h": 3000,
+          "l": 2996,
+          "c": 2998,
+          "volume": 100
+        },
+        {
+          "ts": 1700018000000,
+          "o": 2998,
+          "h": 3003,
+          "l": 2999,
+          "c": 3001,
+          "volume": 100
+        },
+        {
+          "ts": 1700021600000,
+          "o": 3001,
+          "h": 3001,
+          "l": 2997,
+          "c": 2999,
+          "volume": 100
+        },
+        {
+          "ts": 1700025200000,
+          "o": 2999,
+          "h": 3002,
+          "l": 2998,
+          "c": 3000,
+          "volume": 100
+        },
+        {
+          "ts": 1700028800000,
+          "o": 3000,
+          "h": 3004,
+          "l": 3000,
+          "c": 3002,
+          "volume": 100
+        },
+        {
+          "ts": 1700032400000,
+          "o": 3002,
+          "h": 3002,
+          "l": 2998,
+          "c": 3000,
+          "volume": 100
+        }
+      ],
+      "input": {
+        "close": 3000,
+        "ema50": 2995,
+        "ema200": 2990,
+        "adx14": 22,
+        "diPlus": 20,
+        "diMinus": 18,
+        "atrPercentile": 55,
+        "bollingerBandwidthPercentile": 65,
+        "spread": null,
+        "atr14": 6
+      }
+    },
+    {
+      "id": "high_volatility_priority",
+      "expectedRegime": "HIGH_VOLATILITY",
+      "method": "UU TIEN: vua thoa UPTREND (EMA50 3030 > EMA200 2990, close 3055 > EMA50, ADX 35 >= 25, +DI 30 > -DI 12) vua co phan vi ATR14 = 95 >= 90 -> HIGH_VOLATILITY thang (detector xet HIGH_VOLATILITY truoc). Nen dong: close tang deu 5 USD/nen (3010 -> 3055).",
+      "closedCandles": [
+        {
+          "ts": 1700000000000,
+          "o": 3005,
+          "h": 3013,
+          "l": 3008,
+          "c": 3010,
+          "volume": 100
+        },
+        {
+          "ts": 1700003600000,
+          "o": 3010,
+          "h": 3018,
+          "l": 3013,
+          "c": 3015,
+          "volume": 100
+        },
+        {
+          "ts": 1700007200000,
+          "o": 3015,
+          "h": 3023,
+          "l": 3018,
+          "c": 3020,
+          "volume": 100
+        },
+        {
+          "ts": 1700010800000,
+          "o": 3020,
+          "h": 3028,
+          "l": 3023,
+          "c": 3025,
+          "volume": 100
+        },
+        {
+          "ts": 1700014400000,
+          "o": 3025,
+          "h": 3033,
+          "l": 3028,
+          "c": 3030,
+          "volume": 100
+        },
+        {
+          "ts": 1700018000000,
+          "o": 3030,
+          "h": 3038,
+          "l": 3033,
+          "c": 3035,
+          "volume": 100
+        },
+        {
+          "ts": 1700021600000,
+          "o": 3035,
+          "h": 3043,
+          "l": 3038,
+          "c": 3040,
+          "volume": 100
+        },
+        {
+          "ts": 1700025200000,
+          "o": 3040,
+          "h": 3048,
+          "l": 3043,
+          "c": 3045,
+          "volume": 100
+        },
+        {
+          "ts": 1700028800000,
+          "o": 3045,
+          "h": 3053,
+          "l": 3048,
+          "c": 3050,
+          "volume": 100
+        },
+        {
+          "ts": 1700032400000,
+          "o": 3050,
+          "h": 3058,
+          "l": 3053,
+          "c": 3055,
+          "volume": 100
+        }
+      ],
+      "input": {
+        "close": 3055,
+        "ema50": 3030,
+        "ema200": 2990,
+        "adx14": 35,
+        "diPlus": 30,
+        "diMinus": 12,
+        "atrPercentile": 95,
+        "bollingerBandwidthPercentile": 40,
+        "spread": null,
+        "atr14": 6
+      }
+    }
+  ]
+}

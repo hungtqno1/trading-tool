@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CONTRACT_SPEC_MAX_AGE_MS,
   isContractSpecFresh,
+  isSpecConfirmedForSizing,
   isValidContractSpec,
   parseContractSpec,
+  presetContractSpec,
   usableContractSpec,
   type ContractSpec,
 } from "./index.js";
@@ -168,5 +170,67 @@ describe("isContractSpecFresh / usableContractSpec — V11-1", () => {
         NOW,
       ),
     ).toBeNull();
+  });
+});
+
+const PRESET_NOW = 1_700_000_000_000;
+
+describe("presetContractSpec / isSpecConfirmedForSizing — V11-4b §8 (D-60, D-20)", () => {
+  it("preset XAUUSD dung so lieu mau D-60, chua xac nhan", () => {
+    const preset = presetContractSpec("XAUUSD", PRESET_NOW);
+    expect(preset).not.toBeNull();
+    expect(preset?.contractSize).toBe(100);
+    expect(preset?.tickSize).toBe(0.01);
+    expect(preset?.tickValue).toBe(1);
+    expect(preset?.volumeMin).toBe(0.01);
+    expect(preset?.volumeStep).toBe(0.01);
+    expect(preset?.volumeMax).toBe(10);
+    expect(preset?.quoteCurrency).toBe("USD");
+    expect(preset?.accountCurrency).toBe("USD");
+    expect(preset?.source).toBe("preset");
+    expect(preset?.verifiedByUser).toBe(false);
+    expect(preset?.fetchedAt).toBe(PRESET_NOW);
+    expect(isValidContractSpec(preset)).toBe(true);
+  });
+
+  it("preset XAGUSD: contract 5.000 oz, tick value 5 USD", () => {
+    const preset = presetContractSpec("XAGUSD", PRESET_NOW);
+    expect(preset?.contractSize).toBe(5000);
+    expect(preset?.tickValue).toBe(5);
+    expect(preset?.source).toBe("preset");
+    expect(preset?.verifiedByUser).toBe(false);
+  });
+
+  it("khong co preset cho crypto (BTC/ETH) — nhap tay qua form (O-V11-4b-1)", () => {
+    expect(presetContractSpec("BTCUSDT", PRESET_NOW)).toBeNull();
+    expect(presetContractSpec("ETHUSDT", PRESET_NOW)).toBeNull();
+  });
+
+  it("preset chua xac nhan -> KHONG dung de tinh size (D-20 SPEC_MISSING)", () => {
+    const preset = presetContractSpec("XAUUSD", PRESET_NOW);
+    expect(isSpecConfirmedForSizing(preset, DEFAULT_CONTRACT_SPEC_MAX_AGE_MS, PRESET_NOW)).toBe(
+      false,
+    );
+  });
+
+  it("preset sau khi user xac nhan + con han -> dung de tinh size", () => {
+    const preset = presetContractSpec("XAUUSD", PRESET_NOW);
+    if (preset === null) throw new Error("preset XAUUSD phai ton tai");
+    const confirmed = { ...preset, verifiedByUser: true };
+    expect(isValidContractSpec(confirmed)).toBe(true);
+    expect(isSpecConfirmedForSizing(confirmed, DEFAULT_CONTRACT_SPEC_MAX_AGE_MS, PRESET_NOW)).toBe(
+      true,
+    );
+  });
+
+  it("spec da xac nhan nhung het han 7 ngay -> khong dung de tinh size", () => {
+    const preset = presetContractSpec("XAUUSD", PRESET_NOW);
+    if (preset === null) throw new Error("preset XAUUSD phai ton tai");
+    const confirmed = { ...preset, verifiedByUser: true };
+    const old = PRESET_NOW + 8 * 24 * 3_600_000;
+    expect(isSpecConfirmedForSizing(confirmed, DEFAULT_CONTRACT_SPEC_MAX_AGE_MS, old)).toBe(false);
+    expect(isSpecConfirmedForSizing(null, DEFAULT_CONTRACT_SPEC_MAX_AGE_MS, PRESET_NOW)).toBe(
+      false,
+    );
   });
 });

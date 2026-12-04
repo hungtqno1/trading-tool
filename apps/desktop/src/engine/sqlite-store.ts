@@ -3,13 +3,17 @@ import {
   InMemoryCandleStore,
   InMemoryContractSpecStore,
   InMemoryCreditUsageStore,
+  InMemoryDecisionEventsStore,
   InMemoryDiagnosticEventsStore,
   InMemoryHtfStore,
+  InMemoryRiskAccountStore,
   SqlJsCandleStore,
   SqlJsContractSpecStore,
   SqlJsCreditUsageStore,
+  SqlJsDecisionEventsStore,
   SqlJsDiagnosticEventsStore,
   SqlJsHtfStore,
+  SqlJsRiskAccountStore,
   createSqlJsDb,
   loadSqlJs,
   migrateToLatest,
@@ -18,10 +22,12 @@ import {
   type CandleStore,
   type ContractSpecStore,
   type CreditUsageStore,
+  type DecisionEventsStore,
   type DiagnosticEventsStore,
   type HtfCandleStore,
   type HtfTimeframe,
   type LoadSqlJsOptions,
+  type RiskAccountStore,
   type SqlJsDb,
   type SqlJsStatic,
 } from "@goldpulse/core";
@@ -136,6 +142,10 @@ export interface DesktopStorage {
   creditUsage: CreditUsageStore;
   /** Kho su kien chan doan (hotfix WS §5.2, migration v4) — SQLite hoac bo nho. */
   diagnosticEvents: DiagnosticEventsStore;
+  /** Kho decision_events + trade_plans (V11-4b §6, migration v5) — SQLite hoac bo nho. */
+  decisionEvents: DecisionEventsStore;
+  /** Kho risk_accounts + risk_config_log (V11-4b §6, migration v5) — SQLite hoac bo nho. */
+  riskAccounts: RiskAccountStore;
   alertLog: AlertLog;
   /** Kho lenh/vi the/journal/risk (GD8) — SQLite hoac bo nho. */
   execution: ExecutionStore;
@@ -177,6 +187,8 @@ function memoryStorage(note: string): DesktopStorage {
     contractSpecs: new InMemoryContractSpecStore(),
     creditUsage: new InMemoryCreditUsageStore(),
     diagnosticEvents: new InMemoryDiagnosticEventsStore(),
+    decisionEvents: new InMemoryDecisionEventsStore(),
+    riskAccounts: new InMemoryRiskAccountStore(),
     alertLog: new AlertLog(),
     execution: new MemoryExecutionLog(),
     killSwitchStore: new MemoryKillSwitchStore(),
@@ -239,6 +251,8 @@ export async function openDesktopStorage(
       contractSpecs: new SqlJsContractSpecStore(candles),
       creditUsage: new SqlJsCreditUsageStore(candles),
       diagnosticEvents: new SqlJsDiagnosticEventsStore(db),
+      decisionEvents: new SqlJsDecisionEventsStore(candles),
+      riskAccounts: new SqlJsRiskAccountStore(candles),
       alertLog,
       execution: new SqlJsExecutionLog(db),
       killSwitchStore: new SqlKillSwitchStore(db),

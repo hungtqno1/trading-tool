@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { FROZEN_OPEN_RUN_MIN, filterWeekendFillerCandles } from "./weekend-filler.js";
+import {
+  FROZEN_OPEN_RUN_MIN,
+  filterWeekendFillerCandles,
+  isWeekendFillerCandle,
+} from "./weekend-filler.js";
 import type { Candle } from "./types.js";
 
 const FIXTURES = fileURLToPath(new URL("../../../fixtures/", import.meta.url));
@@ -168,5 +172,53 @@ describe("filterWeekendFillerCandles", () => {
     const { kept, dropped } = filterWeekendFillerCandles("XAUUSD", weekend);
     expect(kept).toHaveLength(240);
     expect(dropped).toHaveLength(0);
+  });
+});
+
+describe("isWeekendFillerCandle — M-01 (V11-4b §7.2)", () => {
+  const H1 = 3_600_000;
+  const D1 = 86_400_000;
+  // Thu Bay 28/11/2026 00:00 UTC — trong cua so dong cua.
+  const SAT_00 = Date.UTC(2026, 10, 28, 0, 0, 0);
+  // Thu Sau 27/11/2026 21:00 UTC — nen H1 21:00-22:00 choi giua 2 cua so.
+  const FRI_21 = Date.UTC(2026, 10, 27, 21, 0, 0);
+  // Thu Sau 27/11/2026 22:00 UTC — bat dau cua so dong cua.
+  const FRI_22 = Date.UTC(2026, 10, 27, 22, 0, 0);
+  // Chu nhat 29/11/2026 21:00 UTC — nen H1 21:00-22:00 choi giua 2 cua so.
+  const SUN_21 = Date.UTC(2026, 10, 29, 21, 0, 0);
+
+  it("nen H1 thu Bay 00:00 UTC (vang) -> filler -> loai", () => {
+    expect(isWeekendFillerCandle("XAUUSD", SAT_00, H1)).toBe(true);
+    expect(isWeekendFillerCandle("XAGUSD", SAT_00, H1)).toBe(true);
+  });
+
+  it("nen H1 thu Sau 21:00 UTC (choi giua, co 1 gio giao dich that) -> giu", () => {
+    expect(isWeekendFillerCandle("XAUUSD", FRI_21, H1)).toBe(false);
+  });
+
+  it("nen H1 thu Sau 22:00 UTC (toan bo trong cua so dong) -> loai", () => {
+    expect(isWeekendFillerCandle("XAUUSD", FRI_22, H1)).toBe(true);
+  });
+
+  it("nen H1 Chu nhat 21:00 UTC (ket thuc dung luc mo cua lai 22:00, khong co gio giao dich that) -> loai", () => {
+    expect(isWeekendFillerCandle("XAUUSD", SUN_21, H1)).toBe(true);
+  });
+
+  it("nen D1 thu Bay (toan bo trong cua so dong) -> loai", () => {
+    expect(isWeekendFillerCandle("XAUUSD", SAT_00, D1)).toBe(true);
+  });
+
+  it("nen D1 thu Sau 00:00 (chua ca ngay giao dich) -> giu", () => {
+    expect(isWeekendFillerCandle("XAUUSD", Date.UTC(2026, 10, 27, 0, 0, 0), D1)).toBe(false);
+  });
+
+  it("crypto 24/7: nen H1 BTC thu Bay -> giu (khong loc)", () => {
+    expect(isWeekendFillerCandle("BTCUSDT", SAT_00, H1)).toBe(false);
+    expect(isWeekendFillerCandle("ETHUSDT", SAT_00, D1)).toBe(false);
+  });
+
+  it("tfMs <= 0 hoac khong huu han -> khong phai filler", () => {
+    expect(isWeekendFillerCandle("XAUUSD", SAT_00, 0)).toBe(false);
+    expect(isWeekendFillerCandle("XAUUSD", SAT_00, Number.NaN)).toBe(false);
   });
 });

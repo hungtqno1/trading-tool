@@ -35,11 +35,19 @@ export function createIndicatorEngine(
   /** Checksum tren cac nen da dong da commit (de phat hien patch/thay lich su). */
   let prefixChecksum = 0;
 
+  /**
+   * Hash lăn tren cac nen da dong (V11-4b, hieu nang): int32 overflow
+   * (Math.imul + |0) thay cho `% 4294967291` — `%` tren double la
+   * runtime call dat, goi 2 lan / advance tren toan bo lich su. Hash
+   * chi dung de so sanh bang nhau trong phien (phat hien lich su bi
+   * sua) nen dang int32 la du; gia tri cu the khong co y nghia ben
+   * ngoai (khong luu tru, khong so sanh xuyen phien).
+   */
   function checksumOf(candles: readonly Candle[], throughTs: number): number {
     let h = 0;
     for (const c of candles) {
       if (!c.closed || c.ts > throughTs) continue;
-      h = (h * 31 + c.ts + Math.round(c.c * 1e4)) % 4294967291;
+      h = (Math.imul(h, 31) + c.ts + Math.round(c.c * 1e4)) | 0;
     }
     return h;
   }

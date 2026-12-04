@@ -1,7 +1,10 @@
 {
   "dependencies": {
     "@goldpulse/core": "workspace:*",
-    "@goldpulse/regime": "workspace:*"
+    "@goldpulse/indicators": "workspace:*",
+    "@goldpulse/mtf": "workspace:*",
+    "@goldpulse/regime": "workspace:*",
+    "@goldpulse/risk": "workspace:*"
   },
   "description": "Contract Decision v1.1 (V11-0): kieu Decision/ScoreBreakdown/DecisionSnapshot + validate StrategyConfig (trong so tong 100). Chi kieu + validate, khong scoring/gate/giai thich (V11-4).",
   "main": "./src/index.ts",

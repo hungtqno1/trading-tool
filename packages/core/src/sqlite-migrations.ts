@@ -44,10 +44,17 @@ import type { SqlJsDb } from "./sqlite-db.js";
  * VA CHAM: thiet ke V11-4b (§11) da dang ky v4 cho risk_accounts
  * + risk_config_log — hotfix di truoc nen lay v4, V11-4b doi sang
  * v5 khi code (R3 da ghi chu vao file thiet ke V11-4b).
+ *
+ * V11-4b (ADR-0049 §6): migration v5 — bang risk_accounts
+ * (source TEXT PK, capital_usd, peak_equity_usd, updated_at) +
+ * risk_config_log (ghi lai moi lan doi risk_account_source hoac
+ * gioi han — D-59). risk_config_log them cot id TEXT PRIMARY KEY
+ * (thiet ke chi liet ke ts/kind/old_value/new_value/note — id
+ * theo mau cac bang log khac: risk_events, order_events).
  */
 
-/** Version schema moi nhat ma code nay biet (hotfix WS: G1 + V2 + V3 + V4). */
-export const LATEST_SCHEMA_VERSION = 4;
+/** Version schema moi nhat ma code nay biet (V11-4b: G1 + V2 + V3 + V4 + V5). */
+export const LATEST_SCHEMA_VERSION = 5;
 
 /** Version cua migration G1 (7 bang §G1). */
 export const G1_SCHEMA_VERSION = 1;
@@ -61,6 +68,9 @@ export const V3_SCHEMA_VERSION = 3;
 /** Version cua migration V4 (1 bang hotfix WS §5.2 — diagnostic_events). */
 export const V4_SCHEMA_VERSION = 4;
 
+/** Version cua migration V5 (2 bang V11-4b §6 — risk_accounts + risk_config_log). */
+export const V5_SCHEMA_VERSION = 5;
+
 /** Ten 2 bang V2 — dung de kiem tra su ton tai sau migration (R7). */
 export const V2_TABLES: readonly string[] = ["candles_htf", "contract_specs"];
 
@@ -69,6 +79,9 @@ export const V3_TABLES: readonly string[] = ["credit_usage_daily"];
 
 /** Ten bang V4 — dung de kiem tra su ton tai sau migration (R7). */
 export const V4_TABLES: readonly string[] = ["diagnostic_events"];
+
+/** Ten 2 bang V5 — dung de kiem tra su ton tai sau migration (R7). */
+export const V5_TABLES: readonly string[] = ["risk_accounts", "risk_config_log"];
 
 /** Ten 7 bang G1 — dung de kiem tra su ton tai sau migration (R7 M-01). */
 export const G1_TABLES: readonly string[] = [
@@ -91,6 +104,50 @@ export interface SchemaMigration {
   /** DDL ve version truoc (chi drop bang/index cua migration nay). */
   down: string;
 }
+
+/**
+ * DDL bang decision_events (G1) — NGUON THAT DUY NHAT.
+ * sqlite-candle-store.ts import hang nay cho ensureDecisionEventsSchema(),
+ * KHONG copy DDL lan nua (thiet ke §1.4). G1_MIGRATION.up noi chuoi nay
+ * (van ban SQL giong het DDL goc).
+ */
+export const DECISION_EVENTS_SCHEMA = `CREATE TABLE IF NOT EXISTS decision_events (
+  id TEXT PRIMARY KEY,
+  symbol TEXT NOT NULL,
+  timeframe TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  decision TEXT NOT NULL,
+  buy_score REAL NOT NULL,
+  sell_score REAL NOT NULL,
+  regime TEXT NOT NULL,
+  reasons_json TEXT NOT NULL,
+  strategy_version TEXT NOT NULL,
+  data_snapshot_id TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_decision_events_symbol_ts ON decision_events (symbol, ts);
+`;
+
+/**
+ * DDL bang trade_plans (G1) — NGUON THAT DUY NHAT (xem DECISION_EVENTS_SCHEMA).
+ * Luu y: bang G1 khong co cot side/invalidation/strategyVersion — cac
+ * truong nay duoc dong goi vao entry_json (JSON {price, side,
+ * invalidation, strategyVersion}) o lop store (xem decision-events-store.ts).
+ */
+export const TRADE_PLANS_SCHEMA = `CREATE TABLE IF NOT EXISTS trade_plans (
+  id TEXT PRIMARY KEY,
+  decision_id TEXT NOT NULL,
+  entry_json TEXT NOT NULL,
+  sl REAL,
+  tp1 REAL,
+  tp2 REAL,
+  rr REAL,
+  risk_amount REAL,
+  size REAL,
+  expiry INTEGER,
+  assumptions_json TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_trade_plans_decision_id ON trade_plans (decision_id);
+`;
 
 /**
  * Migration v1 — 7 bang G1 (doc v1.1 §G1, bang 10).
@@ -131,35 +188,7 @@ CREATE TABLE IF NOT EXISTS strategy_configs (
   enabled INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS decision_events (
-  id TEXT PRIMARY KEY,
-  symbol TEXT NOT NULL,
-  timeframe TEXT NOT NULL,
-  ts INTEGER NOT NULL,
-  decision TEXT NOT NULL,
-  buy_score REAL NOT NULL,
-  sell_score REAL NOT NULL,
-  regime TEXT NOT NULL,
-  reasons_json TEXT NOT NULL,
-  strategy_version TEXT NOT NULL,
-  data_snapshot_id TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_decision_events_symbol_ts ON decision_events (symbol, ts);
-CREATE TABLE IF NOT EXISTS trade_plans (
-  id TEXT PRIMARY KEY,
-  decision_id TEXT NOT NULL,
-  entry_json TEXT NOT NULL,
-  sl REAL,
-  tp1 REAL,
-  tp2 REAL,
-  rr REAL,
-  risk_amount REAL,
-  size REAL,
-  expiry INTEGER,
-  assumptions_json TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_trade_plans_decision_id ON trade_plans (decision_id);
-CREATE TABLE IF NOT EXISTS paper_trades (
+${DECISION_EVENTS_SCHEMA}${TRADE_PLANS_SCHEMA}CREATE TABLE IF NOT EXISTS paper_trades (
   id TEXT PRIMARY KEY,
   plan_id TEXT,
   symbol TEXT NOT NULL,
@@ -336,12 +365,54 @@ DROP TABLE IF EXISTS diagnostic_events;
 `,
 };
 
-/** Danh sach migration theo thu tu version tang dan (G1 roi V2 roi V3 roi V4). */
+/**
+ * DDL 2 bang V11-4b §6 — NGUON THAT DUY NHAT.
+ * - risk_accounts: 1 dong / nguon tai khoan rui ro (paper/manual/mt5/
+ *   none — chi luu von + dinh von; chon nguon nao luu o app settings).
+ * - risk_config_log: ghi lai moi lan doi risk_account_source hoac gioi
+ *   han (D-59): ts, kind, old_value, new_value, note (+ id PK theo mau
+ *   cac bang log khac). Khong cot nao chua key/secret/token.
+ */
+export const RISK_ACCOUNTS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS risk_accounts (
+  source TEXT PRIMARY KEY,
+  capital_usd REAL NOT NULL,
+  peak_equity_usd REAL NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS risk_config_log (
+  id TEXT PRIMARY KEY,
+  ts INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  old_value TEXT,
+  new_value TEXT,
+  note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_risk_config_log_ts ON risk_config_log (ts);
+`;
+
+/**
+ * Migration v5 — 2 bang V11-4b (thiet ke R3 V11-4b §6).
+ * down chi drop bang moi — khong dong vao bang cu (G1/V2/V3/V4,
+ * candles_m1, alert_events, bang GD8).
+ */
+export const V5_MIGRATION: SchemaMigration = {
+  version: 5,
+  name: "v11-4b-risk-accounts",
+  up: RISK_ACCOUNTS_SCHEMA,
+  down: `
+DROP TABLE IF EXISTS risk_config_log;
+DROP TABLE IF EXISTS risk_accounts;
+`,
+};
+
+/** Danh sach migration theo thu tu version tang dan (G1 roi V2 roi V3 roi V4 roi V5). */
 export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   G1_MIGRATION,
   V2_MIGRATION,
   V3_MIGRATION,
   V4_MIGRATION,
+  V5_MIGRATION,
 ];
 
 export interface MigrationResult {

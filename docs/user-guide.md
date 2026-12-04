@@ -23,6 +23,7 @@
 13. [System tray](#13-system-tray)
 14. [Keyboard shortcuts](#14-keyboard-shortcuts)
 15. [Troubleshooting](#15-troubleshooting)
+16. [Decision Engine (v1.2 — internal trial)](#16-decision-engine-v12--internal-trial)
 
 ## 1. Install
 
@@ -229,7 +230,7 @@ Enter a target price, pick a direction (Up/Down) and channels, then click
 In the **Alerts** tab of the right panel, create a rule from the built-in
 presets:
 
-- **Trend + Momentum — BUY / SELL** (sample preset).
+- **Trend + Momentum — Up / Down** (sample preset).
 - **Price alert** (touch a price level).
 - **Custom** (indicator conditions, e.g. RSI crossing a threshold, price
   crossing an MA…).
@@ -416,6 +417,95 @@ Shortcuts do nothing while you are typing in an input field.
   time.
 
 ---
+
+## 16. Decision Engine (v1.2 — internal trial)
+
+> This feature is only available in the **internal trial build**
+> (Founder + named testers). A wide release needs a lawyer opinion +
+> Founder approval to enable signals. **Not investment advice.**
+
+The **Decision** tab in the right panel shows the Decision Engine's
+decision for the selected symbol, in this order: **decision → score
+breakdown → Trade Plan → risk account → data**.
+
+### What a decision means
+
+- **BUY / SELL**: the conditions currently agree in that direction.
+- **WAIT**: not enough conditions for a setup yet — the score is below
+  threshold, more data is awaited, or a check gate blocked the setup.
+- **Early setup (PRE)**: a candidate appears before the candle closes
+  (up to 60 seconds) — **not an order**. At the close, the system
+  recomputes from the closing price: still qualifying → **Confirmed**;
+  otherwise → **Cancelled** with a reason (score drop, bad data, R:R
+  failed, multi-timeframe conflict, …).
+- Cancelling a setup **does not mean you lost a trade** — it means the
+  setup no longer qualifies.
+
+### The score
+
+- The score is **how much the signal conditions agree, not a win
+  probability**. Example: **81.2 is the fit score of the buy
+  conditions — not an 81.2% win rate.** It is normalized over the
+  groups that have data (in this example without the Volume group), not
+  on a full 100-point scale.
+- Thresholds: score ≥ 75 and a gap ≥ 15 to become a candidate. The
+  system keeps a candidate while the score oscillates around the
+  threshold (it is only cancelled below 70 or when the gap falls below
+  10).
+- Volume group: gold has no real volume, so this group is **not
+  available — it is not counted in the score**. When the entry
+  timeframe is rising, the SELL score is capped at 60 (the system does
+  not trade against the trend by default).
+- Per-group score details are only shown on the **Pro Full** plan; Free
+  only sees the total score + the excluded groups.
+
+### Trade Plan
+
+When a setup exists, the panel shows **Entry / Stop loss (SL) / Take
+profit (TP1, TP2) / R:R / Position size / Risk amount** and the expiry
+time.
+
+- SL = the setup's invalidation level ∓ 0.5×ATR; without such a level
+  it uses entry ∓ 1.5×ATR (marked "ATR fallback"). TP1 = the nearest
+  resistance / support; TP2 = entry ± 2×(TP1 − entry). R:R is checked
+  at **confirmation** (threshold 1.5); the early alert still shows the
+  true R:R even when it is below 1.5.
+- **No confirmed contract specs** → position size and risk amount show
+  "—" (no invented numbers). Click **Enter specs**, enter the values
+  from your broker and tick "I checked these against my broker" to see
+  the size. Sample specs are labelled **"Sample — check against your
+  broker"** and are not confirmed until you tick.
+- Costs: when there is no spread data, **no spread is added** (stated in
+  the plan); the trading fee is 0 in v1.x (no fee model yet).
+
+### Risk account
+
+- Choose the source in **Settings → Risk & Paper Orders → Risk
+  account**: **Paper Trading (simulated)** (default, simulated capital
+  10,000 USD), **Self-reported** (you enter capital + record real
+  trades in the Journal), or **Not selected** (the daily loss limit is
+  not applied). MT5 is only available in v2.0.
+- Limits: risk per trade **0.5%** (Paper/beginner), daily loss **2%**,
+  total open risk **2%**, maximum drawdown **10%** from the equity
+  peak. Hitting a limit → no new setups until the reset at 00:00
+  Vietnam time or until you change the configuration.
+- **Self-reported** means GoldPulse only knows what you record
+  yourself. If you forget to record a real trade, the daily loss limit
+  and total open risk may be understated — record every trade before
+  trusting these limits.
+- Risk limits are only **enforced on the Pro Full** plan; on Free they
+  are shown, not enforced. Changing the account source resets the
+  day's counters and is logged.
+
+### Data needed for Decision to run
+
+- The entry timeframe needs **≥ 200 closed candles**; higher
+  timeframes (H1/H4/D1) need **≥ 600 closed candles** each. Not enough
+  → the panel shows "INSUFFICIENT DATA — not enough candles to score" with a reason (like WAIT).
+  Gold weekend-filler candles (Friday 22:00 UTC → Sunday 22:00 UTC)
+  are filtered out before computing.
+- Computation runs every second on your machine; no data is sent
+  anywhere.
 
 _GoldPulse Desktop v0.1.0 — Phase 6. Design document: see the project's
 20-page design file. For any key/account questions, re-read section 3 —
