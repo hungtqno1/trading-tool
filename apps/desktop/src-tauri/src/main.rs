@@ -436,7 +436,10 @@ fn main() {
             {
                 tray_builder = tray_builder.icon(icon);
             } else if let Some(icon) = app.default_window_icon() {
-                tray_builder = tray_builder.icon(icon.clone());
+                // C-01 (R7 QC PR #27): icon.clone() tren &Image tra &Image,
+                // nhung TrayIconBuilder::icon() can Image owned (E0308) —
+                // phai clone gia tri: (*icon).clone().
+                tray_builder = tray_builder.icon((*icon).clone());
             }
             let _tray = tray_builder
                 .on_menu_event(|app, event| match event.id().as_ref() {
