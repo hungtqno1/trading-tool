@@ -1,13 +1,17 @@
 # ADR-0053 — V11-5: Backtest nâng cao, Paper Trading, Journal, Scanner
 
-> **Trạng thái:** bản nháp — ghi các quyết định của PR1 (bước 1–2: cost model +
-> fill model, TC-21/TC-22), PR2 (bước 3–4: metrics K1, fingerprint TC-23,
-> OOS/walk-forward, report-store), PR3 (bước 5–6: decision runner TC-24,
-> paper + journal TC-20/TC-28) và PR4 (bước 7: scanner + D-64). ADR đầy đủ
-> (TC-36) bổ sung ở bước 9. Thiết kế: `Thiet-ke-V11-5-Backtest-Paper-Scanner-R3.md`.
-> Nền: main `ff36f8f` (PR3 đã merge PR #34 — C1–C4 giờ là code thật, không
-> còn là hợp đồng trên giấy; thiết kế V11-5 viết trên `7bf749a` nên bảng
-> §0.2 dòng "packages/decision chưa có ScoreCalculator/writer" giờ đã cũ).
+> **Trạng thái:** HOÀN THÀNH V11-5 (PR1–PR5) — TC-36 PASS theo §7.1
+> mới (quyết định Founder (a) 05/12: sửa §7.1, chấp nhận 4 lệch §3.5 đã
+> định lượng — xem mục PR5 fix; 1e-9 KHÔNG nới, KHÔNG bỏ nến).
+> PR1 (bước 1–2: cost model + fill model, TC-21/TC-22), PR2 (bước 3–4:
+> model + fill model, TC-21/TC-22), PR2 (bước 3–4: metrics K1, fingerprint
+> TC-23, OOS/walk-forward, report-store), PR3 (bước 5–6: decision runner
+> TC-24, paper + journal TC-20/TC-28), PR4 (bước 7: scanner + D-64),
+> PR5 (bước 8–9: TC-36 parity + BacktestPanel V2 + worker + docs).
+> Thiết kế: `Thiet-ke-V11-5-Backtest-Paper-Scanner-R3.md`.
+> Nền: main `cb94ab7` (PR4 đã merge PR #35 — C1–C4 là code thật; thiết kế
+> V11-5 viết trên `7bf749a` nên bảng §0.2 dòng "packages/decision chưa có
+> ScoreCalculator/writer" giờ đã cũ).
 
 ## O-V11-5-7 — Vị trí của `cost-model.ts`: `packages/core` (quyết 04/12)
 
@@ -391,9 +395,9 @@ mỏng nối onmessage), `apps/desktop/src/components/ScannerPanel.tsx`
   warm-up 600 nến H4 không bao giờ đạt — scanner sẽ mãi
   INSUFFICIENT_DATA. Cổng warm-up của realtime (`hub.warmupStatus`)
   đếm kho HTF bền (`state.htf`, nạp từ provider history/seed lúc start
-  + tích lũy nến đóng). Scanner dùng **cùng nguồn với realtime**:
-  HTF từ `hub.htfCandles(symbol, "H1"/"H4")`, nến entry từ
-  `hub.candles(symbol, 15)`. Không nới warm-up, không đổi cổng warm-up.
+  - tích lũy nến đóng). Scanner dùng **cùng nguồn với realtime**:
+    HTF từ `hub.htfCandles(symbol, "H1"/"H4")`, nến entry từ
+    `hub.candles(symbol, 15)`. Không nới warm-up, không đổi cổng warm-up.
 - **Kiến trúc:** không có `packages/scanner` — logic thuần ở
   `apps/desktop/src/engine/scanner.ts` (types `ScannerRow` /
   `ScannerSweepResult` / `ScannerDataSource`, `parseScanList`,
@@ -405,15 +409,15 @@ mỏng nối onmessage), `apps/desktop/src/components/ScannerPanel.tsx`
   service không có đường code nào tới provider).
 - **Tính toán tái dùng PR3 y nguyên:** `DecisionIndicatorBuilder`
   (`prepare` → `snapshotAt` nến đóng gần nhất) + `createRealScoreFn()`
-  + `RealDecisionEvaluator` (adapter PR3, mirror `engine.runDecision`)
-  + `createDefaultDecisionConfig("scanner", "Scanner v1.2.0", 0)`
-  (createdAt cố định 0 để config đồng nhất). Mỗi mã 1 evaluator mới
-  (DecisionService mới — không rò trạng thái qua mã khác); 1 lần đánh
-  giá tại nến đóng gần nhất → trạng thái hiện tại (không phát
-  PRE/CONFIRM, không mô phỏng PRE trong nến). Spec = null
-  (SPEC_MISSING — scanner không đặt lệnh, không hiển thị plan size);
-  equity 10.000 / riskPct 0,005 (paper D-2). `volumeKind` từ nến entry
-  đầu tiên (CandleAggregator giữ nguyên từ nến M1 đầu bucket).
+  - `RealDecisionEvaluator` (adapter PR3, mirror `engine.runDecision`)
+  - `createDefaultDecisionConfig("scanner", "Scanner v1.2.0", 0)`
+    (createdAt cố định 0 để config đồng nhất). Mỗi mã 1 evaluator mới
+    (DecisionService mới — không rò trạng thái qua mã khác); 1 lần đánh
+    giá tại nến đóng gần nhất → trạng thái hiện tại (không phát
+    PRE/CONFIRM, không mô phỏng PRE trong nến). Spec = null
+    (SPEC_MISSING — scanner không đặt lệnh, không hiển thị plan size);
+    equity 10.000 / riskPct 0,005 (paper D-2). `volumeKind` từ nến entry
+    đầu tiên (CandleAggregator giữ nguyên từ nến M1 đầu bucket).
 - **Gating (O-V11-5-4):** panel dùng `canUse("scanner.realtime")`
   có sẵn; service cắt cứng theo maxSymbols (Free 0 / Pro 8 / VIP 10 —
   mã vượt giới hạn ghi vào `skippedSymbols` kèm lý do, không quét lặng
@@ -461,10 +465,220 @@ mỏng nối onmessage), `apps/desktop/src/components/ScannerPanel.tsx`
   (chỉ kiểm logic bucket bằng code). Cả 3 chờ hand-check / QC trên bản
   build sau merge.
 
-## Còn bổ sung ở bước 9
+## PR5 — TC-36 parity + BacktestPanel V2 + docs (bước 8–9)
 
-TC-36 parity (§7 — xem lưu ý fixture ở mục PR3 trên),
-BacktestPanel v2 (§10.1), hộp giả định đầy đủ trên panel/CSV + wiring
-report-store vào DesktopStorage, JournalTab cột mới (Fee / Theo plan /
-Quyết định), trường fee Paper Settings, producer đặt lệnh từ plan ở
-Decision Panel (decisionId flow).
+### TC-36 — FAIL (cổng chặn GD5, Critical, KHÔNG nới lỏng)
+
+- Harness: `packages/backtest/src/parity.ts` (`compareParity` thuần +
+  `executeReplay` — replay qua `ReplayEvaluator`, không import
+  DecisionService trực tiếp) + `apps/desktop/src/engine/tc36-parity.test.ts`
+  (TC-36 thật: replay qua `RealReplayEvaluator` — DecisionService thật —
+  vs DecisionBacktestRunner, cùng 1 config object + cùng 1 scoreFn,
+  fixture 45 ngày, entry M5).
+- **Kết quả: FAIL — 4 quyết định lệch / 13.124 nến M5 so khớp; maxBuyScoreDiff
+  = 0, maxSellScoreDiff = 0 (điểm bit-identical trên mọi nến); 5.925 nến có
+  quyết định thật ở cả 2 phía (không vacuous); CONFIRM 3 = 3 ở cả 2 phía.**
+  4 nến lệch: 1795121400000, 1795123800000, 1795124100000, 1795757700000 —
+  cùng mẫu: replay CANCEL/NO_TRADE (lý do RR_FAILED) vs backtest
+  CLOSE/WAIT (lý do BELOW_THRESHOLD), chênh lệch điểm = 0.
+- **Nguyên nhân gốc (đã xác minh bằng test chẩn đoán tạm — đã xóa):** nến
+  1795121400000 có điểm đóng buy=28,24 / sell=70,59. Trong nến, 1 tick
+  (giá L) đẩy sell ≥ 75 (ngưỡng vào) → candidate hình thành → hysteresis
+  giữ ở close (sell 70,59 ≥ ngưỡng giữ 70, diff ≥ 10) → cổng close ở
+  replay PASS → lập plan → R:R < 1,5 → `cancelPre("RR_FAILED")` ghi
+  CANCEL/NO_TRADE; backtest không có candidate → cổng close dùng ngưỡng
+  vào 75 → sell 70,59 < 75 → CLOSE/WAIT (BELOW_THRESHOLD). Cả 4 nến lệch
+  đều có điểm đóng trong vùng hysteresis [70,75) (sell 70,59 ×3,
+  buy 73,24 ×1).
+- Đây là giới hạn §3.5 đã ghi trong thiết kế (backtest không mô phỏng
+  PRE/candidate trong nến) biểu hiện thành lệch quyết định — KHÔNG phải
+  lỗi determinism/warm-up/HTF (điểm bit-identical trên 13.124 nến).
+  **Test để FAIL trung thực — 1e-9 KHÔNG nới, không bỏ nến lệch.**
+  Chẩn đoán ghi trong header comment của `tc36-parity.test.ts`.
+  **R6/R7 quyết hướng xử lý** (vd. sửa §7.1, backtest mô phỏng tick,
+  hoặc đổi gate/service). `packages/decision/*` là READ-ONLY ở PR5 —
+  không sửa phía gây ra trong PR này.
+- Xấp xỉ đã ghi: điểm tick trong replay dùng chỉ báo đóng băng ở nến đóng
+  trước (builder chỉ tính trên nến đóng); realtime thật plausibly lệch
+  tương tự (giá cực trị trong nến là giá thị trường thật) nhưng tập nến
+  lệch chính xác có thể khác khi chỉ báo live.
+- Test phụ M15 (cả 2 phía toàn INSUFFICIENT_DATA) — KHÔNG phải bằng chứng
+  TC-36, chỉ kiểm tính nhất quán.
+- 5 tiền điều kiện R7 (§7): (1) cùng ScoreCalculator — cùng 1 scoreFn;
+  (2) cùng indicator state/warm-up 600 — builder `prepare` dùng chung;
+  (3) cùng HTF căn giờ đóng thật — `CandleAggregator` epoch-aligned;
+  (4) cùng định nghĩa "nến đóng" epoch ms UTC; (5) chỉ so nến đóng
+  (PRE/CANCEL trong nến không so — kind CANCEL vs CLOSE chỉ tính vào
+  thống kê, không tính lệch khi decision giống nhau: kindDiffCount 34,
+  trong đó 30 cùng decision → pass).
+
+### TC-36 — FIX theo §7.1 mới (hướng (a), Founder quyết 05/12)
+
+- **Quyết định:** Founder chọn (a) — sửa §7.1, chấp nhận 4 lệch đã định
+  lượng (4/13.124 M5 = 0,03%, tác động giao dịch = 0), ghi rõ trong báo
+  cáo; KHÔNG nới 1e-9, KHÔNG bỏ nến. Hạn 6/12 giữ nguyên. R3 viết lại
+  §7.1 (thiết kế V11-5 nay 443 dòng) thành quy tắc nghiệm thu chặt
+  (A)/(B); R4 sửa `compareParity`/test theo đúng chữ §7.1 mới (1 PR,
+  cùng draft PR #36, nhánh `v11-5-pr5-tc36-ui`).
+- **Quy tắc mới:** nến KHỚP khi thỏa (A) khớp hoàn toàn (cùng decision +
+  |Δbuy|,|Δsell| ≤ 1e-9) HOẶC (B) lệch §3.5 đã biết — cả 3 đồng thời:
+  (1) điểm khớp trong 1e-9, (2) max(buyScore,sellScore) tại nến đóng ∈
+  [70,75), (3) replay ∈ {NO_TRADE, CANCEL} và backtest ∈ {WAIT, CLOSE}
+  (cả 2 đều không giao dịch). `compareParity` trả
+  `{mismatches, knownDeviations, verdict}` (+ `pass` alias +
+  `stats` giữ nguyên cho bằng chứng); nến thỏa (B) vào
+  `knownDeviations` (kind `"known-deviation"`, đếm + liệt kê ts, quyết
+  định 2 phía, điểm), không fail; verdict PASS khi `mismatches` rỗng.
+  Cấm tuyệt đối: không nới 1e-9; không bỏ nến; không skip/filter (kể cả
+  nến thỏa (B) — vẫn được so và đếm); không mở rộng tập quyết định
+  (B)-3; không dùng (B) cho lệch điểm ((B)-1 thất bại → FAIL ngay).
+- **Kết quả:** TC-36 M5 PASS với `knownDeviations` đúng 4 nến
+  1795121400000, 1795123800000, 1795124100000, 1795757700000 (mỗi nến:
+  replay NO_TRADE/CANCEL vs backtest WAIT/CLOSE, diff điểm = 0);
+  harness in riêng danh sách "lệch §3.5 đã biết" khi pass (đếm + từng
+  nến, không gộp vào mismatches, không giấu). M15 vẫn pass (vacuous có
+  chủ ý, `knownDeviations` rỗng). `packages/decision/*` vẫn READ-ONLY
+  — phía gây ra không sửa, chỉ đổi quy tắc nghiệm thu.
+- **Test unit `parity.test.ts` cover đủ 4 trường hợp §7.3:** (A) pass;
+  (B) pass cả 4 tổ hợp replay × backtest (sell 70,59 ×3 + buy 73,24 ×1);
+  FAIL khi lệch điểm > 1e-9 (cả decision giống nhau lẫn khác nhau —
+  (B)-1 thất bại); FAIL khi cặp quyết định ngoài tập (B)-3 hoặc điểm
+  đóng ngoài [70,75) (60, 75 đúng biên — [70,75) loại 75, 80; biên
+  dưới 70 thuộc vùng → pass (B)).
+
+### L-01/L-02 các PR trước — đóng ở PR5
+
+- **L-01 PR3 (pin số trade M5):** pin trong `tc36-parity.test.ts` — 3
+  trades, pnlMoney −37,48/+106,70/−42,80 (toBeCloseTo 2dp). ĐÓNG.
+- **L-02 PR3 (emaOfSeries):** export `emaOfSeries` từ
+  `packages/backtest/src/decision-indicators.ts` + 8 test tính tay
+  (seed SMA, k=2/(period+1), bước live, EMA20 1..20→10,5 rồi 21→11,5,
+  bỏ null/NaN/Infinity, cửa sổ 200 giá trị, period không hợp lệ).
+  Lưu ý: TC-36 so replay vs backtest (cùng qua builder) nên KHÔNG xác
+  minh độc lập mirror ở engine — test trực tiếp này mới là xác minh. ĐÓNG.
+- **L-02 PR2 (tỉ lệ chia vào fingerprint/báo cáo):** `FILL_MODEL_VERSION
+= "v11.5.0"` ở `packages/backtest/src/fingerprint.ts`;
+  `BacktestConfig` += `splitRatios` (tùy chọn); `BacktestResult` +=
+  `fillModelVersion`, `dataFingerprint` (null khi không có nến),
+  `configFingerprint`, `splitRatios`, `assumptionLines`;
+  `executeBacktest` tính dataFingerprint (M1, symbol+rule timeframe) +
+  configFingerprint (rule subset chỉ các trường defined — `sortedStringify`
+  throw khi gặp `undefined` — + slAtr/tpAtr/costModel/splitRatios/
+  fillModelVersion) + assumptionLines (buildAssumptionLines + dòng chia +
+  dòng fill + disclaimer); decision runner cũng có `fillModelVersion` +
+  dòng giả định. ĐÓNG (cả runner cũ lẫn runner quyết định).
+- **L-01 PR2 (WF PF stddev NaN):** pin hành vi ở `splits.test.ts` — 1 fold
+  toàn thắng (PF = Infinity) → aggregate PF stddev = NaN (hành vi của
+  hàm thuần, đã ghi); lớp hiển thị chặn bằng `formatFinite` → "—" ở
+  BacktestPanel V2. ĐÓNG.
+- **L-02 PR1 (barIndexByTs + comment panel cũ):** handler `alert:confirm`
+  của runner cũ coi barTs lạ là unfilled (trước đây fallback lặng lẽ về
+  bars[0]); comment panel cũ "chưa triển khai trong GD7 (thuộc GD10)" đã
+  xóa trong BacktestPanel V2. ĐÓNG.
+- **L-01 PR1 (hộp giả định):** `toCSV` thêm hàng `fill_model_version`,
+  `data_fingerprint`, `config_fingerprint`, `split_train/validation/oos_pct`,
+  `assumption_1..N` (null → "—"); mới `toDecisionCSV(result, label)` cho
+  kết quả quyết định (tóm tắt + bảng lệnh có pnlMoney/pnlR/size/
+  decisionId); hộp giả định đầy đủ trên panel (cả 2 chế độ). ĐÓNG.
+- **L-01 PR4 (async scanNow + Worker chết/tạo lại + fallback đồng bộ
+  KHÔNG có test):** fake-Worker test ở `scanner.test.ts` — Worker sống
+  (viaWorker=true, điểm giống sync), Worker chết 1 lần (tạo lại 1 lần +
+  thử lại thành công, factory gọi 2 lần), Worker chết cả 2 lần (trả kết
+  quả lỗi, không throw), không tạo được Worker (chạy đồng bộ,
+  viaWorker=false). ĐÓNG.
+- **L-02 PR4 (chặn mã thứ 9 ở panel KHÔNG có test):** tách logic chặn
+  thành hàm thuần `canAddScanSymbol(currentCount, maxSymbols)` ở
+  `scanner.ts` (panel + `addSymbol` dùng chung 1 nguồn) + test biên
+  (Pro 8: 7 thêm được / 8 không; VIP 10: 9 thêm được / 10 không; Free 0:
+  không thêm được). ĐÓNG ở mức logic thuần; test SSR cấp panel chưa thêm
+  (trạng thái license/scan-list của panel không prime được trong Node SSR
+  nếu không mock module — ghi rõ, không giấu).
+
+### BacktestPanel V2 + Worker (§10, bước 9)
+
+- 2 chế độ, chế độ cũ ("Backtest cảnh báo") là mặc định; chế độ quyết
+  định ("Backtest quyết định (v1.2)") là tab thứ 2. Gating `backtest.live`
+  (D-64): dữ liệu demo/mẫu = Free; dữ liệu live/SQLite = Pro Full —
+  label gating nói "Pro Full", không ghi "Pro Execution".
+- `apps/desktop/src/workers/backtest.worker.ts` (mỏng, mẫu
+  scanner.worker.ts) + `apps/desktop/src/engine/backtest-worker-handler.ts`
+  (handler thuần, test được trong Node): `run-decision` / `run-decision-wf`
+  (+ `wfConfig`, mặc định O-V11-5-2 60/15/15). WF: mỗi fold chạy backtest
+  trên [trainFrom, testTo) (cửa train chỉ để warm-up chỉ báo), metrics
+  tính lại qua `computeK1Metrics` trên lệnh có entryTs trong cửa test.
+  **Quy tắc bỏ fold (mới, sau 1 lần test fail):** fold có số nến entry
+  ước tính trong [trainFrom, testTo) < 630 thì bỏ qua, đếm vào
+  `wfSkippedFolds` (fold cuối bị cắt ở cuối dữ liệu); với train mặc định
+  60 ngày không bao giờ kích hoạt.
+- Panel chạy quyết định qua Worker; không tạo được Worker → chạy đồng bộ
+  trên luồng chính (ghi `(chạy trên luồng chính)`), Worker lỗi/quá 10 phút
+  → lỗi về UI. Chế độ quyết định: khung vào lệnh M1/M5/M15 (mặc định M5;
+  M15 cần ≥100 ngày M1 để đủ warm-up H4 — ghi chú trên panel), nguồn
+  demo/live (chuyển sang live → mặc định 45 ngày gần nhất của Hub),
+  checkbox WF mặc định tắt. Dữ liệu demo 1 ngày → toàn INSUFFICIENT_DATA
+  (ghi chú trung thực trên panel, không giả vờ có kết quả).
+- Kết quả quyết định: K1 metrics, 3 đoạn, WF summary (fold + aggregate
+  với `formatFinite` chặn NaN/Infinity → "—"), counts (PRE/CONFIRM/
+  CANCEL/mơ hồ/unfilled/size-rejected), bảng lệnh tối đa 100 (có
+  pnlMoney/pnlR/size/decisionId), hộp giả định đầy đủ, CSV qua
+  `toDecisionCSV`.
+- Lịch sử backtest: `backtestReports: BacktestReportStore` nối vào
+  `DesktopStorage` (SQLite path dùng `SqlJsBacktestReportStore`, fallback
+  memory dùng `InMemoryBacktestReportStore`) + accessor
+  `Engine.backtestReportStore()`; panel lưu mỗi lần chạy (cả 2 chế độ)
+  - UI lịch sử tối thiểu (danh sách 10 run gần nhất + bấm mở lại tóm tắt).
+    Lưu lịch sử lỗi → bỏ qua lặng lẽ, không làm hỏng kết quả chạy.
+- Paper Settings: trường nhập `paperFeePerTrade` (USD/vòng, ≥ 0) ở khối
+  Paper của `RiskSettingsSection` (lưu cùng nút Lưu Paper + checkbox xác
+  nhận); engine lưu localStorage `goldpulse.paper.feePerTrade.v1` +
+  cập nhật `deps.paperFeePerTrade` tại chỗ (service đọc trực tiếp mỗi lần
+  đóng lệnh qua `paperCostModel` — không cần khởi tạo lại service).
+  Mặc định 0.
+- Producer decisionId: `ExecutionService.onDecisionPlanOrder(plan, symbol,
+timeframeMin, decisionTs)` (plan dạng rút gọn `DecisionPlanOrderInput`
+  — không import @goldpulse/decision vào execution) + engine
+  `orderFromDecisionPlan(plan, symbol, entryTimeframe)` (tự suy
+  decisionTs = expiryTs − tfMs) + nút "Đặt lệnh theo kế hoạch (Paper)"
+  trên DecisionPanel — chỉ khi `setupState === "CONFIRMED"` (plan PRE
+  chưa xác nhận — entry = giá live — không đặt lệnh), disabled khi plan
+  hết hạn; Intent mang decisionId, ruleId = "decision-plan" (hiện rõ ở
+  bảng Orders/Journal), PAPER mode, qua RiskGate + hộp xác nhận như lệnh
+  cảnh báo. Hết hạn → service trả ignored.
+- JournalTab: 3 cột mới (Phí — tổng chi phí, tooltip tách spread/trượt/
+  phí; Theo plan — Có/Không/—; Quyết định — decisionId rút gọn, đầy đủ
+  trong title) + CSV `journalTradesToCsv` thêm `decision_id`,
+  `followed_plan` Ở CUỐI (giữ nguyên chỉ số các cột cũ — test dùng
+  index 15 = is_paper).
+- Từ ngữ: chuỗi mới dùng tx() fallback tiếng Việt; **R5 CHƯA rà từ ngữ
+  V11-5** (R4 chuyển R5 sau khi có draft PR) — ghi rõ trong handover +
+  PR body.
+- Guides: `docs/huong-dan-su-dung.md` (§11 backtest + §16 Decision Engine)
+  và `docs/user-guide.md` (§11 + §16) cập nhật tính năng backtest mới
+  (K1 3 đoạn, OOS/WF, scanner, paper/journal).
+
+### Lệch so với thiết kế (ghi ở đây, không giấu)
+
+- TC-36 — lệch khỏi §7.1 CŨ (kỳ vọng parity tuyệt đối), đã xử lý theo
+  §7.1 MỚI (hướng (a) Founder đã chốt 05/12): 4 lệch là "lệch §3.5 đã
+  biết" (quy tắc (B)) — nguyên nhân là giới hạn §3.5 (không mô phỏng
+  PRE trong nến) chứ không phải lỗi determinism; TC-36 M5 PASS.
+- WF fold-skip rule (mới): fold thiếu < 630 nến entry thì bỏ qua + đếm
+  `wfSkippedFolds` — thiết kế §5 không ghi quy tắc này.
+- Tick-score trong replay dùng chỉ báo đóng băng ở nến đóng trước
+  (xấp xỉ đã ghi — xem TC-36).
+- `splitSegments` + decision runner yêu cầu ≥630 nến entry (warm-up 600
+  - 30) — fixture test phải tôn trọng (csv.test.ts fixture đoạn nâng
+    100 → 700 nến).
+- JournalTab CSV thêm cột ở cuối (không đổi chỉ số cột cũ).
+
+### Chưa kiểm được ở PR5 (ghi rõ)
+
+- Panel chưa eye-check trên app thật (BacktestPanel V2, JournalTab 3 cột
+  mới, nút đặt lệnh từ plan, trường phí Paper Settings); Worker backtest
+  thật trên trình duyệt chưa chạy (chỉ kiểm handler thuần trong Node +
+  Vite build bundle thành công); tự quét M15 / quét Worker thật chưa
+  kiểm trên app thật (kế thừa từ PR4). Cả 3 chờ hand-check / QC trên
+  bản build sau merge.
+- TC-36 M5 test PASS theo §7.1 mới (4 nến vào knownDeviations, không
+  fail) — suite toàn cục chỉ còn 1 fail đã biết là flake market-data-hub
+  (thứ Bảy, vàng đóng cửa — xem handover PR5).

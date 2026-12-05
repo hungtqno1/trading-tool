@@ -34,6 +34,7 @@ import {
   type DecisionScoreOutput,
 } from "@goldpulse/backtest";
 import {
+  canAddScanSymbol,
   collectScanInput,
   createRealScanDeps,
   createScannerConfig,
@@ -50,6 +51,7 @@ import {
   ScannerService,
   type ScanDeps,
   type ScannerDataSource,
+  type ScannerWorkerRequest,
   type ScanSymbolCandles,
 } from "./scanner.js";
 
@@ -528,5 +530,155 @@ describe("createScannerConfig", () => {
     expect(deps.config.version).toBe("v1.2.0");
     expect(deps.equity).toBe(10_000);
     expect(deps.riskPct).toBe(0.005);
+  });
+});
+
+describe("canAddScanSymbol — chan them ma thu 9 o panel (L-02 QC PR4)", () => {
+  it("Pro (max 8): 7 ma them duoc, 8 ma khong them duoc", () => {
+    expect(canAddScanSymbol(7, SCANNER_PRO_MAX_SYMBOLS)).toBe(true);
+    expect(canAddScanSymbol(8, SCANNER_PRO_MAX_SYMBOLS)).toBe(false);
+    expect(canAddScanSymbol(9, SCANNER_PRO_MAX_SYMBOLS)).toBe(false);
+  });
+
+  it("VIP (max 10): 9 ma them duoc, 10 ma khong them duoc", () => {
+    expect(canAddScanSymbol(9, SCANNER_VIP_MAX_SYMBOLS)).toBe(true);
+    expect(canAddScanSymbol(10, SCANNER_VIP_MAX_SYMBOLS)).toBe(false);
+  });
+
+  it("Free (max 0): khong them duoc ma nao; tran cung 10 ma/luot", () => {
+    expect(canAddScanSymbol(0, 0)).toBe(false);
+    expect(canAddScanSymbol(10, 99)).toBe(false);
+    expect(canAddScanSymbol(9, 99)).toBe(true);
+  });
+});
+
+/**
+ * Fake Worker toi thieu cho ScannerService.scanNow (L-01 QC PR4):
+ * postMessage -> tinh ket qua bang handleScannerWorkerMessage that ->
+ * dispatch message event bat dong bo; shouldDie() = true -> dispatch
+ * error event (mo phong Worker chet). Chi cai dat be mat service dung
+ * (add/removeEventListener, postMessage, terminate).
+ */
+class FakeScannerWorker {
+  private readonly listeners = new Map<string, Set<(event: unknown) => void>>();
+
+  constructor(private readonly shouldDie: () => boolean) {}
+
+  addEventListener(type: string, fn: (event: unknown) => void): void {
+    let set = this.listeners.get(type);
+    if (set === undefined) {
+      set = new Set();
+      this.listeners.set(type, set);
+    }
+    set.add(fn);
+  }
+
+  removeEventListener(type: string, fn: (event: unknown) => void): void {
+    this.listeners.get(type)?.delete(fn);
+  }
+
+  postMessage(request: ScannerWorkerRequest): void {
+    queueMicrotask(() => {
+      if (this.shouldDie()) {
+        for (const fn of this.listeners.get("error") ?? []) {
+          fn({ message: "fake worker died" });
+        }
+        return;
+      }
+      const result = handleScannerWorkerMessage(request);
+      for (const fn of this.listeners.get("message") ?? []) {
+        fn({ data: { type: "result", result } });
+      }
+    });
+  }
+
+  terminate(): void {
+    // no-op
+  }
+}
+
+/** Du lieu tong hop du warm-up (600 H1 + 600 H4) — nhu test scanNowSync. */
+function warmScannerSource(): ScannerDataSource {
+  const end = Date.UTC(2026, 11, 5, 12, 0, 0);
+  const m15 = synthBars(end - 300 * 15 * MIN, 300, 15 * MIN, 11, 2600);
+  const h1 = synthBars(end - 700 * 60 * MIN, 700, 60 * MIN, 12, 2600);
+  const h4 = synthBars(end - 650 * 240 * MIN, 650, 240 * MIN, 13, 2600);
+  return {
+    candles: () => m15,
+    htfCandles: (_s, tf) => (tf === "H1" ? h1 : h4),
+    isDemoSymbol: () => false,
+    spread: () => null,
+  };
+}
+
+describe("ScannerService.scanNow — Worker bat dong bo (L-01 QC PR4)", () => {
+  it("Worker song: ket qua qua Worker, viaWorker=true, diem giong sync", async () => {
+    const service = new ScannerService({
+      dataSource: warmScannerSource(),
+      createWorker: () => new FakeScannerWorker(() => false) as unknown as Worker,
+      nowMs: () => NOW,
+    });
+    const viaWorker = await service.scanNow(["XAUUSD"], 10);
+    const sync = service.scanNowSync(["XAUUSD"], 10);
+    expect(viaWorker.rows).toHaveLength(1);
+    expect(viaWorker.viaWorker).toBe(true);
+    expect(viaWorker.error).toBeNull();
+    expect(viaWorker.rows[0]?.decision).toBe(sync.rows[0]?.decision);
+    expect(viaWorker.rows[0]?.buyScore).toBe(sync.rows[0]?.buyScore);
+    expect(viaWorker.rows[0]?.sellScore).toBe(sync.rows[0]?.sellScore);
+    service.dispose();
+  });
+
+  it("Worker chet 1 lan: tao lai 1 lan + thu lai thanh cong (factory goi 2 lan)", async () => {
+    let created = 0;
+    let died = false;
+    const service = new ScannerService({
+      dataSource: warmScannerSource(),
+      createWorker: () => {
+        created += 1;
+        return new FakeScannerWorker(() => {
+          if (!died) {
+            died = true;
+            return true;
+          }
+          return false;
+        }) as unknown as Worker;
+      },
+      nowMs: () => NOW,
+    });
+    const result = await service.scanNow(["XAUUSD"], 10);
+    expect(created).toBe(2);
+    expect(result.rows).toHaveLength(1);
+    expect(result.viaWorker).toBe(true);
+    expect(result.error).toBeNull();
+    service.dispose();
+  });
+
+  it("Worker chet ca 2 lan: tra ket qua loi, khong throw", async () => {
+    const service = new ScannerService({
+      dataSource: warmScannerSource(),
+      createWorker: () => new FakeScannerWorker(() => true) as unknown as Worker,
+      nowMs: () => NOW,
+    });
+    const result = await service.scanNow(["XAUUSD"], 10);
+    expect(result.rows).toHaveLength(0);
+    expect(result.symbolsScanned).toBe(0);
+    expect(result.error).not.toBeNull();
+    service.dispose();
+  });
+
+  it("Khong tao duoc Worker: chay dong bo, viaWorker=false, ket qua day du", async () => {
+    const service = new ScannerService({
+      dataSource: warmScannerSource(),
+      createWorker: () => {
+        throw new Error("Worker not supported");
+      },
+      nowMs: () => NOW,
+    });
+    const result = await service.scanNow(["XAUUSD"], 10);
+    expect(result.rows).toHaveLength(1);
+    expect(result.viaWorker).toBe(false);
+    expect(result.error).toBeNull();
+    service.dispose();
   });
 });

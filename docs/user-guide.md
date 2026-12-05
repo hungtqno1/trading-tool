@@ -287,8 +287,11 @@ volatility.
 
 ## 11. Running a backtest and exporting CSV
 
-The **Backtest** tab in the right panel. **Backtests only run on sample
-(demo) data** — results are not real market performance.
+The **Backtest** tab in the right panel has 2 modes. **Backtests only
+run on sample (demo) data or live data saved on your machine** — results
+are not real market performance.
+
+### Mode 1 — Alert backtest (default)
 
 1. Pick a **rule** and a **From → To** time range.
 2. Click **Run backtest**.
@@ -302,9 +305,64 @@ How results are computed (so you read them correctly):
 
 - Enter at the moment an alert is **confirmed** (candle close), exit at
   SL/TP or at the end of the range.
-- No trading fees or slippage are included.
+- Costs use the shared model: no spread data means **no spread is added**
+  (stated in the report); slippage 0; fee 0 by default. P&L in this table
+  is in price units (not converted to USD, because the old mode has no
+  size/specs).
 - Zero trades in a day does not mean an error — the rule may simply not
   have triggered that day.
+
+### Mode 2 — Decision backtest (v1.2)
+
+Replays the **Decision Engine** on historical data: same scores, same
+check gates, same Trade Plan (SL/TP/R:R/size) as when running live.
+
+1. Pick the **Decision backtest (v1.2)** tab, the entry timeframe
+   (M1/M5/M15) and the data source: **Sample data (free)** or **Live /
+   SQLite data (Pro Full)**.
+2. Pick a **From → To** range (default: the last 45 days when using live
+   data) and the 3-segment split ratios (default 60/20/20).
+3. Tick **Run walk-forward** to check stability across several time
+   windows (default train 60 days / test 15 days / step 15 days).
+4. Click **Run decision backtest** — it runs in a separate Worker, so it
+   does not block the UI.
+
+Results show 7 metrics (K1): number of trades, win rate, profit factor,
+max drawdown, net return, expectancy in USD/trade, expectancy in
+R/trade — computed separately for the 3 segments **train / validation /
+OOS** (the OOS segment is data never used to look at the strategy), plus
+the OOS-vs-train difference. Walk-forward (if run) shows each fold plus
+the mean net return / standard deviation and a stability note; a last
+fold short on data is skipped and the number of skipped folds is stated.
+
+Notes on reading the results:
+
+- Sample data is only 1 day — **not enough warm-up** (needs ≥ 630 entry
+  candles), so every candle is "INSUFFICIENT DATA". Use live data for a
+  meaningful run. M15 needs ≥ 100 days of M1 data (H4 warm-up = 600
+  candles); M5 only needs about 25 days.
+- Entries fill at the **open of the next candle** after the confirming
+  candle (not at the confirming candle's close). A signal on the last
+  candle of the range that cannot fill is reported as "unfilled", not
+  counted as a trade.
+- A candle that touches both SL and TP in the same candle → exits at SL
+  and is marked **"ambiguous"** (we cannot know which level price hit
+  first inside the candle).
+- The **assumption box** under the results states everything: the cost
+  model, the fill model, the data + config fingerprints (so a run can be
+  reproduced exactly), the 3-segment split ratios, and the line
+  "Chưa mô hình hóa funding/overnight" (funding/overnight is not modelled). The CSV contains the same lines.
+- Every run is saved to the **Backtest history** at the bottom of the
+  tab — click a row to reopen a saved report summary (metrics,
+  fingerprint, run period).
+
+### Scanner — scan many symbols at once
+
+The **Decision** tab also has a **Scanner**: up to 10 symbols per sweep
+(Pro Full: 8 symbols; VIP: 10 symbols), reading only candles already
+loaded, so **0 credits per sweep**, auto-scanning when an M15 candle
+closes. The Scanner needs the Pro Full plan or above (Pro Execution
+does not include it). The scan list is saved in Settings.
 
 ## 12. Presets and templates
 
@@ -476,7 +534,26 @@ time.
   the size. Sample specs are labelled **"Sample — check against your
   broker"** and are not confirmed until you tick.
 - Costs: when there is no spread data, **no spread is added** (stated in
-  the plan); the trading fee is 0 in v1.x (no fee model yet).
+  the plan); the Paper trading fee defaults to 0 — change it in
+  **Settings → Risk & Paper Orders → Paper fee per round-trip** (applied
+  to Paper orders at close; the decision backtest uses a fee of 0).
+
+### Placing a Paper order from the Trade Plan
+
+When a setup is **Confirmed**, the panel shows a **"Place order from
+plan (Paper)"** button.
+
+- The order uses the plan's Entry/SL/TP1 exactly, goes through the
+  RiskGate and the confirmation dialog like an alert order (no bypass)
+  — you still have to confirm in the dialog. The order is in Paper
+  (simulated) mode.
+- The button only appears once the setup is confirmed (a plan in the
+  Early state cannot be ordered — its entry is the live price, not a
+  closing price). Once the plan expires (past the close of the next
+  entry candle) the button is disabled.
+- The order carries the decision id — open the **Journal** and the trade
+  shows a **Decision** column and a **Followed plan** column (Yes/No —
+  whether the trade matched the plan's entry/SL/TP/size).
 
 ### Risk account
 
@@ -485,6 +562,10 @@ time.
   10,000 USD), **Self-reported** (you enter capital + record real
   trades in the Journal), or **Not selected** (the daily loss limit is
   not applied). MT5 is only available in v2.0.
+- **Paper fee per round-trip** (USD/round, ≥ 0, default 0) is entered in
+  the Paper block of the same Settings screen — deducted from P&L when a
+  Paper trade closes; the Journal always records net-of-fee P&L (the
+  **Fee** column shows each trade's total spread + slippage + fee cost).
 - Limits: risk per trade **0.5%** (Paper/beginner), daily loss **2%**,
   total open risk **2%**, maximum drawdown **10%** from the equity
   peak. Hitting a limit → no new setups until the reset at 00:00
@@ -496,6 +577,15 @@ time.
 - Risk limits are only **enforced on the Pro Full** plan; on Free they
   are shown, not enforced. Changing the account source resets the
   day's counters and is logged.
+
+### Journal
+
+The **Journal** tab lists closed trades, separately for Paper and Live
+(never mixed). Each row shows the fee (total spread + slippage + fee
+cost), whether the trade followed its Trade Plan (**Theo plan** —
+Có/Không, blank for manual/old trades), and the originating decision
+(**Quyết định** — blank for manual/alert trades). The CSV export
+contains the same columns (`fees`, `followed_plan`, `decision_id`).
 
 ### Data needed for Decision to run
 

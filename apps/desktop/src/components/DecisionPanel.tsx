@@ -4,6 +4,7 @@ import type { WsCloseInfo } from "@goldpulse/core";
 import type { AlertState } from "@goldpulse/alerts";
 import { useAppStore } from "../store.js";
 import { useT } from "../i18n.js";
+import { getEngine } from "../engine/engine.js";
 import { ContractSpecForm } from "./ContractSpecForm.js";
 
 /**
@@ -211,6 +212,46 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
   const language = useAppStore((s) => s.language);
   const view = useAppStore((s) => s.decisionPanels[symbol]);
   const [specFormOpen, setSpecFormOpen] = useState(false);
+  const [orderMsg, setOrderMsg] = useState<string | null>(null);
+
+  /**
+   * Dat lenh Paper tu Trade Plan — V11-5 §8.3 (buoc 9, producer
+   * decisionId). Chi khi setup da CONFIRMED (plan PRE chua xac nhan —
+   * entry = gia live, khong dat lenh). Qua RiskGate + hop xac nhan
+   * nhu lenh canh bao; het han -> service tra ignored.
+   */
+  async function handleOrderFromPlan(): Promise<void> {
+    if (view === undefined || view.tradePlan === null) return;
+    setOrderMsg(null);
+    try {
+      const outcome = await getEngine().orderFromDecisionPlan(
+        view.tradePlan,
+        symbol,
+        view.entryTimeframe,
+      );
+      if (outcome.kind === "pending-confirm" || outcome.kind === "needs-sl") {
+        setOrderMsg(
+          tx(t, "decision.orderPending", "Đã tạo lệnh chờ xác nhận — kiểm tra hộp xác nhận lệnh."),
+        );
+      } else if (outcome.kind === "deferred") {
+        setOrderMsg(
+          tx(
+            t,
+            "decision.orderDeferred",
+            "Lệnh bị hoãn do tin tức — sẽ tự xét lại sau khi hết tạm hoãn.",
+          ),
+        );
+      } else if (outcome.kind === "rejected") {
+        setOrderMsg(`${tx(t, "decision.orderRejected", "Không đặt được lệnh")}: ${outcome.reason}`);
+      } else {
+        setOrderMsg(outcome.reason);
+      }
+    } catch (e) {
+      setOrderMsg(
+        `${tx(t, "decision.orderError", "Đặt lệnh thất bại")}: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }
 
   if (!view) {
     return <p>{tx(t, "decision.noData", "Chưa có dữ liệu cho mã này")}</p>;
@@ -505,6 +546,23 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
             label={tx(t, "decision.expiry", "Hết hạn")}
             value={formatDayTime(view.tradePlan.expiryTs, language)}
           />
+          {view.setupState === "CONFIRMED" && (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleOrderFromPlan()}
+                disabled={Date.now() > view.tradePlan.expiryTs}
+              >
+                {tx(t, "decision.orderFromPlan", "Đặt lệnh theo kế hoạch (Paper)")}
+              </button>
+              {Date.now() > view.tradePlan.expiryTs && (
+                <div className="gp-decision-note">
+                  {tx(t, "decision.planExpired", "Kế hoạch đã hết hạn — không đặt lệnh được nữa.")}
+                </div>
+              )}
+              {orderMsg !== null && <div className="gp-decision-note">{orderMsg}</div>}
+            </>
+          )}
           {view.tradePlan.assumptions.spreadUsd === null && (
             <div className="gp-decision-note">
               {tx(t, "decision.spreadNotAdded", "không cộng spread (không có dữ liệu spread)")}

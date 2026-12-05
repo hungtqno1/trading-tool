@@ -13,6 +13,14 @@ import type { Candle } from "@goldpulse/core";
  * doc Hub/store — day la ham thuan cua du lieu dau vao.
  */
 
+/**
+ * Version mo hinh khop lenh (fill model §2, TC-21/TC-22) — thiet ke §6:
+ * "v1.0" cho bao cao cu (truoc V11-5), "v11.5.0" cho bao cao moi.
+ * Ghi vao moi bao cao (costModelVersion + fillModelVersion) + vao
+ * configFingerprint de phan biet bao cao chay bang fill model nao.
+ */
+export const FILL_MODEL_VERSION = "v11.5.0";
+
 /** 64 hang so vong SHA-256 (FIPS 180-4 §4.2.2). */
 const K: readonly number[] = [
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,

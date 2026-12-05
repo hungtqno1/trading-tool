@@ -5,6 +5,7 @@ import { useAppStore } from "../store.js";
 import { useT } from "../i18n.js";
 import { getEngine } from "../engine/engine.js";
 import {
+  canAddScanSymbol,
   DEFAULT_SCAN_LIST,
   SCANNER_ENTRY_TF_MINUTES,
   SCANNER_MAX_SYMBOLS_PER_SWEEP,
@@ -191,7 +192,7 @@ export function ScannerPanel(): ReactNode {
     const symbol = parsed[0];
     if (symbol === undefined) return;
     if (scanList.includes(symbol)) return;
-    if (scanList.length >= Math.min(maxSymbols, SCANNER_MAX_SYMBOLS_PER_SWEEP)) return;
+    if (!canAddScanSymbol(scanList.length, maxSymbols)) return;
     setNewSymbol("");
     updateList([...scanList, symbol]);
   };
@@ -213,8 +214,7 @@ export function ScannerPanel(): ReactNode {
     }
   };
 
-  const canAdd =
-    entitlement.allowed && scanList.length < Math.min(maxSymbols, SCANNER_MAX_SYMBOLS_PER_SWEEP);
+  const canAdd = entitlement.allowed && canAddScanSymbol(scanList.length, maxSymbols);
 
   return (
     <section className="gp-scanner" aria-label={tx(t, "scanner.title", "Scanner")}>

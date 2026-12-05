@@ -65,6 +65,7 @@ import {
   type RiskAccountSource,
   type ScoreCandle,
   type ScoreInput,
+  type TradePlan,
 } from "@goldpulse/decision";
 import { detectRegime, type Regime, type RegimeInput } from "@goldpulse/regime";
 import { analyzeMtf, mtfRequiredTimeframes, mtfRowFor } from "@goldpulse/mtf";
@@ -102,8 +103,14 @@ import { STRINGS } from "../i18n.js";
 import { useAppStore, readPersistedSourceMode, type SourceMode } from "../store.js";
 import { formatDemoDateLabel, loadDemoCandles } from "./demo-data.js";
 import { openDesktopStorage, type DesktopStorage } from "./sqlite-store.js";
+import type { BacktestReportStore } from "@goldpulse/backtest";
 import type { DecisionPanelView } from "./decision-panel-view.js";
-import { createFxMacroNewsPause, ExecutionService } from "./execution-service.js";
+import {
+  createFxMacroNewsPause,
+  ExecutionService,
+  parseTimeframeMinutes,
+} from "./execution-service.js";
+import type { AlertConfirmOutcome, ExecutionServiceDeps } from "./execution-service.js";
 import { bindExecutionService, useExecutionStore } from "./executionStore.js";
 import { loadLicenseState, loadSessionState } from "../licensing/licenseStore.js";
 import { createTauriFetch } from "../settings/tauriHttp.js";
@@ -230,12 +237,38 @@ export interface EngineHandle {
   logDiagnostic(kind: DiagnosticEventKind, detail: Record<string, unknown>): void;
   /** Kho luu tru dang dung: ben (SQLite) hay tam (bo nho) + ghi chu. */
   storageInfo(): { durable: boolean; note: string };
+  /** Kho lich su backtest (V11-5 §4.4, buoc 9) — null truoc khi storage mo xong. */
+  backtestReportStore(): BacktestReportStore | null;
+  /** Phi moi vong giao dich Paper (USD/vong) — Paper Settings, V11-5 buoc 9. */
+  getPaperFeePerTrade(): number;
+  setPaperFeePerTrade(value: number): void;
+  /** Dat lenh Paper tu Trade Plan cua quyet dinh CONFIRM (V11-5 buoc 9). */
+  orderFromDecisionPlan(
+    plan: TradePlan,
+    symbol: string,
+    entryTimeframe: string,
+  ): Promise<AlertConfirmOutcome>;
   /** Service lenh Paper GD8 (null truoc khi storage mo xong). */
   executionService: ExecutionService | null;
   dispose(): void;
 }
 
 // ---- Canh bao GD4 (nhom D): noi AlertEngine + Dispatcher ----
+
+/** Key localStorage luu phi moi vong giao dich Paper (V11-5 buoc 9). */
+const PAPER_FEE_KEY = "goldpulse.paper.feePerTrade.v1";
+
+/** Doc phi Paper da luu (mac dinh 0); gia tri luu hong -> 0, khong crash app. */
+function loadPaperFeePerTrade(): number {
+  try {
+    if (typeof localStorage === "undefined") return 0;
+    const raw = localStorage.getItem(PAPER_FEE_KEY);
+    const v = raw === null ? 0 : Number(raw);
+    return Number.isFinite(v) && v >= 0 ? v : 0;
+  } catch {
+    return 0;
+  }
+}
 
 /** Nhan giai doan bus thanh nhan hien thi ngan cho popup/toast. */
 function alertStageLabel(stage: AlertEventStage): string {
@@ -630,6 +663,10 @@ class Engine implements EngineHandle {
   private storage: DesktopStorage | null = null;
   /** Service lenh Paper GD8 (tao sau khi storage mo xong). */
   executionService: ExecutionService | null = null;
+  /** Deps cua ExecutionService — giu tham chieu de cap nhat paperFeePerTrade tai cho (buoc 9). */
+  private executionServiceDeps: ExecutionServiceDeps | null = null;
+  /** Phi moi vong giao dich Paper (USD/vong) — Paper Settings, V11-5 buoc 9; mac dinh 0. */
+  private paperFeePerTrade = loadPaperFeePerTrade();
   /** Kill switch GD8 dang BAT (gate AlertEngine doc — pause canh bao moi). */
   private killSwitchOn = false;
   /** Gia tick cuoi theo symbol (PaperBroker khop mo phong tai gia nay). */
@@ -856,7 +893,7 @@ class Engine implements EngineHandle {
   private initExecutionService(): void {
     const storage = this.storage;
     if (storage === null || this.executionService !== null) return;
-    const service = new ExecutionService({
+    const deps: ExecutionServiceDeps = {
       store: storage.execution,
       killSwitchStore: storage.killSwitchStore,
       getLicense: () => loadLicenseState(),
@@ -878,15 +915,19 @@ class Engine implements EngineHandle {
         this.killSwitchOn = on;
       },
       newsPause: createFxMacroNewsPause(isTauriRuntime() ? createTauriFetch() : fetch),
+      // V11-5 §8.1: phi moi vong Paper tu Paper Settings (buoc 9) —
+      // mac dinh 0; doi qua setPaperFeePerTrade (cap nhat deps tai cho).
+      paperFeePerTrade: this.paperFeePerTrade,
       // V11-5 §8.3: Trade Plan D-63 theo decisionId (de tinh followedPlan
-      // luc dong lenh Paper). Truong fee Paper Settings (buoc 9) chua co —
-      // paperFeePerTrade mac dinh 0 cho toi buoc 9.
+      // luc dong lenh Paper).
       getTradePlanByDecisionId: (decisionId) => {
         const plans = this.storage?.decisionEvents?.listTradePlansByDecision(decisionId) ?? [];
         const p = plans[0];
         return p === undefined ? null : { entry: p.entry, sl: p.sl, tp1: p.tp1, size: p.size };
       },
-    });
+    };
+    this.executionServiceDeps = deps;
+    const service = new ExecutionService(deps);
     service.init();
     service.start();
     bindExecutionService(service);
@@ -2701,6 +2742,54 @@ class Engine implements EngineHandle {
     return { durable: this.storage.durable, note: this.storage.note };
   }
 
+  /** Kho lich su backtest (V11-5 §4.4, buoc 9) — null truoc khi storage mo xong. */
+  backtestReportStore(): BacktestReportStore | null {
+    return this.storage?.backtestReports ?? null;
+  }
+
+  /** Phi moi vong giao dich Paper (USD/vong) — Paper Settings, V11-5 buoc 9. */
+  getPaperFeePerTrade(): number {
+    return this.paperFeePerTrade;
+  }
+
+  setPaperFeePerTrade(value: number): void {
+    if (!Number.isFinite(value) || value < 0) return;
+    this.paperFeePerTrade = value;
+    try {
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem(PAPER_FEE_KEY, String(value));
+      }
+    } catch {
+      // localStorage day / khong co quyen — giu ban memory, khong crash app.
+    }
+    // Service doc deps.paperFeePerTrade truc tiep moi lan dong lenh
+    // (paperCostModel) — cap nhat tai cho, khong can khoi tao lai.
+    if (this.executionServiceDeps !== null) {
+      this.executionServiceDeps.paperFeePerTrade = value;
+    }
+  }
+
+  /**
+   * Dat lenh Paper tu Trade Plan cua quyet dinh CONFIRM (V11-5 §8.3,
+   * buoc 9 — producer decisionId). expiryTs = luc dong nen vao lenh
+   * tiep theo sau nen CONFIRM -> nen CONFIRM dong o expiryTs - tfMs.
+   */
+  async orderFromDecisionPlan(
+    plan: TradePlan,
+    symbol: string,
+    entryTimeframe: string,
+  ): Promise<AlertConfirmOutcome> {
+    const service = this.executionService;
+    if (service === null) {
+      return { kind: "ignored", reason: "Dịch vụ lệnh chưa sẵn sàng" };
+    }
+    const tfMin = parseTimeframeMinutes(entryTimeframe);
+    if (tfMin === null) {
+      return { kind: "ignored", reason: `Khung thời gian không hợp lệ: ${entryTimeframe}` };
+    }
+    return service.onDecisionPlanOrder(plan, symbol, tfMin, plan.expiryTs - tfMin * 60_000);
+  }
+
   onCandlesChanged(cb: () => void): () => void {
     this.candleChangedCbs.add(cb);
     return () => {
@@ -2714,6 +2803,7 @@ class Engine implements EngineHandle {
     // GD8: dung service truoc (het han confirm + timer retry), roi moi flush DB.
     this.executionService?.stop();
     this.executionService = null;
+    this.executionServiceDeps = null;
     bindExecutionService(null);
     // GD6 (nhom C): ghi ngay du lieu dang cho truoc khi dong DB.
     void this.storage?.flush();

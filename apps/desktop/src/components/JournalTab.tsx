@@ -129,6 +129,9 @@ export function JournalTab() {
               <th>PnL (R)</th>
               <th>SL / TP</th>
               <th>Quy tắc</th>
+              <th>Phí</th>
+              <th>Theo plan</th>
+              <th>Quyết định</th>
             </tr>
           </thead>
           <tbody>
@@ -158,6 +161,30 @@ export function JournalTab() {
                   {formatPrice(trade.sl)} / {formatPrice(trade.tp)}
                 </td>
                 <td>{trade.ruleId ?? "—"}</td>
+                {/* V11-5 §8.2–§8.3 (buoc 9): phi + tuan thu plan + quyet dinh goc. */}
+                <td
+                  title={
+                    trade.costs === null || trade.costs === undefined
+                      ? undefined
+                      : `Spread ${trade.costs.spread} · Trượt giá ${trade.costs.slippage} · Phí ${trade.costs.fee}`
+                  }
+                >
+                  {formatUsd(trade.fees)}
+                </td>
+                <td>
+                  {trade.followedPlan === null || trade.followedPlan === undefined
+                    ? "—"
+                    : trade.followedPlan
+                      ? "Có"
+                      : "Không"}
+                </td>
+                <td title={trade.decisionId ?? undefined}>
+                  {trade.decisionId === null || trade.decisionId === undefined
+                    ? "—"
+                    : trade.decisionId.length > 24
+                      ? `${trade.decisionId.slice(0, 24)}…`
+                      : trade.decisionId}
+                </td>
               </tr>
             ))}
           </tbody>

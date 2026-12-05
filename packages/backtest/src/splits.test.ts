@@ -165,6 +165,21 @@ describe("summarizeWalkForward — tong hop fold", () => {
     expect(s.aggregate).toBeNull();
     expect(s.stabilityNote).toContain("Chưa đủ dữ liệu");
   });
+
+  it("L-01 QC PR2: 1 fold toan thang (PF = Infinity) -> stddev PF = NaN — panel phai chan truoc khi hien thi", () => {
+    // 1 fold 5 lenh toan thang: PF = Infinity (khong co trade lo).
+    const results = [
+      foldResult(0, [trade(1, 100), trade(2, 50), trade(3, 20), trade(4, 10), trade(5, 10)]),
+    ];
+    const s = summarizeWalkForward(results);
+    expect(s.aggregate).not.toBeNull();
+    expect(s.aggregate!.profitFactor.mean).toBe(Number.POSITIVE_INFINITY);
+    // mean = Infinity -> (Inf - Inf) = NaN -> stddev NaN. Day la hanh
+    // vi da biet cua ham thuan; lop hien thi (BacktestPanel V2) phai
+    // render gia tri khong huu han thanh "—", khong hien "NaN".
+    expect(s.aggregate!.profitFactor.stddev).toBeNaN();
+    expect(s.folds[0]!.profitFactor).toBe(Number.POSITIVE_INFINITY);
+  });
 });
 
 describe("buildThreeSegmentReport — bao cao 3 doan (§4.2)", () => {

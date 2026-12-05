@@ -47,7 +47,7 @@ import {
 } from "@goldpulse/core";
 import type { Candle, ContractSpec, CostModel, DecisionEventRecord } from "@goldpulse/core";
 import { mtfRequiredTimeframes } from "@goldpulse/mtf";
-import { configFingerprint, dataFingerprint } from "./fingerprint.js";
+import { configFingerprint, dataFingerprint, FILL_MODEL_VERSION } from "./fingerprint.js";
 import { computeK1Metrics, type K1Metrics } from "./metrics.js";
 import { exitAtCandleClose, type BacktestTrade } from "./runner.js";
 import { buildAssumptionLines } from "./report-store.js";
@@ -103,6 +103,8 @@ export interface DecisionBacktestResult {
   sizeRejectedCount: number;
   costModel: CostModel;
   strategyVersion: string;
+  /** Version mo hinh khop lenh (§6: "v11.5.0"). */
+  fillModelVersion: string;
   dataFingerprint: string;
   configFingerprint: string;
   /** Ti le chia 3 doan (O-V11-5-2: 60/20/20) — ghi ca vao fingerprint (R7 QC PR2 L-02). */
@@ -143,7 +145,7 @@ export const DECISION_RUNNER_LIMIT_NOTE =
   "Backtest đánh giá quyết định tại nến đóng; không mô phỏng PRE trong nến.";
 
 /** Loai volume tu nen M1: "unknown" hoac thieu -> "none" (giong realtime). */
-function volumeKindOf(candles: readonly Candle[]): "exchange" | "tick" | "none" {
+export function volumeKindOf(candles: readonly Candle[]): "exchange" | "tick" | "none" {
   const first = candles[0];
   const kind = first?.volumeKind;
   if (kind === "exchange" || kind === "tick" || kind === "none") return kind;
@@ -398,12 +400,14 @@ export function executeDecisionBacktest(config: DecisionBacktestConfig): Decisio
     splitRatios,
     account: { equity: account.equity, riskPct: account.riskPct },
     spec: spec === null ? "SPEC_MISSING" : spec.symbol,
+    fillModelVersion: FILL_MODEL_VERSION,
   });
   const hasSpecMissing = trades.some((t) => t.sizeMissingReason === "SPEC_MISSING");
   const assumptionLines = [
     ...buildAssumptionLines(costModel),
     DECISION_RUNNER_LIMIT_NOTE,
     `Chia 3 đoạn: train ${Math.round(splitRatios.train * 100)}% / validation ${Math.round(splitRatios.validation * 100)}% / OOS ${Math.round(splitRatios.oos * 100)}%.`,
+    `Mô hình khớp lệnh ${FILL_MODEL_VERSION} (vào lệnh tại giá mở nến sau, thoát theo nến, SL trước khi chạm cả SL+TP).`,
     "Không phải khuyến nghị đầu tư.",
   ];
   if (hasSpecMissing) {
@@ -425,6 +429,7 @@ export function executeDecisionBacktest(config: DecisionBacktestConfig): Decisio
     sizeRejectedCount,
     costModel,
     strategyVersion: config.config.version,
+    fillModelVersion: FILL_MODEL_VERSION,
     dataFingerprint: dataFp,
     configFingerprint: configFp,
     splitRatios,

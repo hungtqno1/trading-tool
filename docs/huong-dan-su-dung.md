@@ -268,8 +268,11 @@ tính từ biến động thực tế của mã đó.
 
 ## 11. Chạy backtest và xuất CSV
 
-Tab **Backtest** ở panel phải. **Backtest chỉ chạy trên dữ liệu mẫu
-(demo)** — kết quả không phải hiệu quả thật trên thị trường.
+Tab **Backtest** ở panel phải có 2 chế độ. **Backtest chỉ chạy trên dữ
+liệu mẫu (demo) hoặc dữ liệu live đã lưu trên máy bạn** — kết quả không
+phải hiệu quả thật trên thị trường.
+
+### Chế độ 1 — Backtest cảnh báo (mặc định)
 
 1. Chọn **quy tắc** và khoảng thời gian **Từ → Đến**.
 2. Bấm **Chạy backtest**.
@@ -283,9 +286,59 @@ Quy tắc tính toán (để đọc kết quả đúng):
 
 - Vào lệnh tại lúc cảnh báo **xác nhận** (nến đóng), ra tại SL/TP hoặc hết
   khoảng thời gian.
-- Không tính phí giao dịch và trượt giá.
+- Chi phí theo mô hình chung: spread không có dữ liệu thì **không cộng
+  spread** (ghi rõ trong báo cáo); trượt giá 0; phí 0 mặc định. Lãi/lỗ
+  trong bảng này tính theo đơn vị giá (chưa đổi ra USD vì chế độ cũ
+  không có khối lượng/spec).
 - Kết quả 0 lệnh trong một ngày không có nghĩa là lỗi — có thể quy tắc
   hôm đó không thỏa điều kiện lần nào.
+
+### Chế độ 2 — Backtest quyết định (v1.2)
+
+Chạy lại **Decision Engine** trên dữ liệu quá khứ: cùng điểm số, cùng
+cổng kiểm tra, cùng Kế hoạch giao dịch (SL/TP/R:R/khối lượng) như lúc
+chạy live.
+
+1. Chọn tab **Backtest quyết định (v1.2)**, khung vào lệnh (M1/M5/M15)
+   và nguồn dữ liệu: **Dữ liệu mẫu (miễn phí)** hoặc **Dữ liệu
+   live/SQLite (Pro Full)**.
+2. Chọn khoảng thời gian **Từ → Đến** (mặc định 45 ngày gần nhất khi
+   dùng dữ liệu live) và tỉ lệ chia 3 đoạn (mặc định 60/20/20).
+3. Tick **Chạy walk-forward** nếu muốn kiểm độ ổn định qua nhiều cửa
+   thời gian (mặc định train 60 ngày / test 15 ngày / trượt 15 ngày).
+4. Bấm **Chạy backtest quyết định** — chạy trong Worker riêng nên không
+   chặn giao diện.
+
+Kết quả gồm 7 chỉ số (K1): số lệnh, tỷ lệ thắng, profit factor, drawdown
+tối đa, lãi ròng, kỳ vọng USD/lệnh, kỳ vọng R/lệnh — tính riêng cho 3
+đoạn **train / validation / OOS** (đoạn OOS là dữ liệu chưa từng dùng để
+xem xét chiến lược) kèm chênh lệch OOS so với train. Walk-forward (nếu
+chạy) hiện từng fold + lãi ròng trung bình / độ lệch chuẩn và ghi chú
+ổn định; fold cuối thiếu dữ liệu sẽ bị bỏ qua và ghi rõ số fold đã bỏ.
+
+Lưu ý khi đọc kết quả:
+
+- Dữ liệu mẫu chỉ 1 ngày — **chưa đủ warm-up** (cần ≥ 630 nến khung vào
+  lệnh) nên mọi nến đều "CHƯA ĐỦ DỮ LIỆU". Dùng dữ liệu live để chạy có
+  ý nghĩa. M15 cần ≥ 100 ngày dữ liệu M1 (warm-up H4 = 600 nến); M5 chỉ
+  cần khoảng 25 ngày.
+- Lệnh vào tại giá **mở của nến tiếp theo** sau nến xác nhận (không phải
+  giá đóng nến xác nhận). Tín hiệu ở nến cuối khoảng chưa khớp được thì
+  ghi là "chưa khớp", không tính thành lệnh.
+- Nến chạm cả SL lẫn TP trong cùng 1 nến → thoát tại SL và ghi **"mơ hồ"**
+  (không biết trong nến giá chạm mức nào trước).
+- **Hộp giả định** dưới kết quả ghi đầy đủ: mô hình chi phí, mô hình
+  khớp lệnh, fingerprint dữ liệu + cấu hình (để chạy lại giống hệt),
+  tỉ lệ chia 3 đoạn, và dòng "Chưa mô hình hóa funding/overnight". CSV cũng chứa các dòng này.
+- Mọi lần chạy được lưu vào **Lịch sử backtest** cuối tab — bấm 1 dòng để
+  mở lại tóm tắt báo cáo (chỉ số, fingerprint, khoảng chạy).
+
+### Scanner — quét nhiều mã cùng lúc
+
+Tab **Quyết định** còn có **Scanner**: quét tối đa 10 mã/lượt (gói Pro
+Full: 8 mã; VIP: 10 mã), chỉ đọc nến đã tải sẵn nên **0 credit/lượt
+quét**, tự quét khi 1 nến M15 đóng. Scanner cần gói Pro Full trở lên
+(Pro Execution không gồm). Danh sách quét lưu trong Cài đặt.
 
 ## 12. Preset và template
 
@@ -447,7 +500,25 @@ TP2) / R:R / Khối lượng / Số tiền rủi ro** và thời gian hết hạ
   Thông số mẫu có nhãn **"Mẫu — phải đối chiếu với broker"** và chưa
   được xác nhận cho tới khi bạn tick.
 - Chi phí: spread không có dữ liệu thì **không cộng spread** (ghi rõ
-  trong kế hoạch); phí giao dịch = 0 ở v1.x (chưa có mô hình phí).
+  trong kế hoạch); phí giao dịch Paper mặc định 0 — đổi ở **Cài đặt →
+  Rủi ro & Lệnh Paper → Phí mỗi vòng giao dịch Paper** (áp cho lệnh
+  Paper lúc đóng lệnh; backtest quyết định dùng phí 0).
+
+### Đặt lệnh Paper từ Kế hoạch giao dịch
+
+Khi thiết lập đã **Đã xác nhận**, panel hiện nút **"Đặt lệnh theo kế
+hoạch (Paper)"**.
+
+- Lệnh lấy đúng Entry/SL/TP1 của kế hoạch, chạy qua RiskGate và hộp xác
+  nhận như lệnh từ cảnh báo (không bypass) — bạn vẫn phải bấm xác nhận
+  trong hộp thoại. Lệnh ở chế độ Paper (giả lập).
+- Nút chỉ hiện khi thiết lập đã xác nhận (kế hoạch ở trạng thái Sớm chưa
+  đặt lệnh được — giá vào lúc đó là giá live, chưa phải giá đóng nến).
+  Kế hoạch hết hạn (quá thời điểm đóng nến vào lệnh tiếp theo) thì nút
+  bị khóa.
+- Lệnh mang theo mã quyết định (decisionId) — mở **Nhật ký giao dịch**
+  sẽ thấy lệnh đó có cột **Quyết định** và cột **Theo plan** (Có/Không
+  — lệnh có khớp đúng Entry/SL/TP/khối lượng của kế hoạch không).
 
 ### Tài khoản rủi ro
 
@@ -455,6 +526,10 @@ TP2) / R:R / Khối lượng / Số tiền rủi ro** và thời gian hết hạ
   **Paper Trading (giả lập)** (mặc định, vốn giả lập 10.000 USD) hoặc
   **Tự khai** (bạn nhập vốn + ghi lệnh thật vào Nhật ký) hoặc **Chưa
   chọn** (giới hạn lỗ ngày không được áp dụng). MT5 chỉ có ở v2.0.
+- **Phí mỗi vòng giao dịch Paper** (USD/vòng, ≥ 0, mặc định 0) nhập ở
+  khối Paper của cùng màn Cài đặt — trừ vào lãi/lỗ lúc đóng lệnh Paper;
+  Nhật ký luôn ghi lãi/lỗ ròng sau phí (cột **Phí** hiện tổng chi phí
+  spread + trượt giá + phí của từng lệnh).
 - Giới hạn: rủi ro mỗi lệnh **0,5%** (Paper/beginner), lỗ ngày **2%**,
   tổng rủi ro mở **2%**, sụt giảm tối đa (drawdown) **10%** từ đỉnh vốn.
   Chạm giới hạn → không có thiết lập mới cho tới khi reset lúc 00:00
@@ -465,6 +540,15 @@ TP2) / R:R / Khối lượng / Số tiền rủi ro** và thời gian hết hạ
 - Giới hạn rủi ro chỉ được **cưỡng chế ở gói Pro Full**; gói Free chỉ
   hiển thị, không chặn thiết lập. Đổi nguồn tài khoản sẽ reset bộ đếm
   trong ngày và ghi log.
+
+### Nhật ký giao dịch (Journal)
+
+Tab **Nhật ký** liệt kê các lệnh đã đóng, tách riêng Paper và Live
+(không gộp). Mỗi dòng hiện phí (tổng chi phí spread + trượt giá + phí),
+lệnh có theo đúng Kế hoạch không (**Theo plan** — Có/Không, trống với
+lệnh tay/lệnh cũ), và quyết định gốc (**Quyết định** — trống với lệnh
+tay/lệnh cảnh báo). File CSV xuất ra có đủ các cột này (`fees`,
+`followed_plan`, `decision_id`).
 
 ### Dữ liệu cần để Decision chạy
 

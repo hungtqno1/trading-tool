@@ -99,8 +99,11 @@ function seriesValues(series: SeriesSet): SeriesValues {
  * gia tri cua nen dang chay (neu co). Seed lay SMA(period) cua `period`
  * gia tri dau tien trong cua so 200 gia tri gan nhat roi chay tiep.
  * Null khi chua du `period` gia tri da dong.
+ *
+ * Export de test truc tiep (L-02 QC PR3): mirror phai khop engine.ts
+ * — test pin gia tri tinh tay (seed SMA + k + live + cua so 200).
  */
-function emaOfSeries(
+export function emaOfSeries(
   committed: readonly (number | null)[],
   period: number,
   live: number | null,

@@ -178,6 +178,16 @@ export function maxSymbolsForPlan(plan: "free" | "pro" | "vip"): number {
 }
 
 /**
+ * Panel co them duoc ma vao danh sach quet khong (L-02 QC PR4) —
+ * chan cung o UI: so ma hien co < min(maxSymbols theo goi, 10).
+ * Cat cung o service (runSweepSync) van la phong tuyen cuoi khi
+ * danh sach vuot gioi han bang cach khac (vd. sua Settings JSON).
+ */
+export function canAddScanSymbol(currentCount: number, maxSymbols: number): boolean {
+  return currentCount < Math.min(maxSymbols, SCANNER_MAX_SYMBOLS_PER_SWEEP);
+}
+
+/**
  * Chuẩn hóa danh sách quét từ JSON (Settings): mảng chuỗi, viết hoa,
  * bỏ rỗng/trùng/không hợp lệ, tối đa 10 mã. Input hỏng → [].
  */
