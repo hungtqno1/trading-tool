@@ -599,7 +599,7 @@ contains the same columns (`fees`, `followed_plan`, `decision_id`).
 
 ### Full risk warning
 
-GoldPulse is a decision-support tool, not investment advice. The score shows how much the technical conditions agree, not a win probability. Trading gold and foreign exchange carries a risk of losing capital. Your trading decisions are yours.
+GoldPulse does not place real-money orders by itself. The score measures signal agreement, not win probability. The trade plan (Entry/SL/TP, size, risk amount) is only a reference, calculated with estimated costs — spread, fees, slippage — and real spread data may not be available. Price data can be broken, delayed or missing; when it is, the system blocks signals instead of guessing. Figures you enter yourself (capital, real trades) are only accurate if you record them all. Sample contract specs must be verified against your broker before use for sizing. Trading gold and crypto carries high risk, and you can lose your entire investment.
 
 > Internal trial scope (Founder + named testers) — not a wide release. The disclaimer has not been reviewed by a lawyer.
 

@@ -456,7 +456,7 @@ describe("DecisionPanel — V11-6 §2.3 + empty-state + footer", () => {
   it("footer: disclaimer ngan §2.1 + nut mo lai huong dan", () => {
     const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
     expect(html).toContain(
-      "GoldPulse là công cụ hỗ trợ quyết định, không phải khuyến nghị đầu tư. Quyết định giao dịch là của bạn.",
+      "GoldPulse là công cụ hỗ trợ ra quyết định, không phải dịch vụ khuyến nghị đầu tư cho cá nhân. Mọi quyết định giao dịch là của bạn. Kết quả quá khứ không đảm bảo kết quả tương lai.",
     );
     expect(html).toContain("Xem lại hướng dẫn người mới");
     expectNoForbidden(html);

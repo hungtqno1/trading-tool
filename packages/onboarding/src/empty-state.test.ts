@@ -44,6 +44,24 @@ describe("empty-state copy", () => {
     expect(latestLosingPaperTrade([trade({ pnlR: 1 })])).toBe(null);
   });
 
+  it("latestLosingPaperTrade: bo qua lenh co followedPlan null (khong ro) — lay lenh cu hon da biet", () => {
+    const trades = [
+      trade({ exitTs: 100, pnlR: -1, followedPlan: true }),
+      trade({ exitTs: 200, pnlR: -2, followedPlan: null }),
+    ];
+    // Lenh moi nhat (200) co followedPlan null -> khong dung de noi
+    // "dung/sai ke hoach"; lay lenh 100 (followedPlan true).
+    expect(latestLosingPaperTrade(trades)?.exitTs).toBe(100);
+    expect(latestLosingPaperTrade(trades)?.followedPlan).toBe(true);
+    // Chi co lenh null -> khong co dong lo Paper nao de hien.
+    expect(latestLosingPaperTrade([trade({ exitTs: 200, pnlR: -2, followedPlan: null })])).toBe(
+      null,
+    );
+    expect(
+      latestLosingPaperTrade([trade({ exitTs: 200, pnlR: -2, followedPlan: undefined })]),
+    ).toBe(null);
+  });
+
   it("paperLossStreak: dem tu lenh moi nhat, cat khi gap lenh lai/hoa", () => {
     const trades = [
       trade({ exitTs: 100, pnlR: -1 }),

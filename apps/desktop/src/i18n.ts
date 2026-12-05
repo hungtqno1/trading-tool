@@ -489,7 +489,7 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "onboarding.step1b.quizWrong2": "Đó là cảnh báo hệ thống bị lỗi.",
     "onboarding.step2.title": "CHỜ và KHÔNG GIAO DỊCH là kết quả tốt",
     "onboarding.step2.body1":
-      "Khi điểm MUA và BÁN đều dưới ngưỡng, hoặc các khung đang xung đột (M5 tăng, H1 giảm), hệ thống sẽ CHỜ. Khi dữ liệu không đủ tin cậy, hệ thống sẽ KHÔNG GIAO DỊCH.",
+      "Trong giao dịch, không vào lệnh cũng là một quyết định. CHỜ xảy ra khi hai bên chưa rõ, khi các khung xung đột, khi thị trường biến động mạnh hoặc chưa rõ xu hướng, hoặc khi chưa đủ dữ liệu (thiếu warm-up / nhóm có dữ liệu dưới 70). KHÔNG GIAO DỊCH xảy ra khi dữ liệu lỗi, spread quá cao, R:R không đạt, hoặc bạn đã chạm giới hạn lỗ ngày.",
     "onboarding.step2.m1note": "Khung M1 chỉ báo trước tối đa 30 giây.",
     "onboarding.step2.body2":
       "Nếu bạn thấy CHỜ nhiều, đó không phải lỗi. Đó là hệ thống đang bảo vệ bạn khỏi những lệnh chưa đủ rõ.",
@@ -499,7 +499,7 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "onboarding.step2.quizWrong2": "Khi thị trường đang tăng mạnh.",
     "onboarding.step3.title": "Biết trước mình mất bao nhiêu nếu sai",
     "onboarding.step3.body1":
-      "Mỗi thiết lập MUA/BÁN đạt chuẩn đều có cắt lỗ và điểm vô hiệu. Kế hoạch hiển thị số tiền rủi ro của lệnh (USD) — tính từ khối lượng lot, khoảng cách cắt lỗ và thông số hợp đồng. Trước khi vào lệnh, bạn cần biết: nếu sai, mình mất tối đa bao nhiêu và thoát ở đâu.",
+      "Trước khi nghĩ tới lãi, hãy đọc 3 con số: điểm vô hiệu, cắt lỗ, và số tiền rủi ro tối đa. Nếu bạn không chấp nhận được số tiền đó, đừng vào lệnh — dù điểm số cao tới đâu.",
     "onboarding.step3.body2":
       "Khi chưa có thông số hợp đồng đã xác nhận, bạn sẽ thấy ‘Khối lượng: —’ và không thấy số tiền rủi ro — đó là bình thường, bấm ‘Nhập thông số’ để bổ sung.",
     "onboarding.step3.note": "Bạn có thể đổi sau, nhưng phải đặt trước khi bật tín hiệu.",
@@ -516,7 +516,7 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "onboarding.step3.quizWrong2": "Điểm MUA cao nhất hôm nay là bao nhiêu.",
     "onboarding.step4.title": "Paper Trading và Journal (luyện kỷ luật)",
     "onboarding.step4.body1":
-      "Trước khi dùng tiền thật, hãy luyện bằng Paper Trading: vốn giả lập, dữ liệu thật. Mỗi lệnh Paper đều được lưu vào Journal kèm snapshot quyết định, để bạn xem lại mình sai ở quyết định hay ở kỷ luật.",
+      "Bạn sẽ luyện 10 lệnh Paper trước — không phải để ‘lãi giả lập’, mà để xem mình có tuân thủ kế hoạch không: có chờ đủ điều kiện không, có cắt lỗ đúng điểm vô hiệu không, có giữ lệnh quá thời hạn không.",
     "onboarding.step4.body2":
       "Journal mẫu: mỗi lệnh lưu snapshot quyết định + kết quả theo R + chi phí + “có tuân thủ kế hoạch không”.",
     "onboarding.step4.quiz": "Mục tiêu của Paper Trading là gì?",
@@ -559,9 +559,9 @@ export const STRINGS: Record<Language, Record<string, string>> = {
       "Decision Support chỉ bật sau khi bạn hoàn thành hướng dẫn người mới (3 phút) và đặt giới hạn rủi ro.",
     "onboarding.gateButton": "Bắt đầu hướng dẫn",
     "disclaimer.short":
-      "GoldPulse là công cụ hỗ trợ quyết định, không phải khuyến nghị đầu tư. Quyết định giao dịch là của bạn.",
+      "GoldPulse là công cụ hỗ trợ ra quyết định, không phải dịch vụ khuyến nghị đầu tư cho cá nhân. Mọi quyết định giao dịch là của bạn. Kết quả quá khứ không đảm bảo kết quả tương lai.",
     "disclaimer.full":
-      "GoldPulse là công cụ hỗ trợ quyết định, không phải khuyến nghị đầu tư. Điểm số thể hiện mức đồng thuận của các điều kiện kỹ thuật, không phải xác suất thắng. Giao dịch vàng và ngoại hối có rủi ro mất vốn. Quyết định giao dịch là của bạn.",
+      "GoldPulse không tự đặt lệnh tiền thật. Điểm số là mức độ đồng thuận của tín hiệu, không phải xác suất thắng. Kế hoạch giao dịch (Entry/SL/TP, khối lượng, số tiền rủi ro) chỉ là tham khảo, đã tính chi phí ước tính — spread, phí, trượt giá — và spread có thể chưa có dữ liệu thật. Dữ liệu giá có thể lỗi, trễ hoặc thiếu; khi đó hệ thống chặn tín hiệu thay vì đoán. Số liệu bạn tự nhập (vốn, lệnh thật) chỉ chính xác khi bạn ghi đủ. Thông số hợp đồng mẫu phải đối chiếu với broker trước khi dùng để tính khối lượng. Giao dịch vàng và crypto có rủi ro cao, có thể mất toàn bộ số tiền đầu tư.",
     "disclaimer.internalTrial":
       "Phạm vi dùng thử nội bộ (Founder + tester nêu tên) — chưa phát hành rộng. Disclaimer chưa được luật sư duyệt.",
     "disclaimer.aboutTitle": "Về GoldPulse + Cảnh báo rủi ro",
@@ -1074,7 +1074,7 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "onboarding.step1b.quizWrong2": "It is a system error alert.",
     "onboarding.step2.title": "WAIT and NO TRADE are good outcomes",
     "onboarding.step2.body1":
-      "When both BUY and SELL scores are below the threshold, or timeframes conflict (M5 up, H1 down), the system will WAIT. When data is not reliable enough, the system will show NO TRADE.",
+      "In trading, not entering is also a decision. WAIT happens when neither side is clear, when timeframes conflict, when the market is highly volatile or unclear, or when there is not enough data (warm-up incomplete / available groups below 70). NO TRADE happens when data is broken, the spread is too high, R:R is not met, or you have hit your daily loss limit.",
     "onboarding.step2.m1note": "The M1 timeframe alerts at most 30 seconds in advance.",
     "onboarding.step2.body2":
       "If you see WAIT often, that is not a bug. The system is protecting you from trades that are not clear enough yet.",
@@ -1084,7 +1084,7 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "onboarding.step2.quizWrong2": "When the market is rising strongly.",
     "onboarding.step3.title": "Know how much you lose if you are wrong",
     "onboarding.step3.body1":
-      "Every qualified BUY/SELL setup comes with a stop loss and an invalidation level. The plan shows the trade's risk amount (USD) — calculated from lot size, stop-loss distance and contract specs. Before entering, you need to know: if I am wrong, how much do I lose at most and where do I exit.",
+      "Before thinking about profit, read 3 numbers: the invalidation level, the stop loss, and the maximum risk amount. If you cannot accept that amount, do not enter — no matter how high the score.",
     "onboarding.step3.body2":
       "When no confirmed contract specs exist yet, you will see ‘Volume: —’ and no risk amount — that is normal, tap ‘Enter specs’ to add them.",
     "onboarding.step3.note": "You can change these later, but set them before enabling signals.",
@@ -1101,7 +1101,7 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "onboarding.step3.quizWrong2": "What the highest BUY score today is.",
     "onboarding.step4.title": "Paper Trading and Journal (practising discipline)",
     "onboarding.step4.body1":
-      "Before using real money, practise with Paper Trading: simulated capital, real data. Every Paper trade is saved to the Journal with a decision snapshot, so you can review whether you were wrong in the decision or in discipline.",
+      "You will practise 10 Paper trades first — not to ‘win fake money’, but to see whether you follow the plan: did you wait for the conditions, did you cut at the invalidation level, did you hold past expiry?",
     "onboarding.step4.body2":
       "Sample Journal: each trade saves the decision snapshot + result in R + costs + “did I follow the plan?”.",
     "onboarding.step4.quiz": "What is the goal of Paper Trading?",
@@ -1145,9 +1145,9 @@ export const STRINGS: Record<Language, Record<string, string>> = {
       "Decision Support only turns on after you complete the new user guide (3 minutes) and set your risk limits.",
     "onboarding.gateButton": "Start the guide",
     "disclaimer.short":
-      "GoldPulse is a decision-support tool, not investment advice. Your trading decisions are yours.",
+      "GoldPulse is a decision-support tool, not a personal investment advisory service. Every trading decision is yours. Past results do not guarantee future results.",
     "disclaimer.full":
-      "GoldPulse is a decision-support tool, not investment advice. The score shows how much the technical conditions agree, not a win probability. Trading gold and foreign exchange carries a risk of losing capital. Your trading decisions are yours.",
+      "GoldPulse does not place real-money orders by itself. The score measures signal agreement, not win probability. The trade plan (Entry/SL/TP, size, risk amount) is only a reference, calculated with estimated costs — spread, fees, slippage — and real spread data may not be available. Price data can be broken, delayed or missing; when it is, the system blocks signals instead of guessing. Figures you enter yourself (capital, real trades) are only accurate if you record them all. Sample contract specs must be verified against your broker before use for sizing. Trading gold and crypto carries high risk, and you can lose your entire investment.",
     "disclaimer.internalTrial":
       "Internal trial scope (Founder + named testers) — not a wide release. The disclaimer has not been reviewed by a lawyer.",
     "disclaimer.aboutTitle": "About GoldPulse + Risk warning",

@@ -40,13 +40,20 @@ export interface ClosedPaperTradeLike {
   followedPlan?: boolean | null;
 }
 
-/** Lenh Paper moi nhat da dong va lo (theo R neu co, khong thi theo tien). */
+/**
+ * Lenh Paper lo moi nhat da dong ma co the noi "dung/sai ke hoach" — chi
+ * tinh lenh co followedPlan da biet (true/false). Lenh co followedPlan
+ * null (khong ro, vd. lenh tay/lenh cu khong co plan) duoc bo qua: khong
+ * biet thi khong duoc noi la dung ke hoach (R5 muc 6).
+ * Lo theo R neu co, khong thi theo tien.
+ */
 export function latestLosingPaperTrade(
   trades: readonly ClosedPaperTradeLike[],
 ): ClosedPaperTradeLike | null {
   let best: ClosedPaperTradeLike | null = null;
   for (const t of trades) {
     if (!t.isPaper || t.exitTs === null) continue;
+    if (t.followedPlan !== true && t.followedPlan !== false) continue;
     const result = t.pnlR ?? t.pnl;
     if (result === null || result >= 0) continue;
     if (best === null || (best.exitTs ?? 0) < t.exitTs) best = t;

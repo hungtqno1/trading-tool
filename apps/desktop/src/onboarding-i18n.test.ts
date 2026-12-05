@@ -199,16 +199,16 @@ describe("onboarding i18n (V11-6)", () => {
 
   it("disclaimer §2.1 + §2.2 dung nguyen van R5 (vi+en)", () => {
     expect(STRINGS["vi"]["disclaimer.short"]).toBe(
-      "GoldPulse là công cụ hỗ trợ quyết định, không phải khuyến nghị đầu tư. Quyết định giao dịch là của bạn.",
+      "GoldPulse là công cụ hỗ trợ ra quyết định, không phải dịch vụ khuyến nghị đầu tư cho cá nhân. Mọi quyết định giao dịch là của bạn. Kết quả quá khứ không đảm bảo kết quả tương lai.",
     );
     expect(STRINGS["en"]["disclaimer.short"]).toBe(
-      "GoldPulse is a decision-support tool, not investment advice. Your trading decisions are yours.",
+      "GoldPulse is a decision-support tool, not a personal investment advisory service. Every trading decision is yours. Past results do not guarantee future results.",
     );
     expect(STRINGS["vi"]["disclaimer.full"]).toBe(
-      "GoldPulse là công cụ hỗ trợ quyết định, không phải khuyến nghị đầu tư. Điểm số thể hiện mức đồng thuận của các điều kiện kỹ thuật, không phải xác suất thắng. Giao dịch vàng và ngoại hối có rủi ro mất vốn. Quyết định giao dịch là của bạn.",
+      "GoldPulse không tự đặt lệnh tiền thật. Điểm số là mức độ đồng thuận của tín hiệu, không phải xác suất thắng. Kế hoạch giao dịch (Entry/SL/TP, khối lượng, số tiền rủi ro) chỉ là tham khảo, đã tính chi phí ước tính — spread, phí, trượt giá — và spread có thể chưa có dữ liệu thật. Dữ liệu giá có thể lỗi, trễ hoặc thiếu; khi đó hệ thống chặn tín hiệu thay vì đoán. Số liệu bạn tự nhập (vốn, lệnh thật) chỉ chính xác khi bạn ghi đủ. Thông số hợp đồng mẫu phải đối chiếu với broker trước khi dùng để tính khối lượng. Giao dịch vàng và crypto có rủi ro cao, có thể mất toàn bộ số tiền đầu tư.",
     );
     expect(STRINGS["en"]["disclaimer.full"]).toBe(
-      "GoldPulse is a decision-support tool, not investment advice. The score shows how much the technical conditions agree, not a win probability. Trading gold and foreign exchange carries a risk of losing capital. Your trading decisions are yours.",
+      "GoldPulse does not place real-money orders by itself. The score measures signal agreement, not win probability. The trade plan (Entry/SL/TP, size, risk amount) is only a reference, calculated with estimated costs — spread, fees, slippage — and real spread data may not be available. Price data can be broken, delayed or missing; when it is, the system blocks signals instead of guessing. Figures you enter yourself (capital, real trades) are only accurate if you record them all. Sample contract specs must be verified against your broker before use for sizing. Trading gold and crypto carries high risk, and you can lose your entire investment.",
     );
     // §2.3 nguyen van: spread, ATR spike, tuong quan, lo ngay.
     expect(STRINGS["vi"]["riskwarning.spreadHigh"]).toContain("Spread đang cao so với biến động");
@@ -262,12 +262,10 @@ describe("onboarding i18n (V11-6)", () => {
     expect(guideVi).toContain("**Xu hướng + Động lượng — Tăng / Giảm**");
     expect(guideVi).toContain("chọn hướng Tăng/Giảm");
     expect(guideVi).toContain(
-      "Điểm số thể hiện mức đồng thuận của các điều kiện kỹ thuật, không phải xác suất thắng.",
+      "Điểm số là mức độ đồng thuận của tín hiệu, không phải xác suất thắng.",
     );
     const guideEn = readFileSync(new URL("../../../docs/user-guide.md", import.meta.url), "utf-8");
     expect(guideEn).toContain("**Trend + Momentum — Up / Down**");
-    expect(guideEn).toContain(
-      "The score shows how much the technical conditions agree, not a win probability.",
-    );
+    expect(guideEn).toContain("The score measures signal agreement, not win probability.");
   });
 });
