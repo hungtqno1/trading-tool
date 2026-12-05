@@ -249,6 +249,7 @@ describe("decision wording guard (V11-4b §10)", () => {
         providerDown: false,
         spread: null,
         spreadAbnormal: false,
+        spreadAtrRatio: null,
         volumeKind: "tick",
         volumeUnusable: false,
       },
@@ -271,10 +272,12 @@ describe("decision wording guard (V11-4b §10)", () => {
       risk: {
         riskPct: 0.005,
         dailyLossLimitPct: 0.02,
+        drawdownLimitPct: 0.1,
         maxOpenPositions: 3,
         newsPauseMin: 15,
         killSwitchOn: false,
       },
+      openPositionsSameDirection: 0,
       contractSpec: { present: false, source: null, verifiedByUser: false },
       conditionAlerts: [],
     };

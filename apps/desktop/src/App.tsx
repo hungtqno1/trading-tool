@@ -7,6 +7,7 @@ import { ChartArea } from "./components/ChartArea.js";
 import { RightPanel } from "./components/RightPanel.js";
 import { StatusBar } from "./components/StatusBar.js";
 import { FirstRunModal } from "./components/FirstRunModal.js";
+import { OnboardingModal } from "./components/OnboardingModal.js";
 import { SettingsModal } from "./components/SettingsModal.js";
 import { ConfirmOrderDialog } from "./components/ConfirmOrderDialog.js";
 import { useExecutionStore } from "./engine/executionStore.js";
@@ -74,6 +75,7 @@ export default function App() {
       </div>
       <StatusBar />
       <FirstRunModal />
+      <OnboardingModal />
       <SettingsModal />
       <ConfirmOrderDialog />
       {notice && (

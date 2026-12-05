@@ -1100,11 +1100,28 @@ class Engine implements EngineHandle {
     const usage = this.hub.creditUsage(now);
     const execState = useExecutionStore.getState();
     const paperPolicy = execState.policies?.PAPER ?? null;
+    // V11-6 §2.3: spread/ATR khung vao lenh (ATR tu indicatorSnapshot;
+    // hub.dataQuality khong nhan ATR nen spreadAbnormal luon false
+    // trong production — tinh ti le o day thay vi sua hub).
+    const entryTfMin = parseTimeframeMinutes(entryTimeframe);
+    const entryAtr =
+      running && entryTfMin !== null
+        ? (this.indicatorSnapshot(symbol, entryTfMin)?.atr14 ?? null)
+        : null;
     const spec = this.hub.contractSpec(symbol);
     const usableSpec = this.hub.usableContractSpec(symbol, now);
     // V11-4b: ket qua Decision lan chay gan nhat (runDecision da chay
     // truoc khi build view — xem refreshDecisionPanels).
     const lastRun = this.decisionLastRun.get(symbol);
+    // V11-6 §2.3: so vi the dang mo cung huong voi quyet dinh hien tai.
+    const decisionSide =
+      lastRun?.output.result.decision === "BUY" || lastRun?.output.result.decision === "SELL"
+        ? lastRun.output.result.decision
+        : null;
+    const openPositionsSameDirection =
+      decisionSide === null
+        ? 0
+        : execState.positions.filter((p) => p.closedAt === null && p.side === decisionSide).length;
     // Hotfix WS (ADR-0050): dong breaker chi hien khi provider dang
     // o trang thai "circuit-open" (tham do mo socket thi status ve
     // "connected" — khong hien "tam dung" trong luc dang tham do).
@@ -1184,6 +1201,10 @@ class Engine implements EngineHandle {
               providerDown: quality.providerDown,
               spread: quality.spread,
               spreadAbnormal: quality.spreadAbnormal,
+              spreadAtrRatio:
+                quality.spread === null || entryAtr === null || entryAtr === 0
+                  ? null
+                  : quality.spread / entryAtr,
               volumeKind: quality.volumeKind,
               volumeUnusable: quality.volumeUnusable,
             },
@@ -1231,10 +1252,12 @@ class Engine implements EngineHandle {
           : {
               riskPct: paperPolicy.riskPct,
               dailyLossLimitPct: paperPolicy.dailyLossLimitPct,
+              drawdownLimitPct: paperPolicy.maxDrawdownPct ?? 0.1,
               maxOpenPositions: paperPolicy.maxOpenPositions,
               newsPauseMin: paperPolicy.newsPauseMin,
               killSwitchOn: execState.killSwitchOn,
             },
+      openPositionsSameDirection,
       contractSpec: {
         present: usableSpec !== null,
         source: spec?.source ?? null,

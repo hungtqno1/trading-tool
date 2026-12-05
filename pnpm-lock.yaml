@@ -62,6 +62,9 @@ importers:
       '@goldpulse/mtf':
         specifier: workspace:*
         version: link:../../packages/mtf
+      '@goldpulse/onboarding':
+        specifier: workspace:*
+        version: link:../../packages/onboarding
       '@goldpulse/providers':
         specifier: workspace:*
         version: link:../../packages/providers
@@ -201,6 +204,8 @@ importers:
       '@goldpulse/regime':
         specifier: workspace:*
         version: link:../regime
+
+  packages/onboarding: {}
 
   packages/providers:
     dependencies:

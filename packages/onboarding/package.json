@@ -1,0 +1,1 @@
+{"description":"V11-6: onboarding nguoi moi + contextual warnings §2.3 + empty-state + practice-week + first-setup tip. Logic thuan TS, khong React.","main":"./src/index.ts","name":"@goldpulse/onboarding","private":true,"scripts":{"test":"vitest run src","typecheck":"tsc --noEmit -p tsconfig.json"},"sideEffects":false,"type":"module","types":"./src/index.ts","version":"1.2.0"}

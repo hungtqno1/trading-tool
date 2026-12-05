@@ -1,11 +1,24 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { volumeKindLabel } from "@goldpulse/core";
 import type { WsCloseInfo } from "@goldpulse/core";
 import type { AlertState } from "@goldpulse/alerts";
+import {
+  dayKeyInVietnam,
+  isOnboardingBlocking,
+  nextVietnamMidnightMs,
+  selectContextualWarnings,
+  selectWaitCopy,
+  shouldShowDailyTip,
+} from "@goldpulse/onboarding";
+import type { ContextualWarning } from "@goldpulse/onboarding";
 import { useAppStore } from "../store.js";
 import { useT } from "../i18n.js";
 import { getEngine } from "../engine/engine.js";
 import { ContractSpecForm } from "./ContractSpecForm.js";
+
+/** localStorage: ngay da hien tooltip thiet lap lan dau / nhac nhe trong ngay. */
+const FIRST_SETUP_TIP_KEY = "goldpulse.onboarding.firstSetupTip.v1";
+const SETUP_NUDGE_KEY = "goldpulse.onboarding.setupNudge.v1";
 
 /**
  * Decision Panel (V11-3 §4.3) — muc tren cung cua tab "Quyet dinh".
@@ -207,12 +220,89 @@ function reasonLabel(code: string, t: (key: string) => string): string {
 
 const SCORE_GROUPS = ["trend", "momentum", "volume", "structure", "volatility", "mtf"] as const;
 
+/** Render 1 canh bao theo boi canh §2.3 (nguyen van R5, chi dien so that). */
+function contextualWarningText(
+  w: ContextualWarning,
+  t: (key: string) => string,
+  lang: string,
+): string {
+  switch (w.kind) {
+    case "spreadHigh":
+      return fillTemplate(t("riskwarning.spreadHigh"), {
+        ratio: w.spreadAtrRatio === undefined ? "—" : w.spreadAtrRatio.toFixed(2),
+      });
+    case "atrSpike":
+      return t("riskwarning.atrSpike");
+    case "correlation":
+      return fillTemplate(t("riskwarning.correlation"), { n: String(w.openPositions ?? 0) });
+    case "dailyLoss":
+      return fillTemplate(t("riskwarning.dailyLoss"), {
+        limit: formatPct(w.limitPct ?? 0, lang),
+        reset:
+          w.resetAtMs === null || w.resetAtMs === undefined
+            ? "—"
+            : formatDayTime(w.resetAtMs, lang),
+      });
+    case "drawdown":
+      return fillTemplate(t("riskwarning.drawdown"), {
+        limit: formatPct(w.limitPct ?? 0, lang),
+      });
+  }
+}
+
 export function DecisionPanel({ symbol }: { symbol: string }) {
   const t = useT();
   const language = useAppStore((s) => s.language);
   const view = useAppStore((s) => s.decisionPanels[symbol]);
+  const onboarding = useAppStore((s) => s.onboarding);
+  const openOnboarding = useAppStore((s) => s.openOnboarding);
+  const storageAvailable = typeof localStorage !== "undefined";
   const [specFormOpen, setSpecFormOpen] = useState(false);
   const [orderMsg, setOrderMsg] = useState<string | null>(null);
+  const [showFirstSetupTip, setShowFirstSetupTip] = useState(false);
+  const [showSetupNudge, setShowSetupNudge] = useState(false);
+  const setupState = view?.setupState ?? "NONE";
+
+  // V11-6 Buoc 5: tooltip nhac lai lan dau thay thiet lap MUA/BAN trong
+  // ngay (1 lan / ngay, gio VN). Chi chay o app that; SSR khong chay effect.
+  useEffect(() => {
+    if (setupState === "NONE" || !onboarding.decisionSupportEnabled) return;
+    const today = dayKeyInVietnam(Date.now());
+    let last: string | null = null;
+    try {
+      last = localStorage.getItem(FIRST_SETUP_TIP_KEY);
+    } catch {
+      /* bo qua */
+    }
+    if (shouldShowDailyTip(last, today)) {
+      setShowFirstSetupTip(true);
+      try {
+        localStorage.setItem(FIRST_SETUP_TIP_KEY, today);
+      } catch {
+        /* bo qua */
+      }
+    }
+  }, [setupState, onboarding.decisionSupportEnabled]);
+
+  /** Bam vao tieu de thiet lap lan dau trong ngay -> nhac nhe doc ly do phan doi. */
+  function handleSetupClick(): void {
+    if (setupState === "NONE") return;
+    const today = dayKeyInVietnam(Date.now());
+    let last: string | null = null;
+    try {
+      last = localStorage.getItem(SETUP_NUDGE_KEY);
+    } catch {
+      /* bo qua */
+    }
+    if (shouldShowDailyTip(last, today)) {
+      setShowSetupNudge(true);
+      try {
+        localStorage.setItem(SETUP_NUDGE_KEY, today);
+      } catch {
+        /* bo qua */
+      }
+    }
+  }
 
   /**
    * Dat lenh Paper tu Trade Plan — V11-5 §8.3 (buoc 9, producer
@@ -253,6 +343,23 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
     }
   }
 
+  // V11-6: chua xong onboarding -> panel hien loi nhac thay cho quyet dinh.
+  // Fail-open khi khong co localStorage (Node/test): khong chan panel.
+  if (isOnboardingBlocking(onboarding, storageAvailable)) {
+    return (
+      <div className="gp-decision">
+        <div className="gp-decision-wait">
+          <div className="gp-decision-wait-title">{t("onboarding.gateTitle")}</div>
+          <div className="gp-decision-wait-explain">{t("onboarding.gateBody")}</div>
+          <button type="button" onClick={openOnboarding}>
+            {t("onboarding.gateButton")}
+          </button>
+        </div>
+        <p className="gp-disclaimer">{t("disclaimer.short")}</p>
+      </div>
+    );
+  }
+
   if (!view) {
     return <p>{tx(t, "decision.noData", "Chưa có dữ liệu cho mã này")}</p>;
   }
@@ -280,6 +387,22 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
     (r) => r !== "REGIME_CAP" && r !== "MTF_CONFLICT" && r !== "BELOW_THRESHOLD",
   );
 
+  // V11-6 muc 1: copy man hinh trong / CHỜ khong diem.
+  const waitCopy = selectWaitCopy({ decision: view.decision, hasScores, reasons: view.reasons });
+  const waitReasonText = view.reasons.map((r) => reasonLabel(r, t)).join(" · ");
+  // V11-6 §2.3: canh bao theo boi canh — chi khi dieu kien that xay ra.
+  // Khong co hang tin: chua co lich tin dang tin cay nao duoc tich hop.
+  const contextualWarnings = selectContextualWarnings({
+    spreadAtrRatio: view.dataQuality?.spreadAtrRatio ?? null,
+    regimeEntry: view.regime.entry,
+    sameDirectionOpenPositions: view.openPositionsSameDirection,
+    dailyLossBlocked: view.reasons.includes("RISK_DAILY_LOSS"),
+    dailyLossLimitPct: view.risk?.dailyLossLimitPct ?? 0.02,
+    drawdownBlocked: view.reasons.includes("RISK_DRAWDOWN"),
+    drawdownLimitPct: view.risk?.drawdownLimitPct ?? 0.1,
+    resetAtMs: nextVietnamMidnightMs(Date.now()),
+  });
+
   return (
     <div className="gp-decision">
       {/* 1. Dau panel: ma + khung + gia live + den nguon + nhan nguon */}
@@ -300,14 +423,26 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
 
       {/* 2. Quyết định (V11-4b, ADR-0049 §10) */}
       <div className="gp-decision-wait">
-        <div className="gp-decision-wait-title">
-          {decisionWord}
-          {view.setupState === "PRE"
-            ? " · PRE"
-            : view.setupState === "CONFIRMED"
-              ? ` · ${tx(t, "decision.confirmed", "Đã xác nhận")}`
-              : ""}
-        </div>
+        {view.setupState === "NONE" ? (
+          <div className="gp-decision-wait-title">{decisionWord}</div>
+        ) : (
+          // V11-6 Buoc 5: bam vao tieu de thiet lap lan dau trong ngay ->
+          // nhac nhe "Da doc ly do phan doi chua?".
+          <button
+            type="button"
+            className="gp-decision-wait-title gp-decision-title-btn"
+            onClick={handleSetupClick}
+          >
+            {decisionWord}
+            {view.setupState === "PRE"
+              ? " · PRE"
+              : ` · ${tx(t, "decision.confirmed", "Đã xác nhận")}`}
+          </button>
+        )}
+        {showFirstSetupTip && (
+          <div className="gp-decision-note">{t("onboarding.firstSetupTip")}</div>
+        )}
+        {showSetupNudge && <div className="gp-decision-note">{t("onboarding.setupNudge")}</div>}
         {hasScores && (
           <>
             <Row
@@ -368,14 +503,17 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
             )}
           </div>
         )}
-        {view.decision === "WAIT" && !hasScores && (
+        {/* V11-6 muc 1: copy CHỜ khong diem (thay decision.waitExplain cu). */}
+        {waitCopy === "noSetupToday" && (
+          <div className="gp-decision-wait-explain">{t("empty.noSetupToday")}</div>
+        )}
+        {waitCopy === "longWait" && (
           <div className="gp-decision-wait-explain">
-            {tx(
-              t,
-              "decision.waitExplain",
-              "Chưa đủ điều kiện để có thiết lập — điểm chưa đạt ngưỡng, đang chờ thêm dữ liệu, hoặc thiết lập đã bị chặn bởi một cổng kiểm tra.",
-            )}
+            {fillTemplate(t("empty.longWait"), { reason: waitReasonText })}
           </div>
+        )}
+        {view.decision === "NO_TRADE" && view.reasons.includes("GATE_DATA") && (
+          <div className="gp-decision-wait-explain">{t("empty.noTradeData")}</div>
         )}
         {otherReasons.length > 0 && (
           <div className="gp-decision-note">
@@ -401,6 +539,17 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
           </>
         )}
       </div>
+
+      {/* 2b. Cảnh báo theo bối cảnh (V11-6 §2.3) — chỉ khi điều kiện thật xảy ra */}
+      {contextualWarnings.length > 0 && (
+        <Section title={tx(t, "decision.contextualWarnings", "Cảnh báo theo bối cảnh")}>
+          {contextualWarnings.map((w) => (
+            <div key={w.kind} className="gp-decision-note">
+              {contextualWarningText(w, t, language)}
+            </div>
+          ))}
+        </Section>
+      )}
 
       {/* 3. Chi tiết điểm (D-4: chi tiết từng nhóm chỉ ở gói Pro Full) */}
       {hasScores && (
@@ -885,6 +1034,12 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
           {tx(t, "decision.m1note", "Khung M1 chỉ báo trước tối đa 30 giây")}
         </div>
       )}
+
+      {/* V11-6 §2.1: disclaimer ngan o chan Decision Panel + mo lai huong dan. */}
+      <p className="gp-disclaimer">{t("disclaimer.short")}</p>
+      <button type="button" onClick={openOnboarding}>
+        {t("onboarding.reopen")}
+      </button>
     </div>
   );
 }

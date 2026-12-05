@@ -211,6 +211,13 @@ describe("createDefaultRulePreset — preset mẫu mặc định", () => {
     expect(parseRulePreset(serializeRulePreset(preset)).rules).toHaveLength(2);
   });
 
+  it("L-01: mo ta preset dung 'Tăng/Giảm', khong dung 'MUA/BÁN' (nhan quy tac, khong phai tin hieu quyet dinh)", () => {
+    const preset = createDefaultRulePreset("XAUUSD", "M9");
+    expect(preset.description).toContain("Tăng/Giảm");
+    expect(preset.description).not.toContain("MUA/BÁN");
+    expect(preset.description).not.toContain("BUY/SELL");
+  });
+
   it("tên file tải về bỏ dấu, không chứa ký tự lạ", () => {
     expect(rulePresetFileName(createDefaultRulePreset("XAUUSD", "M9"))).toBe(
       "goldpulse-preset-xu-huong-dong-luong.json",

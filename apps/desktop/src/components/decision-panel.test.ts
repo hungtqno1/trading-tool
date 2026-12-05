@@ -69,6 +69,7 @@ function fullView(): DecisionPanelView {
       providerDown: false,
       spread: null,
       spreadAbnormal: false,
+      spreadAtrRatio: null,
       volumeKind: "tick",
       volumeUnusable: false,
     },
@@ -108,10 +109,12 @@ function fullView(): DecisionPanelView {
     risk: {
       riskPct: 0.01,
       dailyLossLimitPct: 0.02,
+      drawdownLimitPct: 0.1,
       maxOpenPositions: 3,
       newsPauseMin: 15,
       killSwitchOn: false,
     },
+    openPositionsSameDirection: 0,
     contractSpec: { present: false, source: null, verifiedByUser: false },
     conditionAlerts: [{ ruleId: "r1", ruleName: "Test rule", state: "ARMED", enabled: true }],
   };
@@ -167,6 +170,7 @@ function emptyView(): DecisionPanelView {
       silverPoll: { lastPollAtMs: null, nextPollAtMs: null, stoppedReason: "none" },
     },
     risk: null,
+    openPositionsSameDirection: 0,
     contractSpec: { present: false, source: null, verifiedByUser: false },
     conditionAlerts: [],
   };
@@ -176,8 +180,15 @@ function emptyView(): DecisionPanelView {
 const FORBIDDEN = ["BUY", "SELL", "Trade Plan", "81,2", "81.2", "/100"];
 
 function expectNoForbidden(html: string): void {
+  // V11-6: cau empty-state nguyen van R5 ("No qualified BUY/SELL setup
+  // today" / "Hom nay chua co thiet lap MUA/BAN dat chuan nao") noi KHONG
+  // co thiet lap — phu dinh, khong phai trinh bay thiet lap — nen loai
+  // truoc khi kiem (cung nguyen tac cat phu dinh cua wording guard).
+  const cleaned = html
+    .replaceAll(STRINGS["vi"]["empty.noSetupToday"] as string, "")
+    .replaceAll(STRINGS["en"]["empty.noSetupToday"] as string, "");
   for (const token of FORBIDDEN) {
-    expect(html, `khong duoc chua "${token}"`).not.toContain(token);
+    expect(cleaned, `khong duoc chua "${token}"`).not.toContain(token);
   }
 }
 
@@ -206,7 +217,6 @@ const DECISION_KEYS = [
   "marketClosed",
   "marketOpen",
   "wait",
-  "waitExplain",
   "dataQuality",
   "provider",
   "dataAge",
@@ -267,6 +277,7 @@ const DECISION_KEYS = [
   "ruleDisabled",
   "m1note",
   "m1noteTip",
+  "contextualWarnings",
 ];
 
 describe("DecisionPanel render V11-3", () => {
@@ -280,11 +291,10 @@ describe("DecisionPanel render V11-3", () => {
   it("vi: hien WAIT + cac muc du lieu that, dung tu ngu R5 nguyen van", () => {
     const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
     expect(html).toContain("CHỜ — chưa có quyết định");
-    // V11-4b: waitExplain moi (text V11-3 "Decision Engine ở V11-4b..."
-    // da loi thoi — Decision Engine chay that, WAIT co nghia la chua du
-    // dieu kien chu khong phai "panel chi hien thi du lieu").
+    // V11-6: waitExplain cu da thay bang copy empty-state (WAIT khong diem,
+    // khong ly do -> "hom nay chua co thiet lap").
     expect(html).toContain(
-      "Chưa đủ điều kiện để có thiết lập — điểm chưa đạt ngưỡng, đang chờ thêm dữ liệu, hoặc thiết lập đã bị chặn bởi một cổng kiểm tra.",
+      "Hôm nay chưa có thiết lập MUA/BÁN đạt chuẩn nào. Đây là bình thường — CHỜ cũng là một quyết định.",
     );
     expect(html).toContain("Chất lượng dữ liệu");
     expect(html).toContain("Twelve Data");
@@ -372,6 +382,83 @@ describe("DecisionPanel render V11-3", () => {
     const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
     expect(html).not.toContain("Socket đóng lần cuối");
     expect(html).not.toContain("WS tạm dừng");
+    expectNoForbidden(html);
+  });
+});
+
+describe("DecisionPanel — V11-6 §2.3 + empty-state + footer", () => {
+  beforeEach(() => {
+    primeInitial({ view: fullView() });
+  });
+  afterEach(() => {
+    restoreInitial();
+  });
+
+  it("§2.3: spread/ATR > 1 + HIGH_VOLATILITY + 2 vi the cung huong -> hien 3 canh bao", () => {
+    const view = fullView();
+    if (view.dataQuality !== null) view.dataQuality.spreadAtrRatio = 1.5;
+    view.regime = { entry: "HIGH_VOLATILITY", setup: null, trend: null };
+    view.openPositionsSameDirection = 2;
+    primeInitial({ view });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain("Cảnh báo theo bối cảnh");
+    expect(html).toContain("Spread đang cao so với biến động (spread/ATR: 1.50)");
+    expect(html).toContain("Biến động đang tăng mạnh.");
+    expect(html).toContain("Bạn đang có 2 vị thế cùng hướng");
+    expect(html).not.toContain("Giới hạn lỗ ngày");
+    expectNoForbidden(html);
+  });
+
+  it("§2.3: khong co dieu kien -> khong hien muc canh bao; spread/ATR thieu -> an hang spread", () => {
+    const view = fullView();
+    if (view.dataQuality !== null) view.dataQuality.spreadAtrRatio = null;
+    primeInitial({ view });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).not.toContain("Cảnh báo theo bối cảnh");
+    expect(html).not.toContain("Spread đang cao");
+  });
+
+  it("§2.3: cham gioi han lo ngay + drawdown -> hien ca 2, drawdown khong co thoi diem reset", () => {
+    const view = fullView();
+    view.reasons = ["RISK_DAILY_LOSS", "RISK_DRAWDOWN"];
+    if (view.risk !== null) {
+      view.risk.dailyLossLimitPct = 0.02;
+      view.risk.drawdownLimitPct = 0.1;
+    }
+    primeInitial({ view });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain("Bạn đã chạm giới hạn lỗ ngày (2%). Hệ thống chặn tín hiệu mới cho tới");
+    expect(html).toContain(
+      "Bạn đã chạm giới hạn sụt giảm (10%). Hệ thống chặn tín hiệu mới cho tới khi vốn hồi phục.",
+    );
+    expectNoForbidden(html);
+  });
+
+  it("empty-state: WAIT co ly do -> longWait; NO_TRADE + GATE_DATA -> du lieu gian doan", () => {
+    const waiting = fullView();
+    waiting.reasons = ["MTF_CONFLICT"];
+    primeInitial({ view: waiting });
+    const htmlWait = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(htmlWait).toContain("Hệ thống đang CHỜ vì Xung đột đa khung.");
+    expect(htmlWait).toContain("Bạn không bỏ lỡ gì khi điều kiện chưa rõ.");
+
+    const noTrade = fullView();
+    noTrade.decision = "NO_TRADE";
+    noTrade.reasons = ["GATE_DATA"];
+    primeInitial({ view: noTrade });
+    const htmlNoTrade = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(htmlNoTrade).toContain(
+      "Dữ liệu đang gián đoạn — GoldPulse không đoán khi không có dữ liệu.",
+    );
+    expectNoForbidden(htmlNoTrade);
+  });
+
+  it("footer: disclaimer ngan §2.1 + nut mo lai huong dan", () => {
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain(
+      "GoldPulse là công cụ hỗ trợ quyết định, không phải khuyến nghị đầu tư. Quyết định giao dịch là của bạn.",
+    );
+    expect(html).toContain("Xem lại hướng dẫn người mới");
     expectNoForbidden(html);
   });
 });

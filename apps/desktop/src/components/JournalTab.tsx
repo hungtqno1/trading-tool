@@ -6,7 +6,10 @@
  * "gop", khong bao gio hien PnL gop 2 mode. Khong props.
  */
 import { useMemo, useState } from "react";
+import { useAppStore } from "../store.js";
 import { useExecutionStore, journalTradesToCsv } from "../engine/executionStore.js";
+import { latestLosingPaperTrade, paperLossStreak } from "@goldpulse/onboarding";
+import { useT } from "../i18n.js";
 import {
   formatDateTime,
   formatPct,
@@ -15,6 +18,14 @@ import {
   formatUsd,
   sideLabel,
 } from "./execution-format.js";
+
+function fillTemplate(template: string, vars: Record<string, string>): string {
+  let out = template;
+  for (const [key, value] of Object.entries(vars)) {
+    out = out.replaceAll(`{${key}}`, value);
+  }
+  return out;
+}
 
 type ModeFilter = "PAPER" | "LIVE";
 
@@ -29,10 +40,24 @@ function downloadCsv(csv: string, filename: string): void {
 }
 
 export function JournalTab() {
+  const t = useT();
+  const language = useAppStore((s) => s.language);
   const journalTrades = useExecutionStore((s) => s.journalTrades);
   const statsPaper = useExecutionStore((s) => s.statsPaper);
   const statsLive = useExecutionStore((s) => s.statsLive);
   const [filter, setFilter] = useState<ModeFilter>("PAPER");
+
+  // V11-6 muc 1: dong nhac theo trang thai Paper (chi che do Paper).
+  // latestLoss chi hien khi co pnlR (khong bia R khi khong co riskAmount);
+  // streak chi hien tu 2 lenh thua lien tiep tro len.
+  const latestLoss = useMemo(() => latestLosingPaperTrade(journalTrades), [journalTrades]);
+  const lossStreak = useMemo(() => paperLossStreak(journalTrades), [journalTrades]);
+  const lossR =
+    latestLoss === null || latestLoss.pnlR === null
+      ? null
+      : Math.abs(latestLoss.pnlR).toLocaleString(language === "vi" ? "vi-VN" : "en-US", {
+          maximumFractionDigits: 2,
+        });
 
   const stats = filter === "PAPER" ? statsPaper : statsLive;
   const shownTrades = useMemo(
@@ -108,6 +133,21 @@ export function JournalTab() {
         Thống kê chỉ tính riêng chế độ {filter === "PAPER" ? "Paper" : "Live"} — không gộp PnL Paper
         với Live.
       </p>
+      {filter === "PAPER" && latestLoss !== null && lossR !== null && (
+        <p className="gp-alert-note">
+          {latestLoss.followedPlan === false
+            ? fillTemplate(t("empty.paperLossOffPlan"), {
+                r: lossR,
+                detail: t("empty.paperLossOffPlanDetail"),
+              })
+            : fillTemplate(t("empty.paperLossFollowed"), { r: lossR })}
+        </p>
+      )}
+      {filter === "PAPER" && lossStreak >= 2 && (
+        <p className="gp-alert-note">
+          {fillTemplate(t("empty.paperStreak"), { n: String(lossStreak) })}
+        </p>
+      )}
 
       <div className="gp-alert-actions">
         <button onClick={handleExportCsv}>Xuất CSV</button>

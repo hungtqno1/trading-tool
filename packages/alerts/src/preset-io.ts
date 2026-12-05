@@ -52,7 +52,7 @@ function reqNonEmptyString(v: unknown, field: string): string {
 
 /**
  * Preset mẫu "Xu hướng + Động lượng" (tài liệu mục 7, JSON mẫu mục 8):
- * 2 rule BUY/SELL từ createTrendMomentumRules, có sẵn theo mặc định và
+ * 2 rule Tăng/Giảm từ createTrendMomentumRules, có sẵn theo mặc định và
  * export được. Rule dùng key output thật (ema-cloud.fast, supertrend.dir,
  * rsi.value, adx.adx) — xem ADR-0012.
  */

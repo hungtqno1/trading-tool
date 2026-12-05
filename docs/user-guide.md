@@ -597,6 +597,12 @@ contains the same columns (`fees`, `followed_plan`, `decision_id`).
 - Computation runs every second on your machine; no data is sent
   anywhere.
 
+### Full risk warning
+
+GoldPulse is a decision-support tool, not investment advice. The score shows how much the technical conditions agree, not a win probability. Trading gold and foreign exchange carries a risk of losing capital. Your trading decisions are yours.
+
+> Internal trial scope (Founder + named testers) — not a wide release. The disclaimer has not been reviewed by a lawyer.
+
 _GoldPulse Desktop v0.1.0 — Phase 6. Design document: see the project's
 20-page design file. For any key/account questions, re-read section 3 —
 never send a key to anyone._

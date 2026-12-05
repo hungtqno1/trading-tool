@@ -470,6 +470,12 @@ export function SettingsModal() {
               <code>docs/user-guide.md</code>
             </p>
           </div>
+          {/* V11-6 §2.2: disclaimer day du + pham vi dung thu noi bo (About/Settings). */}
+          <div className="gp-modal-section">
+            <strong>{t("disclaimer.aboutTitle")}</strong>
+            <p className="gp-disclaimer">{t("disclaimer.full")}</p>
+            <p className="gp-modal-note">{t("disclaimer.internalTrial")}</p>
+          </div>
         </div>
         <div className="gp-settings-actions">
           <button onClick={closeSettings}>{tx(t, "settings.close", "Đóng")}</button>

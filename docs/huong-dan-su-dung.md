@@ -558,6 +558,12 @@ tay/lệnh cảnh báo). File CSV xuất ra có đủ các cột này (`fees`,
   (thứ Sáu 22:00 UTC → Chủ nhật 22:00 UTC) được lọc trước khi tính.
 - Tính toán chạy mỗi giây trên máy của bạn; không gửi dữ liệu đi đâu.
 
+### Cảnh báo rủi ro (đầy đủ)
+
+GoldPulse là công cụ hỗ trợ quyết định, không phải khuyến nghị đầu tư. Điểm số thể hiện mức đồng thuận của các điều kiện kỹ thuật, không phải xác suất thắng. Giao dịch vàng và ngoại hối có rủi ro mất vốn. Quyết định giao dịch là của bạn.
+
+> Phạm vi dùng thử nội bộ (Founder + tester nêu tên) — chưa phát hành rộng. Disclaimer chưa được luật sư duyệt.
+
 _GoldPulse Desktop v0.1.0 — Giai đoạn 6. Tài liệu thiết kế: xem file thiết
 kế 20 trang của dự án. Mọi thắc mắc về key/tài khoản, xem lại mục 3 — không
 gửi key cho bất kỳ ai._
