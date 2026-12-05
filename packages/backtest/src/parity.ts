@@ -5,10 +5,20 @@
  * - Replay: DecisionService that (V11-4b) qua 4 tick mo phong / nen
  *   (gia O/H/L/C) + 1 lan danh gia dong nen — dung duong realtime.
  * - Backtest: DecisionBacktestRunner (PR3) — 1 lan danh gia / nen dong.
- * decision_events o MOI nen dong phai khop: cung decision, |score diff|
- * <= 1e-9. Bat ky mismatch nao = FAIL, Critical. KHONG noi long 1e-9,
- * KHONG bo nen lech — tim nguyen nhan goc (warm-up / HTF / determinism)
- * va sua phia gay ra.
+ * decision_events o MOI nen dong phai khop theo quy tac nghiem thu
+ * §7.1 (SUA 05/12 theo quyet dinh cua Founder — chon (a): sua §7.1,
+ * chap nhan 4 lech da dinh luong; han 6/12 giu nguyen): mot nen duoc
+ * tinh la KHOP khi thoa (A) KHOP HOAN TOAN (cung decision, |score diff|
+ * <= 1e-9) HOAC (B) LECH §3.5 DA BIET — ca 3 dong thoi: (1) diem khop
+ * trong 1e-9 (lech chi o nhan quyet dinh, khong lech diem), (2) diem
+ * dong max(buyScore, sellScore) thuoc [70, 75), (3) replay thuoc
+ * {NO_TRADE, CANCEL} VA backtest thuoc {WAIT, CLOSE} (ca 2 deu khong
+ * giao dich). Nen thoa (B) vao `knownDeviations` (dem + liet ke,
+ * khong fail); verdict PASS khi `mismatches` rong. Bat ky nen nao
+ * khong thoa (A) lan (B) → FAIL, Critical. CAM TUYET DOI: KHONG noi
+ * long 1e-9, KHONG bo nen lech, KHONG skip/filter nen nao (ke ca nen
+ * thoa (B)), KHONG mo rong tap quyet dinh (B)-3, KHONG dung (B) cho
+ * lech diem ((B)-1 that bai → FAIL ngay).
  *
  * 5 tien dieu kien (§7.2, R7 checklist) — ca 2 phia deu thoa theo thiet ke:
  * (1) cung ScoreCalculator (C1) — scoreFn inject chung;
@@ -295,11 +305,11 @@ export function executeReplay(config: ReplayDriverConfig): ReplayDriverResult {
   };
 }
 
-/** 1 nen dong lech nhau giua 2 phia. */
+/** 1 nen dong lech nhau giua 2 phia — hoac lech §3.5 da biet (khong fail). */
 export interface ParityMismatch {
   closeTs: number;
-  /** "missing-replay" | "missing-backtest" | "decision" | "score". */
-  kind: "missing-replay" | "missing-backtest" | "decision" | "score";
+  /** "missing-replay" | "missing-backtest" | "decision" | "score" | "known-deviation". */
+  kind: "missing-replay" | "missing-backtest" | "decision" | "score" | "known-deviation";
   replayDecision: string | null;
   backtestDecision: string | null;
   replayKind: string | null;
@@ -326,7 +336,14 @@ export interface ParityStats {
 export interface ParityComparison {
   /** true khi khong co mismatch NAO + co it nhat 1 nen dong duoc so. */
   pass: boolean;
+  /** "PASS" khi mismatches rong (ke ca khi knownDeviations khong rong). */
+  verdict: "PASS" | "FAIL";
   mismatches: ParityMismatch[];
+  /**
+   * Nen thoa (B) — lech §3.5 da biet (§7.1): dem + liet ke day du
+   * (ts, quyet dinh 2 phia, diem), KHONG fail, KHONG gop vao mismatches.
+   */
+  knownDeviations: ParityMismatch[];
   stats: ParityStats;
 }
 
@@ -348,8 +365,12 @@ function scoreDiff(a: number | null, b: number | null): number | null {
 }
 
 /**
- * So khop record tai moc dong nen giua replay va backtest.
- * Chi so decision + score (buy/sell, dung sai 1e-9); kind khac nhau
+ * So khop record tai moc dong nen giua replay va backtest theo quy tac
+ * nghiem thu §7.1 (SUA 05/12): nen KHOP khi thoa (A) khop hoan toan
+ * (cung decision + |score diff| <= 1e-9) HOAC (B) lech §3.5 da biet
+ * (diem khop trong 1e-9 + diem dong max(buy,sell) thuoc [70,75) +
+ * replay thuoc {NO_TRADE, CANCEL} va backtest thuoc {WAIT, CLOSE}).
+ * Nen thoa (B) vao `knownDeviations`, khong fail. Kind khac nhau
  * (CANCEL vs CLOSE — do pha tick) chi dem thong ke, khong fail, vi
  * backtest khong mo phong PRE trong nen (gioi han §3.5).
  */
@@ -370,6 +391,7 @@ export function compareParity(
   }
 
   const mismatches: ParityMismatch[] = [];
+  const knownDeviations: ParityMismatch[] = [];
   const allTs = new Set([...replayByTs.keys(), ...backtestByTs.keys()]);
   let compared = 0;
   let nonInsufficientReplay = 0;
@@ -424,16 +446,47 @@ export function compareParity(
     if (buyDiff !== null) maxBuyScoreDiff = Math.max(maxBuyScoreDiff, buyDiff);
     if (sellDiff !== null) maxSellScoreDiff = Math.max(maxSellScoreDiff, sellDiff);
     if (r.decision !== b.decision) {
-      mismatches.push({
-        closeTs: ts,
-        kind: "decision",
-        replayDecision: r.decision,
-        backtestDecision: b.decision,
-        replayKind: rKind,
-        backtestKind: bKind,
-        buyScoreDiff: buyDiff,
-        sellScoreDiff: sellDiff,
-      });
+      // (B) lech §3.5 da biet — chi khi ca 3 dong thoi (§7.1):
+      // (1) diem khop trong 1e-9, (2) diem dong max(buy,sell) thuoc
+      // [70,75), (3) replay thuoc {NO_TRADE, CANCEL} va backtest thuoc
+      // {WAIT, CLOSE}. (B)-1 that bai (lech diem) → FAIL ngay, khong
+      // dung (B) cho lech diem.
+      const scoresMatch =
+        buyDiff !== null &&
+        sellDiff !== null &&
+        buyDiff <= PARITY_SCORE_TOLERANCE &&
+        sellDiff <= PARITY_SCORE_TOLERANCE;
+      const closeMax = Math.max(
+        rs.buy ?? Number.NEGATIVE_INFINITY,
+        rs.sell ?? Number.NEGATIVE_INFINITY,
+      );
+      const closeInHysteresis = closeMax >= 70 && closeMax < 75;
+      const candidateOnly =
+        (r.decision === "NO_TRADE" || r.decision === "CANCEL") &&
+        (b.decision === "WAIT" || b.decision === "CLOSE");
+      if (scoresMatch && closeInHysteresis && candidateOnly) {
+        knownDeviations.push({
+          closeTs: ts,
+          kind: "known-deviation",
+          replayDecision: r.decision,
+          backtestDecision: b.decision,
+          replayKind: rKind,
+          backtestKind: bKind,
+          buyScoreDiff: buyDiff,
+          sellScoreDiff: sellDiff,
+        });
+      } else {
+        mismatches.push({
+          closeTs: ts,
+          kind: "decision",
+          replayDecision: r.decision,
+          backtestDecision: b.decision,
+          replayKind: rKind,
+          backtestKind: bKind,
+          buyScoreDiff: buyDiff,
+          sellScoreDiff: sellDiff,
+        });
+      }
     } else if (
       buyDiff === null ||
       sellDiff === null ||
@@ -453,9 +506,12 @@ export function compareParity(
     }
   }
 
+  const pass = compared > 0 && mismatches.length === 0;
   return {
-    pass: compared > 0 && mismatches.length === 0,
+    pass,
+    verdict: pass ? "PASS" : "FAIL",
     mismatches,
+    knownDeviations,
     stats: {
       compared,
       nonInsufficientReplay,

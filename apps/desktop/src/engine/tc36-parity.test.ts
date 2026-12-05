@@ -14,8 +14,8 @@
  * (sau warm-up H1 600 nen = 25 ngay) nen la bang chung khong-vacuous
  * duy nhat tren fixture hien co. KHONG noi long warm-up de "cho pass".
  *
- * KET QUA (2026-12-05): TC-36 FAIL — 4 mismatch / 13.124 nen dong
- * (chi tiet day du o ADR-0053 muc PR5). Ca 4 deu cung mau: replay
+ * KET QUA (2026-12-05): TC-36 FAIL lan dau — 4 mismatch / 13.124 nen
+ * dong (chi tiet day du o ADR-0053 muc PR5). Ca 4 deu cung mau: replay
  * CANCEL/NO_TRADE (ly do RR_FAILED) vs backtest CLOSE/WAIT (ly do
  * BELOW_THRESHOLD), score diff = 0 khap noi (maxBuyScoreDiff =
  * maxSellScoreDiff = 0). Co che goc (da xac minh bang diagnostic):
@@ -26,10 +26,19 @@
  * gate dung nguong vao 75 -> rot -> CLOSE/WAIT. Day la gioi han §3.5
  * da neu ro (backtest khong mo phong PRE/candidate trong nen) bieu
  * hien thanh lech decision — KHONG phai bug determinism/warm-up/HTF
- * (diem khop bit-identical tren toan bo 13.124 nen). KHONG noi long
- * 1e-9, KHONG bo nen lech — R6/R7 quyet huong xu ly (vd. sua doi
- * §7.1, backtest mo phong tick, hoac sua gate/service). Test nay GIU
- * NGUYEN trang thai FAIL trung thuc cho toi khi co quyet dinh thiet ke.
+ * (diem khop bit-identical tren toan bo 13.124 nen).
+ *
+ * XU LY (Founder quyet 05/12 — chon (a): sua §7.1, chap nhan 4 lech
+ * da dinh luong; han 6/12 giu nguyen): §7.1 viet lai thanh quy tac
+ * nghiem thu chat (A)/(B) — nen KHOP khi thoa (A) khop hoan toan (cung
+ * decision + |score diff| <= 1e-9) HOAC (B) lech §3.5 da biet (diem
+ * khop trong 1e-9 + diem dong max(buy,sell) thuoc [70,75) + replay
+ * thuoc {NO_TRADE, CANCEL} va backtest thuoc {WAIT, CLOSE} — ca 2
+ * deu khong giao dich). 4 nen lech tren thoa ca 3 dieu kien (B) nen
+ * vao `knownDeviations` (dem + liet ke, khong fail); verdict PASS
+ * khi `mismatches` rong. 1e-9 KHONG noi, khong bo nen, khong
+ * skip/filter. Test nay assert dung 4 known deviations do (ts +
+ * quyet dinh 2 phia + diff 0).
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -128,15 +137,36 @@ describe("TC-36 parity (GD5 blocking gate)", () => {
     const comparison = compareParity(replay.closeRecords, backtest.decisionEvents);
     // In mismatch ra log khi fail de R4/R7 chan doan (vitest cung in
     // diff cua expect ben duoi).
-    if (!comparison.pass) {
+    if (comparison.verdict !== "PASS") {
       console.warn(
         "[TC-36] FAIL — mismatches (toi da 10):",
         JSON.stringify(comparison.mismatches.slice(0, 10), null, 2),
       );
       console.warn("[TC-36] stats:", JSON.stringify(comparison.stats, null, 2));
     }
+    // In RIENG danh sach "lech §3.5 da biet" khi pass (§7.3) — dem +
+    // tung nen (ts, quyet dinh 2 phia, diem), khong gop vao mismatches,
+    // khong giau.
+    console.warn(
+      "[TC-36] lech §3.5 da biet (knownDeviations):",
+      JSON.stringify(comparison.knownDeviations, null, 2),
+    );
     expect(comparison.mismatches).toEqual([]);
+    expect(comparison.verdict).toBe("PASS");
     expect(comparison.pass).toBe(true);
+
+    // 4 lech §3.5 da biet — dung ts + quyet dinh 2 phia + diff 0 (§7.1).
+    expect(comparison.knownDeviations).toHaveLength(4);
+    expect(comparison.knownDeviations.map((d) => d.closeTs)).toEqual([
+      1795121400000, 1795123800000, 1795124100000, 1795757700000,
+    ]);
+    for (const d of comparison.knownDeviations) {
+      expect(d.kind).toBe("known-deviation");
+      expect(["NO_TRADE", "CANCEL"]).toContain(d.replayDecision);
+      expect(["WAIT", "CLOSE"]).toContain(d.backtestDecision);
+      expect(d.buyScoreDiff).toBe(0);
+      expect(d.sellScoreDiff).toBe(0);
+    }
 
     // KHONG VACUOUS: co quyet dinh that + CONFIRM that o ca 2 phia
     // (khong phai ca 2 deu INSUFFICIENT_DATA).
@@ -191,7 +221,9 @@ describe("TC-36 parity (GD5 blocking gate)", () => {
     });
     const comparison = compareParity(replay.closeRecords, backtest.decisionEvents);
     expect(comparison.mismatches).toEqual([]);
+    expect(comparison.verdict).toBe("PASS");
     expect(comparison.pass).toBe(true);
+    expect(comparison.knownDeviations).toEqual([]);
     // Vacuous co chu y: M15 can 600 H4 = 100 ngay M1, fixture chi co
     // 270 H4 — ca 2 phia deu INSUFFICIENT_DATA, 0 CONFIRM (PR3 + R7).
     expect(comparison.stats.nonInsufficientReplay).toBe(0);

@@ -1,8 +1,9 @@
 # ADR-0053 — V11-5: Backtest nâng cao, Paper Trading, Journal, Scanner
 
-> **Trạng thái:** HOÀN THÀNH V11-5 (PR1–PR5) — với 1 ngoại lệ chặn: **TC-36
-> FAIL** (4/13.124 nến M5 lệch quyết định — xem mục PR5; KHÔNG nới lỏng
-> 1e-9, KHÔNG bỏ nến; chờ R6/R7 quyết hướng xử lý). PR1 (bước 1–2: cost
+> **Trạng thái:** HOÀN THÀNH V11-5 (PR1–PR5) — TC-36 PASS theo §7.1
+> mới (quyết định Founder (a) 05/12: sửa §7.1, chấp nhận 4 lệch §3.5 đã
+> định lượng — xem mục PR5 fix; 1e-9 KHÔNG nới, KHÔNG bỏ nến).
+> PR1 (bước 1–2: cost model + fill model, TC-21/TC-22), PR2 (bước 3–4:
 > model + fill model, TC-21/TC-22), PR2 (bước 3–4: metrics K1, fingerprint
 > TC-23, OOS/walk-forward, report-store), PR3 (bước 5–6: decision runner
 > TC-24, paper + journal TC-20/TC-28), PR4 (bước 7: scanner + D-64),
@@ -510,6 +511,40 @@ mỏng nối onmessage), `apps/desktop/src/components/ScannerPanel.tsx`
   (PRE/CANCEL trong nến không so — kind CANCEL vs CLOSE chỉ tính vào
   thống kê, không tính lệch khi decision giống nhau: kindDiffCount 34,
   trong đó 30 cùng decision → pass).
+
+### TC-36 — FIX theo §7.1 mới (hướng (a), Founder quyết 05/12)
+
+- **Quyết định:** Founder chọn (a) — sửa §7.1, chấp nhận 4 lệch đã định
+  lượng (4/13.124 M5 = 0,03%, tác động giao dịch = 0), ghi rõ trong báo
+  cáo; KHÔNG nới 1e-9, KHÔNG bỏ nến. Hạn 6/12 giữ nguyên. R3 viết lại
+  §7.1 (thiết kế V11-5 nay 443 dòng) thành quy tắc nghiệm thu chặt
+  (A)/(B); R4 sửa `compareParity`/test theo đúng chữ §7.1 mới (1 PR,
+  cùng draft PR #36, nhánh `v11-5-pr5-tc36-ui`).
+- **Quy tắc mới:** nến KHỚP khi thỏa (A) khớp hoàn toàn (cùng decision +
+  |Δbuy|,|Δsell| ≤ 1e-9) HOẶC (B) lệch §3.5 đã biết — cả 3 đồng thời:
+  (1) điểm khớp trong 1e-9, (2) max(buyScore,sellScore) tại nến đóng ∈
+  [70,75), (3) replay ∈ {NO_TRADE, CANCEL} và backtest ∈ {WAIT, CLOSE}
+  (cả 2 đều không giao dịch). `compareParity` trả
+  `{mismatches, knownDeviations, verdict}` (+ `pass` alias +
+  `stats` giữ nguyên cho bằng chứng); nến thỏa (B) vào
+  `knownDeviations` (kind `"known-deviation"`, đếm + liệt kê ts, quyết
+  định 2 phía, điểm), không fail; verdict PASS khi `mismatches` rỗng.
+  Cấm tuyệt đối: không nới 1e-9; không bỏ nến; không skip/filter (kể cả
+  nến thỏa (B) — vẫn được so và đếm); không mở rộng tập quyết định
+  (B)-3; không dùng (B) cho lệch điểm ((B)-1 thất bại → FAIL ngay).
+- **Kết quả:** TC-36 M5 PASS với `knownDeviations` đúng 4 nến
+  1795121400000, 1795123800000, 1795124100000, 1795757700000 (mỗi nến:
+  replay NO_TRADE/CANCEL vs backtest WAIT/CLOSE, diff điểm = 0);
+  harness in riêng danh sách "lệch §3.5 đã biết" khi pass (đếm + từng
+  nến, không gộp vào mismatches, không giấu). M15 vẫn pass (vacuous có
+  chủ ý, `knownDeviations` rỗng). `packages/decision/*` vẫn READ-ONLY
+  — phía gây ra không sửa, chỉ đổi quy tắc nghiệm thu.
+- **Test unit `parity.test.ts` cover đủ 4 trường hợp §7.3:** (A) pass;
+  (B) pass cả 4 tổ hợp replay × backtest (sell 70,59 ×3 + buy 73,24 ×1);
+  FAIL khi lệch điểm > 1e-9 (cả decision giống nhau lẫn khác nhau —
+  (B)-1 thất bại); FAIL khi cặp quyết định ngoài tập (B)-3 hoặc điểm
+  đóng ngoài [70,75) (60, 75 đúng biên — [70,75) loại 75, 80; biên
+  dưới 70 thuộc vùng → pass (B)).
 
 ### L-01/L-02 các PR trước — đóng ở PR5
 

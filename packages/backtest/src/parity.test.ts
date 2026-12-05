@@ -65,7 +65,7 @@ describe("compareParity", () => {
     const a = [rec(1000, "WAIT", 50, 40, "CLOSE"), rec(2000, "BUY", 80, 30, "CONFIRM")];
     const b = [rec(1000, "WAIT", 50, 40, "CLOSE"), rec(2000, "BUY", 80, 30, "CONFIRM")];
     const c = compareParity(a, b);
-    expect(c.pass).toBe(true);
+    expect(c.verdict).toBe("PASS");
     expect(c.mismatches).toHaveLength(0);
     expect(c.stats.compared).toBe(2);
     expect(c.stats.nonInsufficientReplay).toBe(2);
@@ -76,10 +76,10 @@ describe("compareParity", () => {
   it("pass khi score lech trong dung sai 1e-9; fail khi vuot dung sai", () => {
     const a = [rec(1000, "WAIT", 50, 40, "CLOSE")];
     const within = [rec(1000, "WAIT", 50 + PARITY_SCORE_TOLERANCE / 2, 40, "CLOSE")];
-    expect(compareParity(a, within).pass).toBe(true);
+    expect(compareParity(a, within).verdict).toBe("PASS");
     const over = [rec(1000, "WAIT", 50 + PARITY_SCORE_TOLERANCE * 2, 40, "CLOSE")];
     const c = compareParity(a, over);
-    expect(c.pass).toBe(false);
+    expect(c.verdict).toBe("FAIL");
     expect(c.mismatches).toHaveLength(1);
     expect(c.mismatches[0]?.kind).toBe("score");
     expect(c.mismatches[0]?.closeTs).toBe(1000);
@@ -89,7 +89,7 @@ describe("compareParity", () => {
     const a = [rec(1000, "BUY", 80, 30, "CONFIRM")];
     const b = [rec(1000, "WAIT", 80, 30, "CLOSE")];
     const c = compareParity(a, b);
-    expect(c.pass).toBe(false);
+    expect(c.verdict).toBe("FAIL");
     expect(c.mismatches[0]?.kind).toBe("decision");
     expect(c.mismatches[0]?.replayDecision).toBe("BUY");
     expect(c.mismatches[0]?.backtestDecision).toBe("WAIT");
@@ -99,7 +99,7 @@ describe("compareParity", () => {
     const a = [rec(1000, "WAIT", 50, 40, "CLOSE"), rec(2000, "WAIT", 50, 40, "CLOSE")];
     const b = [rec(1000, "WAIT", 50, 40, "CLOSE")];
     const c1 = compareParity(a, b);
-    expect(c1.pass).toBe(false);
+    expect(c1.verdict).toBe("FAIL");
     expect(c1.mismatches[0]?.kind).toBe("missing-backtest");
     expect(c1.mismatches[0]?.closeTs).toBe(2000);
     const c2 = compareParity(b, a);
@@ -110,13 +110,91 @@ describe("compareParity", () => {
     const a = [rec(1000, "NO_TRADE", 60, 55, "CANCEL")];
     const b = [rec(1000, "NO_TRADE", 60, 55, "CLOSE")];
     const c = compareParity(a, b);
+    expect(c.verdict).toBe("PASS");
     expect(c.pass).toBe(true);
     expect(c.stats.kindDiffCount).toBe(1);
   });
 
+  it("(B) pass — ca 4 to hop replay {NO_TRADE, CANCEL} x backtest {WAIT, CLOSE}, diem khop + diem dong trong [70,75)", () => {
+    // Sell 70,59 (3 nen lech that) + buy 73,24 (1 nen lech that).
+    const combos: Array<[string, string, number, number, "CANCEL" | "CLOSE"]> = [
+      ["NO_TRADE", "WAIT", 28.24, 70.59, "CANCEL"],
+      ["NO_TRADE", "CLOSE", 28.24, 70.59, "CANCEL"],
+      ["CANCEL", "WAIT", 28.24, 70.59, "CANCEL"],
+      ["CANCEL", "CLOSE", 73.24, 30, "CANCEL"],
+    ];
+    for (const [replayDecision, backtestDecision, buy, sell, replayKind] of combos) {
+      const a = [rec(1000, replayDecision, buy, sell, replayKind)];
+      const b = [rec(1000, backtestDecision, buy, sell, "CLOSE")];
+      const c = compareParity(a, b);
+      expect(c.verdict).toBe("PASS");
+      expect(c.pass).toBe(true);
+      expect(c.mismatches).toHaveLength(0);
+      expect(c.knownDeviations).toHaveLength(1);
+      expect(c.knownDeviations[0]?.kind).toBe("known-deviation");
+      expect(c.knownDeviations[0]?.closeTs).toBe(1000);
+      expect(c.knownDeviations[0]?.replayDecision).toBe(replayDecision);
+      expect(c.knownDeviations[0]?.backtestDecision).toBe(backtestDecision);
+      expect(c.knownDeviations[0]?.buyScoreDiff).toBe(0);
+      expect(c.knownDeviations[0]?.sellScoreDiff).toBe(0);
+    }
+  });
+
+  it("FAIL khi lech diem > 1e-9 — (B)-1 that bai, ke ca khi cap quyet dinh thuoc tap (B)-3", () => {
+    // Decision khac nhau thuoc tap (B)-3 NHUNG lech diem > 1e-9 → FAIL,
+    // khong dung (B) cho lech diem; knownDeviations rong.
+    const a = [rec(1000, "NO_TRADE", 28.24, 70.59, "CANCEL")];
+    const b = [rec(1000, "WAIT", 28.24, 70.59 + PARITY_SCORE_TOLERANCE * 2, "CLOSE")];
+    const c = compareParity(a, b);
+    expect(c.verdict).toBe("FAIL");
+    expect(c.pass).toBe(false);
+    expect(c.mismatches).toHaveLength(1);
+    expect(c.mismatches[0]?.kind).toBe("decision");
+    expect(c.knownDeviations).toHaveLength(0);
+  });
+
+  it("FAIL khi cap quyet dinh ngoai tap (B)-3 — du diem khop + diem dong trong [70,75)", () => {
+    // Replay BUY vs backtest WAIT: BUY khong thuoc {NO_TRADE, CANCEL}.
+    const a = [rec(1000, "BUY", 73.24, 30, "CONFIRM")];
+    const b = [rec(1000, "WAIT", 73.24, 30, "CLOSE")];
+    const c1 = compareParity(a, b);
+    expect(c1.verdict).toBe("FAIL");
+    expect(c1.mismatches[0]?.kind).toBe("decision");
+    expect(c1.knownDeviations).toHaveLength(0);
+    // Replay NO_TRADE vs backtest BUY: BUY khong thuoc {WAIT, CLOSE}.
+    const d = [rec(1000, "NO_TRADE", 28.24, 70.59, "CANCEL")];
+    const e = [rec(1000, "BUY", 28.24, 70.59, "CONFIRM")];
+    const c2 = compareParity(d, e);
+    expect(c2.verdict).toBe("FAIL");
+    expect(c2.knownDeviations).toHaveLength(0);
+  });
+
+  it("FAIL khi diem dong ngoai [70,75) — du cap quyet dinh thuoc tap (B)-3", () => {
+    const cases: Array<[number, number]> = [
+      [50, 60], // max 60 < 70
+      [28.24, 75], // max 75 — bien tren loai ([70,75) khong gom 75)
+      [80, 30], // max 80 >= 75
+    ];
+    for (const [buy, sell] of cases) {
+      const a = [rec(1000, "NO_TRADE", buy, sell, "CANCEL")];
+      const b = [rec(1000, "WAIT", buy, sell, "CLOSE")];
+      const c = compareParity(a, b);
+      expect(c.verdict).toBe("FAIL");
+      expect(c.mismatches).toHaveLength(1);
+      expect(c.mismatches[0]?.kind).toBe("decision");
+      expect(c.knownDeviations).toHaveLength(0);
+    }
+    // Bien duoi 70 thuoc vung — pass (B).
+    const a = [rec(1000, "CANCEL", 70, 30, "CANCEL")];
+    const b = [rec(1000, "CLOSE", 70, 30, "CLOSE")];
+    const c = compareParity(a, b);
+    expect(c.verdict).toBe("PASS");
+    expect(c.knownDeviations).toHaveLength(1);
+  });
+
   it("fail khi khong co nen dong nao duoc so (compared = 0) — khong pass vacuous", () => {
     const c = compareParity([], []);
-    expect(c.pass).toBe(false);
+    expect(c.verdict).toBe("FAIL");
     expect(c.stats.compared).toBe(0);
   });
 
@@ -247,7 +325,7 @@ describe("executeReplay (stub evaluator)", () => {
     expect(result.preCount).toBe(4 * 119);
     // So khop chi dung closeRecords -> van pass (cung WAIT).
     const c = compareParity(result.closeRecords, result.closeRecords);
-    expect(c.pass).toBe(true);
+    expect(c.verdict).toBe("PASS");
   });
 
   it("throw khi khoang chay rong / khong co nen M1", () => {
