@@ -21,6 +21,7 @@
     "@goldpulse/licensing": "workspace:*",
     "@goldpulse/market-context": "workspace:*",
     "@goldpulse/mtf": "workspace:*",
+    "@goldpulse/onboarding": "workspace:*",
     "@goldpulse/providers": "workspace:*",
     "@goldpulse/regime": "workspace:*",
     "@goldpulse/risk": "workspace:*",

@@ -106,6 +106,11 @@ export interface DecisionPanelView {
     /** null → "không có dữ liệu spread" (D-21/D-23, khong bia spread). */
     spread: number | null;
     spreadAbnormal: boolean;
+    /**
+     * V11-6 §2.3: spread / ATR khung vao lenh — dung de canh bao spread cao
+     * (spread/ATR > 1). null khi thieu spread hoac thieu ATR.
+     */
+    spreadAtrRatio: number | null;
     volumeKind: VolumeKind;
     volumeUnusable: boolean;
   } | null;
@@ -165,10 +170,18 @@ export interface DecisionPanelView {
   risk: {
     riskPct: number;
     dailyLossLimitPct: number;
+    /** Gioi han sut giam (V11-6 §2.3); mac dinh 0.1 khi policy khong dat. */
+    drawdownLimitPct: number;
     maxOpenPositions: number;
     newsPauseMin: number;
     killSwitchOn: boolean;
   } | null;
+
+  /**
+   * V11-6 §2.3: so vi the dang mo cung huong voi quyet dinh hien tai
+   * (BUY/SELL); 0 khi quyet dinh la WAIT/NO_TRADE hoac khong co vi the.
+   */
+  openPositionsSameDirection: number;
 
   /** Thong so hop dong (V11-1b); present = usableContractSpec != null. */
   contractSpec: {

@@ -6,6 +6,13 @@ import type { AlertLogEntry } from "@goldpulse/alerts";
 import { getIndicator, MAX_INDICATORS_PER_CHART } from "@goldpulse/indicators";
 import type { DecisionPanelView } from "./engine/decision-panel-view.js";
 import type { RiskAccountSource } from "@goldpulse/decision";
+import {
+  canEnableDecisionSupport,
+  initialOnboardingState,
+  ONBOARDING_STEPS,
+  passStep,
+} from "@goldpulse/onboarding";
+import type { OnboardingState, OnboardingStepId } from "@goldpulse/onboarding";
 
 /** Loai thong bao popup trong app (V11-3 §4.4, R3 quyet): PRE thiet lap dat chuan = vang, canh bao dieu kien = xanh. */
 export type NoticeKind = "info" | "condition" | "decision";
@@ -159,6 +166,10 @@ interface AppState {
   rightOpen: boolean;
   rightTab: RightTab;
   firstRunAck: boolean;
+  /** Trang thai onboarding V11-6 (R5 muc 1) — luu localStorage. */
+  onboarding: OnboardingState;
+  /** Mo modal onboarding theo yeu cau (xem lai huong dan). */
+  onboardingOpen: boolean;
   watchlist: Record<string, { price: number; ts: number }>;
   sourceStates: Record<string, SourceStateView>;
   serverNowMs: number;
@@ -210,6 +221,19 @@ interface AppState {
   setRightOpen(open: boolean): void;
   setRightTab(t: RightTab): void;
   ackFirstRun(): void;
+  openOnboarding(): void;
+  closeOnboarding(): void;
+  /** Danh dau 1 buoc onboarding da vuot quiz (luu ngay). */
+  passOnboardingStep(step: OnboardingStepId): void;
+  /** Buoc 3: da luu von / % rui ro / gioi han lo ngay. */
+  setOnboardingRiskLimitsSet(): void;
+  setOnboardingAcknowledged(acknowledged: boolean): void;
+  setOnboardingK1Attested(k1Attested: boolean): void;
+  /** Chi bat khi du dieu kien (canEnableDecisionSupport) — khong bat ep. */
+  enableDecisionSupport(): void;
+  disableDecisionSupport(): void;
+  /** Tick thu cong 1 muc checklist "Tuan dau voi Decision Support". */
+  setPracticeManual(item: string, done: boolean): void;
   setWatchTick(symbol: string, price: number, ts: number): void;
   setSourceState(symbol: string, s: SourceStateView): void;
   setServerNow(ms: number): void;
@@ -315,6 +339,59 @@ function readAck(): boolean {
   }
 }
 
+/**
+ * V11-6: luu trang thai onboarding qua lan mo app (chi luu tien trinh,
+ * KHONG luu key/token). Gia tri la thi bo qua (ve trang thai moi).
+ * Nguoi dung cu (firstRunAck da true, chua co state luu) duoc grandfathered
+ * — Decision Support da bat, khong bat hoc lai (ADR-0054).
+ */
+const ONBOARDING_KEY = "goldpulse.onboarding.v1";
+
+function readOnboarding(): OnboardingState {
+  const grandfathered = readAck();
+  try {
+    if (typeof localStorage === "undefined") return initialOnboardingState(grandfathered);
+    const raw = localStorage.getItem(ONBOARDING_KEY);
+    if (raw === null) return initialOnboardingState(grandfathered);
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) return initialOnboardingState(grandfathered);
+    const o = parsed as Partial<OnboardingState>;
+    const base = initialOnboardingState(false);
+    const completedSteps = Array.isArray(o.completedSteps)
+      ? o.completedSteps.filter((s): s is OnboardingStepId =>
+          ONBOARDING_STEPS.includes(s as OnboardingStepId),
+        )
+      : [];
+    const practiceManual =
+      typeof o.practiceManual === "object" && o.practiceManual !== null
+        ? Object.fromEntries(
+            Object.entries(o.practiceManual).filter(([, v]) => typeof v === "boolean"),
+          )
+        : {};
+    return {
+      ...base,
+      completedSteps,
+      riskLimitsSet: o.riskLimitsSet === true,
+      acknowledged: o.acknowledged === true,
+      k1Attested: o.k1Attested === true,
+      decisionSupportEnabled: o.decisionSupportEnabled === true,
+      grandfathered: o.grandfathered === true,
+      practiceManual,
+    };
+  } catch {
+    return initialOnboardingState(grandfathered);
+  }
+}
+
+function persistOnboarding(state: OnboardingState): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(ONBOARDING_KEY, JSON.stringify(state));
+  } catch {
+    // Bo nho trinh duyet khong ghi duoc — giu state trong phien, khong vo app.
+  }
+}
+
 export const useAppStore = create<AppState>()((set, get) => ({
   language: "vi",
   // V11-3b: mo lai lua chon mode da luu (neu co); lan dau thi "demo" o store,
@@ -333,6 +410,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
   rightOpen: true,
   rightTab: "watchlist",
   firstRunAck: readAck(),
+  onboarding: readOnboarding(),
+  onboardingOpen: false,
   watchlist: {},
   sourceStates: {},
   serverNowMs: Date.now(),
@@ -512,6 +591,54 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
     set({ firstRunAck: true });
   },
+  openOnboarding: () => set({ onboardingOpen: true }),
+  closeOnboarding: () => set({ onboardingOpen: false }),
+  passOnboardingStep: (step) =>
+    set((s) => {
+      const onboarding = passStep(s.onboarding, step);
+      persistOnboarding(onboarding);
+      return { onboarding };
+    }),
+  setOnboardingRiskLimitsSet: () =>
+    set((s) => {
+      const onboarding = { ...s.onboarding, riskLimitsSet: true };
+      persistOnboarding(onboarding);
+      return { onboarding };
+    }),
+  setOnboardingAcknowledged: (acknowledged) =>
+    set((s) => {
+      const onboarding = { ...s.onboarding, acknowledged };
+      persistOnboarding(onboarding);
+      return { onboarding };
+    }),
+  setOnboardingK1Attested: (k1Attested) =>
+    set((s) => {
+      const onboarding = { ...s.onboarding, k1Attested };
+      persistOnboarding(onboarding);
+      return { onboarding };
+    }),
+  enableDecisionSupport: () =>
+    set((s) => {
+      if (!canEnableDecisionSupport(s.onboarding)) return s;
+      const onboarding = { ...s.onboarding, decisionSupportEnabled: true };
+      persistOnboarding(onboarding);
+      return { onboarding };
+    }),
+  disableDecisionSupport: () =>
+    set((s) => {
+      const onboarding = { ...s.onboarding, decisionSupportEnabled: false };
+      persistOnboarding(onboarding);
+      return { onboarding };
+    }),
+  setPracticeManual: (item, done) =>
+    set((s) => {
+      const onboarding = {
+        ...s.onboarding,
+        practiceManual: { ...s.onboarding.practiceManual, [item]: done },
+      };
+      persistOnboarding(onboarding);
+      return { onboarding };
+    }),
   setWatchTick: (symbol, price, ts) =>
     set((s) => ({ watchlist: { ...s.watchlist, [symbol]: { price, ts } } })),
   setSourceState: (symbol, sourceState) =>

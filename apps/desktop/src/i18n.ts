@@ -36,8 +36,6 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "panel.alerts": "Cảnh báo",
     "panel.backtest": "Backtest",
     "decision.wait": "CHỜ — chưa có quyết định",
-    "decision.waitExplain":
-      "Chưa đủ điều kiện để có thiết lập — điểm chưa đạt ngưỡng, đang chờ thêm dữ liệu, hoặc thiết lập đã bị chặn bởi một cổng kiểm tra.",
     "decision.noData": "Chưa có dữ liệu cho mã này",
     "decision.dataQuality": "Chất lượng dữ liệu",
     "decision.provider": "Nguồn dữ liệu",
@@ -104,6 +102,7 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "decision.noConditionAlerts": "Chưa có cảnh báo điều kiện cho mã này",
     "decision.ruleDisabled": "tắt",
     "decision.m1note": "Khung M1 chỉ báo trước tối đa 30 giây",
+    "decision.contextualWarnings": "Cảnh báo theo bối cảnh",
     "decision.m1noteTip":
       "Nến M1 chỉ dài 60 giây, nên hệ thống chỉ báo trước tối đa một nửa nến — 30 giây — để bạn còn thời gian phản ứng. Đây là giới hạn của khung M1, không phải lỗi.",
     "decision.tickVolumeTip":
@@ -454,6 +453,140 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "drawings.deleteAllConfirm": "Xóa tất cả hình vẽ trên biểu đồ này?",
     "drawings.deleteAllGo": "Xóa hết",
     "execution.demoFill": "DEMO — dữ liệu mẫu",
+    // V11-6 (R5 tu ngu release): onboarding + disclaimer + riskwarning + empty.
+    // Chuoi vi+en la nguyen van R5, tru cac key danh dau "R4" trong ADR-0054.
+    "onboarding.title": "Hướng dẫn người mới — Decision Support",
+    "onboarding.stepProgress": "Bước {n}/7",
+    "onboarding.step0.title":
+      "GoldPulse giúp bạn quyết định rõ ràng hơn — không phải đoán thị trường.",
+    "onboarding.step0.body1":
+      "Bạn sẽ thấy bảng quyết định: Thiết lập MUA/BÁN đạt chuẩn, CHỜ, hoặc KHÔNG GIAO DỊCH — kèm lý do.",
+    "onboarding.step0.body2":
+      "Ngoài ra còn có ‘Cảnh báo điều kiện’ — cảnh báo theo quy tắc bạn tự đặt, không phải thiết lập MUA/BÁN đạt chuẩn.",
+    "onboarding.step0.body3": "Mỗi quyết định đều có kế hoạch thoát lệnh trước khi vào lệnh.",
+    "onboarding.step0.body4": "Bạn sẽ luyện bằng Paper Trading trước — vốn giả lập, dữ liệu thật.",
+    "onboarding.step0.next": "Bắt đầu tìm hiểu (3 phút)",
+    "onboarding.step1.title": "Điểm số là gì?",
+    "onboarding.step1.body1":
+      "Điểm MUA 81,2/100 nghĩa là nhiều điều kiện mua đang đồng thuận. Không phải 81,2% thắng. Một tín hiệu 81,2 điểm vẫn có thể sai — vì vậy mỗi tín hiệu luôn đi kèm cắt lỗ và điểm vô hiệu.",
+    "onboarding.step1.body2":
+      "Điểm được chuẩn hóa trên các nhóm có dữ liệu. Ví dụ: nhóm Volume ‘không khả dụng’ (vàng không có volume sàn) thì không tính vào điểm — 81,2 tính trên 85 điểm tối đa có dữ liệu, không phải trên thang 100 đầy đủ.",
+    "onboarding.step1.example": "Ví dụ: MUA 88 / BÁN 84 → CHỜ (chênh chưa đủ).",
+    "onboarding.step1.quiz": "Điểm MUA 81,2/100 có nghĩa là gì?",
+    "onboarding.step1.quizCorrect":
+      "Nhiều điều kiện mua đang đồng thuận — không phải xác suất thắng 81,2%.",
+    "onboarding.step1.quizWrong1": "Xác suất thắng 81,2%.",
+    "onboarding.step1.quizWrong2": "Điểm cao nghĩa là giá sẽ tăng.",
+    "onboarding.step1b.title": "Hai loại cảnh báo khác nhau thế nào?",
+    "onboarding.step1b.body":
+      "GoldPulse có hai loại cảnh báo. ‘Cảnh báo điều kiện’ là cảnh báo theo quy tắc bạn tự đặt (ví dụ: RSI cắt lên MA) — không có chữ MUA/BÁN, không có điểm, không có kế hoạch. ‘Thiết lập MUA/BÁN đạt chuẩn’ là tín hiệu quyết định — có điểm số, có kế hoạch Entry/SL/TP, và đi qua PRE → Xác nhận → Hủy.",
+    "onboarding.step1b.cardCondition": "Cảnh báo điều kiện: RSI cắt lên MA",
+    "onboarding.step1b.cardSetup": "Thiết lập MUA đạt chuẩn — Điểm MUA 81,2/100 · Có kế hoạch",
+    "onboarding.step1b.quiz": "Thấy ‘Cảnh báo điều kiện: RSI cắt lên MA’, bạn hiểu thế nào?",
+    "onboarding.step1b.quizCorrect":
+      "Đó chỉ là cảnh báo theo quy tắc tôi đặt — không phải thiết lập MUA đạt chuẩn, không có điểm hay kế hoạch kèm theo.",
+    "onboarding.step1b.quizWrong1": "Đó là thiết lập MUA đạt chuẩn, nên vào lệnh ngay.",
+    "onboarding.step1b.quizWrong2": "Đó là cảnh báo hệ thống bị lỗi.",
+    "onboarding.step2.title": "CHỜ và KHÔNG GIAO DỊCH là kết quả tốt",
+    "onboarding.step2.body1":
+      "Trong giao dịch, không vào lệnh cũng là một quyết định. CHỜ xảy ra khi hai bên chưa rõ, khi các khung xung đột, khi thị trường biến động mạnh hoặc chưa rõ xu hướng, hoặc khi chưa đủ dữ liệu (thiếu warm-up / nhóm có dữ liệu dưới 70). KHÔNG GIAO DỊCH xảy ra khi dữ liệu lỗi, spread quá cao, R:R không đạt, hoặc bạn đã chạm giới hạn lỗ ngày.",
+    "onboarding.step2.m1note": "Khung M1 chỉ báo trước tối đa 30 giây.",
+    "onboarding.step2.body2":
+      "Nếu bạn thấy CHỜ nhiều, đó không phải lỗi. Đó là hệ thống đang bảo vệ bạn khỏi những lệnh chưa đủ rõ.",
+    "onboarding.step2.quiz": "Khi nào CHỜ là quyết định đúng?",
+    "onboarding.step2.quizCorrect": "Khi tín hiệu chưa rõ ràng hoặc các khung đang xung đột.",
+    "onboarding.step2.quizWrong1": "Khi điểm MUA trên 90.",
+    "onboarding.step2.quizWrong2": "Khi thị trường đang tăng mạnh.",
+    "onboarding.step3.title": "Biết trước mình mất bao nhiêu nếu sai",
+    "onboarding.step3.body1":
+      "Trước khi nghĩ tới lãi, hãy đọc 3 con số: điểm vô hiệu, cắt lỗ, và số tiền rủi ro tối đa. Nếu bạn không chấp nhận được số tiền đó, đừng vào lệnh — dù điểm số cao tới đâu.",
+    "onboarding.step3.body2":
+      "Khi chưa có thông số hợp đồng đã xác nhận, bạn sẽ thấy ‘Khối lượng: —’ và không thấy số tiền rủi ro — đó là bình thường, bấm ‘Nhập thông số’ để bổ sung.",
+    "onboarding.step3.note": "Bạn có thể đổi sau, nhưng phải đặt trước khi bật tín hiệu.",
+    "onboarding.step3.capital": "Vốn tham khảo (USD)",
+    "onboarding.step3.loading": "Đang tải giới hạn rủi ro hiện tại…",
+    "onboarding.step3.riskPct": "Rủi ro / lệnh (%)",
+    "onboarding.step3.dailyLoss": "Giới hạn lỗ ngày (% vốn)",
+    "onboarding.step3.save": "Lưu giới hạn rủi ro",
+    "onboarding.step3.saved": "Đã lưu giới hạn rủi ro.",
+    "onboarding.step3.saveFailed": "Chưa lưu được giới hạn rủi ro — kiểm tra lại các số đã nhập.",
+    "onboarding.step3.quiz": "Trước khi vào lệnh, bạn cần biết chắc điều gì?",
+    "onboarding.step3.quizCorrect": "Nếu sai, mình mất tối đa bao nhiêu và thoát ở đâu.",
+    "onboarding.step3.quizWrong1": "Lệnh này sẽ lãi bao nhiêu.",
+    "onboarding.step3.quizWrong2": "Điểm MUA cao nhất hôm nay là bao nhiêu.",
+    "onboarding.step4.title": "Paper Trading và Journal (luyện kỷ luật)",
+    "onboarding.step4.body1":
+      "Bạn sẽ luyện 10 lệnh Paper trước — không phải để ‘lãi giả lập’, mà để xem mình có tuân thủ kế hoạch không: có chờ đủ điều kiện không, có cắt lỗ đúng điểm vô hiệu không, có giữ lệnh quá thời hạn không.",
+    "onboarding.step4.body2":
+      "Journal mẫu: mỗi lệnh lưu snapshot quyết định + kết quả theo R + chi phí + “có tuân thủ kế hoạch không”.",
+    "onboarding.step4.quiz": "Mục tiêu của Paper Trading là gì?",
+    "onboarding.step4.quizCorrect": "Luyện tuân thủ kế hoạch và quản trị rủi ro.",
+    "onboarding.step4.quizWrong1": "Kiếm lãi giả lập càng nhiều càng tốt.",
+    "onboarding.step4.quizWrong2": "Thử xem điểm số có dự đoán đúng không.",
+    "onboarding.step5.title": "Bật tín hiệu (có điều kiện, không tự động)",
+    "onboarding.step5.body1":
+      "Tín hiệu chỉ bật sau khi chiến lược qua tiêu chí Founder phê duyệt (§K1). Bạn đang bật phiên bản chiến lược {version}.",
+    "onboarding.step5.viewReport": "Xem báo cáo backtest",
+    "onboarding.step5.riskAccount": "Tài khoản rủi ro đang chọn: {account}",
+    "onboarding.step5.noRiskAccount":
+      "Chưa chọn tài khoản rủi ro — giới hạn lỗ ngày không được áp dụng",
+    "onboarding.step5.openSettings": "Mở Cài đặt để chọn tài khoản rủi ro",
+    "onboarding.step5.canTurnOff": "Bạn có thể tắt bất cứ lúc nào. Tắt không mất dữ liệu Journal.",
+    "onboarding.step5.ack":
+      "Tôi hiểu điểm số không phải xác suất thắng, và tôi chịu trách nhiệm cho quyết định giao dịch của mình.",
+    "onboarding.step5.k1ack":
+      "Tôi xác nhận chiến lược phiên bản {version} đã qua tiêu chí Founder phê duyệt (§K1).",
+    "onboarding.step5.enable": "Bật Decision Support",
+    "onboarding.step5.turnOff": "Tắt Decision Support",
+    "onboarding.next": "Tiếp tục",
+    "onboarding.back": "Quay lại",
+    "onboarding.wrongAnswer": "Chưa đúng — đọc lại phần trên rồi thử lại.",
+    "onboarding.correctAnswer": "Đúng rồi!",
+    "onboarding.close": "Đóng",
+    "onboarding.reopen": "Xem lại hướng dẫn người mới",
+    "onboarding.practice.title": "Tuần đầu với Decision Support",
+    "onboarding.practice.wait5": "Xem 5 quyết định CHỜ và đọc lý do.",
+    "onboarding.practice.paper3": "Hoàn thành 3 lệnh Paper có Journal đầy đủ.",
+    "onboarding.practice.offPlan": "Xem lại 1 lệnh Paper sai kế hoạch.",
+    "onboarding.practice.dailyLoss": "Kiểm tra lại giới hạn lỗ ngày.",
+    "onboarding.practice.reread": "Đọc lại phần “Điểm số là gì”.",
+    "onboarding.practice.done": "{done}/5 đã xong",
+    "onboarding.firstSetupTip":
+      "Đây là ứng viên, chờ xác nhận — đọc lý do phản đối trước khi cân nhắc.",
+    "onboarding.setupNudge": "Đã đọc lý do phản đối chưa?",
+    "onboarding.gateTitle": "Hoàn thành hướng dẫn người mới để bật Decision Support",
+    "onboarding.gateBody":
+      "Decision Support chỉ bật sau khi bạn hoàn thành hướng dẫn người mới (3 phút) và đặt giới hạn rủi ro.",
+    "onboarding.gateButton": "Bắt đầu hướng dẫn",
+    "disclaimer.short":
+      "GoldPulse là công cụ hỗ trợ ra quyết định, không phải dịch vụ khuyến nghị đầu tư cho cá nhân. Mọi quyết định giao dịch là của bạn. Kết quả quá khứ không đảm bảo kết quả tương lai.",
+    "disclaimer.full":
+      "GoldPulse không tự đặt lệnh tiền thật. Điểm số là mức độ đồng thuận của tín hiệu, không phải xác suất thắng. Kế hoạch giao dịch (Entry/SL/TP, khối lượng, số tiền rủi ro) chỉ là tham khảo, đã tính chi phí ước tính — spread, phí, trượt giá — và spread có thể chưa có dữ liệu thật. Dữ liệu giá có thể lỗi, trễ hoặc thiếu; khi đó hệ thống chặn tín hiệu thay vì đoán. Số liệu bạn tự nhập (vốn, lệnh thật) chỉ chính xác khi bạn ghi đủ. Thông số hợp đồng mẫu phải đối chiếu với broker trước khi dùng để tính khối lượng. Giao dịch vàng và crypto có rủi ro cao, có thể mất toàn bộ số tiền đầu tư.",
+    "disclaimer.internalTrial":
+      "Phạm vi dùng thử nội bộ (Founder + tester nêu tên) — chưa phát hành rộng. Disclaimer chưa được luật sư duyệt.",
+    "disclaimer.aboutTitle": "Về GoldPulse + Cảnh báo rủi ro",
+    "riskwarning.spreadHigh":
+      "Spread đang cao so với biến động (spread/ATR: {ratio}). Chi phí có thể làm mất lợi thế của lệnh này — cân nhắc chờ spread bình thường lại hoặc giảm khối lượng.",
+    "riskwarning.atrSpike":
+      "Biến động đang tăng mạnh. Cân nhắc giảm khối lượng. Không tự nới cắt lỗ vượt quá số tiền rủi ro bạn đã chọn.",
+    "riskwarning.correlation":
+      "Bạn đang có {n} vị thế cùng hướng / cùng tài sản tương quan cao. Rủi ro đang cộng gộp — nhiều lệnh không có nghĩa là đã đa dạng hóa.",
+    "riskwarning.dailyLoss":
+      "Bạn đã chạm giới hạn lỗ ngày ({limit}). Hệ thống chặn tín hiệu mới cho tới {reset}.",
+    "riskwarning.drawdown":
+      "Bạn đã chạm giới hạn sụt giảm ({limit}). Hệ thống chặn tín hiệu mới cho tới khi vốn hồi phục.",
+    "empty.noSetupToday":
+      "Hôm nay chưa có thiết lập MUA/BÁN đạt chuẩn nào. Đây là bình thường — CHỜ cũng là một quyết định.",
+    "empty.longWait": "Hệ thống đang CHỜ vì {reason}. Bạn không bỏ lỡ gì khi điều kiện chưa rõ.",
+    "empty.noTradeData":
+      "Dữ liệu đang gián đoạn — GoldPulse không đoán khi không có dữ liệu. Tín hiệu sẽ quay lại khi dữ liệu đủ tin cậy.",
+    "empty.paperLossFollowed":
+      "Lệnh này lỗ {r}R, đúng kế hoạch. Xem lại Journal giúp bạn thấy mình sai ở quyết định hay ở kỷ luật — hai thứ khác nhau.",
+    "empty.paperLossOffPlan":
+      "Lệnh này lỗ {r}R, sai kế hoạch: {detail}. Xem lại Journal giúp bạn thấy mình sai ở quyết định hay ở kỷ luật — hai thứ khác nhau.",
+    "empty.paperLossOffPlanDetail": "không tuân thủ Trade Plan",
+    "empty.paperStreak":
+      "Chuỗi thua {n} lệnh liên tiếp là điều bình thường trong backtest/paper. Xem lại: expectancy, max drawdown và số lệnh — đừng chỉ nhìn win rate.",
     disclaimer: "Không phải khuyến nghị đầu tư.",
   },
   en: {
@@ -487,8 +620,6 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "panel.alerts": "Alerts",
     "panel.backtest": "Backtest",
     "decision.wait": "WAIT — no decision yet",
-    "decision.waitExplain":
-      "Not enough conditions for a setup yet — the score is below threshold, more data is awaited, or a check gate blocked the setup.",
     "decision.noData": "No data for this symbol yet",
     "decision.dataQuality": "Data quality",
     "decision.provider": "Data source",
@@ -556,6 +687,7 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "decision.noConditionAlerts": "No condition alerts for this symbol",
     "decision.ruleDisabled": "off",
     "decision.m1note": "On M1, the early warning is at most 30 seconds",
+    "decision.contextualWarnings": "Contextual warnings",
     "decision.m1noteTip":
       "An M1 candle is only 60 seconds long, so the system warns at most half a candle — 30 seconds — ahead, so you still have time to react. This is an M1 limit, not a bug.",
     "decision.tickVolumeTip":
@@ -907,6 +1039,141 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "drawings.deleteAllConfirm": "Delete all drawings on this chart?",
     "drawings.deleteAllGo": "Delete all",
     "execution.demoFill": "DEMO — sample data",
+    // V11-6 (R5 release wording): onboarding + disclaimer + riskwarning + empty.
+    "onboarding.title": "New user guide — Decision Support",
+    "onboarding.stepProgress": "Step {n} of 7",
+    "onboarding.step0.title": "GoldPulse helps you decide more clearly — not guess the market.",
+    "onboarding.step0.body1":
+      "You will see a decision panel: Qualified BUY/SELL setup, WAIT, or NO TRADE — with reasons.",
+    "onboarding.step0.body2":
+      "There is also a ‘Condition alert’ — an alert from a rule you set yourself, not a qualified BUY/SELL setup.",
+    "onboarding.step0.body3": "Every decision comes with an exit plan before you enter.",
+    "onboarding.step0.body4":
+      "You will practise with Paper Trading first — simulated capital, real data.",
+    "onboarding.step0.next": "Start learning (3 minutes)",
+    "onboarding.step1.title": "What is the score?",
+    "onboarding.step1.body1":
+      "A BUY score of 81.2/100 means many buying conditions agree. Not an 81.2% chance of winning. An 81.2-point signal can still be wrong — so every signal comes with a stop loss and an invalidation level.",
+    "onboarding.step1.body2":
+      "The score is normalized over groups with data. For example, the Volume group is ‘unavailable’ (gold has no exchange volume), so it is excluded — 81.2 is scored out of 85 available points, not the full 100 scale.",
+    "onboarding.step1.example": "Example: BUY 88 / SELL 84 → WAIT (gap too small).",
+    "onboarding.step1.quiz": "What does a BUY score of 81.2/100 mean?",
+    "onboarding.step1.quizCorrect": "Many buying conditions agree — not an 81.2% win probability.",
+    "onboarding.step1.quizWrong1": "An 81.2% chance of winning.",
+    "onboarding.step1.quizWrong2": "A high score means the price will rise.",
+    "onboarding.step1b.title": "How are the two kinds of alerts different?",
+    "onboarding.step1b.body":
+      "GoldPulse has two kinds of alerts. A ‘Condition alert’ is an alert from a rule you set yourself (for example: RSI crossing above MA) — no BUY/SELL words, no score, no plan. A ‘Qualified BUY/SELL setup’ is a decision signal — it has a score, an Entry/SL/TP plan, and goes through PRE → Confirm → Cancel.",
+    "onboarding.step1b.cardCondition": "Condition alert: RSI crossing above MA",
+    "onboarding.step1b.cardSetup": "Qualified BUY setup — BUY score 81.2/100 · Has a plan",
+    "onboarding.step1b.quiz":
+      "You see ‘Condition alert: RSI crossing above MA’. What does it mean?",
+    "onboarding.step1b.quizCorrect":
+      "It is only an alert from a rule I set — not a qualified BUY setup, with no score or plan attached.",
+    "onboarding.step1b.quizWrong1": "It is a qualified BUY setup, so enter right away.",
+    "onboarding.step1b.quizWrong2": "It is a system error alert.",
+    "onboarding.step2.title": "WAIT and NO TRADE are good outcomes",
+    "onboarding.step2.body1":
+      "In trading, not entering is also a decision. WAIT happens when neither side is clear, when timeframes conflict, when the market is highly volatile or unclear, or when there is not enough data (warm-up incomplete / available groups below 70). NO TRADE happens when data is broken, the spread is too high, R:R is not met, or you have hit your daily loss limit.",
+    "onboarding.step2.m1note": "The M1 timeframe alerts at most 30 seconds in advance.",
+    "onboarding.step2.body2":
+      "If you see WAIT often, that is not a bug. The system is protecting you from trades that are not clear enough yet.",
+    "onboarding.step2.quiz": "When is WAIT the right decision?",
+    "onboarding.step2.quizCorrect": "When the signal is not clear yet or timeframes conflict.",
+    "onboarding.step2.quizWrong1": "When the BUY score is above 90.",
+    "onboarding.step2.quizWrong2": "When the market is rising strongly.",
+    "onboarding.step3.title": "Know how much you lose if you are wrong",
+    "onboarding.step3.body1":
+      "Before thinking about profit, read 3 numbers: the invalidation level, the stop loss, and the maximum risk amount. If you cannot accept that amount, do not enter — no matter how high the score.",
+    "onboarding.step3.body2":
+      "When no confirmed contract specs exist yet, you will see ‘Volume: —’ and no risk amount — that is normal, tap ‘Enter specs’ to add them.",
+    "onboarding.step3.note": "You can change these later, but set them before enabling signals.",
+    "onboarding.step3.capital": "Reference capital (USD)",
+    "onboarding.step3.loading": "Loading current risk limits…",
+    "onboarding.step3.riskPct": "Risk per trade (%)",
+    "onboarding.step3.dailyLoss": "Daily loss limit (% of capital)",
+    "onboarding.step3.save": "Save risk limits",
+    "onboarding.step3.saved": "Risk limits saved.",
+    "onboarding.step3.saveFailed": "Risk limits were not saved — check the numbers you entered.",
+    "onboarding.step3.quiz": "Before entering a trade, what must you know for sure?",
+    "onboarding.step3.quizCorrect": "If I am wrong, how much I lose at most and where I exit.",
+    "onboarding.step3.quizWrong1": "How much this trade will profit.",
+    "onboarding.step3.quizWrong2": "What the highest BUY score today is.",
+    "onboarding.step4.title": "Paper Trading and Journal (practising discipline)",
+    "onboarding.step4.body1":
+      "You will practise 10 Paper trades first — not to ‘win fake money’, but to see whether you follow the plan: did you wait for the conditions, did you cut at the invalidation level, did you hold past expiry?",
+    "onboarding.step4.body2":
+      "Sample Journal: each trade saves the decision snapshot + result in R + costs + “did I follow the plan?”.",
+    "onboarding.step4.quiz": "What is the goal of Paper Trading?",
+    "onboarding.step4.quizCorrect": "To practise following the plan and managing risk.",
+    "onboarding.step4.quizWrong1": "To win as much fake money as possible.",
+    "onboarding.step4.quizWrong2": "To test whether the score predicts correctly.",
+    "onboarding.step5.title": "Enable signals (conditional, not automatic)",
+    "onboarding.step5.body1":
+      "Signals only turn on after the strategy passes the Founder-approved criteria (§K1). You are enabling strategy version {version}.",
+    "onboarding.step5.viewReport": "View backtest report",
+    "onboarding.step5.riskAccount": "Risk account selected: {account}",
+    "onboarding.step5.noRiskAccount":
+      "No risk account selected — the daily loss limit is not applied",
+    "onboarding.step5.openSettings": "Open Settings to choose a risk account",
+    "onboarding.step5.canTurnOff":
+      "You can turn it off at any time. Turning it off does not delete your Journal.",
+    "onboarding.step5.ack":
+      "I understand the score is not a win probability, and I am responsible for my own trading decisions.",
+    "onboarding.step5.k1ack":
+      "I confirm strategy version {version} has passed the Founder-approved criteria (§K1).",
+    "onboarding.step5.enable": "Enable Decision Support",
+    "onboarding.step5.turnOff": "Turn off Decision Support",
+    "onboarding.next": "Continue",
+    "onboarding.back": "Back",
+    "onboarding.wrongAnswer": "Not quite — re-read the section above and try again.",
+    "onboarding.correctAnswer": "Correct!",
+    "onboarding.close": "Close",
+    "onboarding.reopen": "Review the new user guide",
+    "onboarding.practice.title": "First week with Decision Support",
+    "onboarding.practice.wait5": "View 5 WAIT decisions and read the reasons.",
+    "onboarding.practice.paper3": "Complete 3 Paper trades with a full Journal.",
+    "onboarding.practice.offPlan": "Review 1 Paper trade that did not follow the plan.",
+    "onboarding.practice.dailyLoss": "Re-check the daily loss limit.",
+    "onboarding.practice.reread": "Re-read “What is the score?”.",
+    "onboarding.practice.done": "{done}/5 done",
+    "onboarding.firstSetupTip":
+      "This is a candidate, awaiting confirmation — read the reasons against it before considering it.",
+    "onboarding.setupNudge": "Have you read the reasons against it yet?",
+    "onboarding.gateTitle": "Complete the new user guide to enable Decision Support",
+    "onboarding.gateBody":
+      "Decision Support only turns on after you complete the new user guide (3 minutes) and set your risk limits.",
+    "onboarding.gateButton": "Start the guide",
+    "disclaimer.short":
+      "GoldPulse is a decision-support tool, not a personal investment advisory service. Every trading decision is yours. Past results do not guarantee future results.",
+    "disclaimer.full":
+      "GoldPulse does not place real-money orders by itself. The score measures signal agreement, not win probability. The trade plan (Entry/SL/TP, size, risk amount) is only a reference, calculated with estimated costs — spread, fees, slippage — and real spread data may not be available. Price data can be broken, delayed or missing; when it is, the system blocks signals instead of guessing. Figures you enter yourself (capital, real trades) are only accurate if you record them all. Sample contract specs must be verified against your broker before use for sizing. Trading gold and crypto carries high risk, and you can lose your entire investment.",
+    "disclaimer.internalTrial":
+      "Internal trial scope (Founder + named testers) — not a wide release. The disclaimer has not been reviewed by a lawyer.",
+    "disclaimer.aboutTitle": "About GoldPulse + Risk warning",
+    "riskwarning.spreadHigh":
+      "Spread is high relative to volatility (spread/ATR: {ratio}). Costs may erase this trade's edge — consider waiting for spread to return to normal or reducing size.",
+    "riskwarning.atrSpike":
+      "Volatility is rising sharply. Consider reducing size. Do not widen the stop loss beyond the risk amount you chose.",
+    "riskwarning.correlation":
+      "You have {n} open positions in the same direction / highly correlated assets. Risk is stacking — more trades does not mean diversified.",
+    "riskwarning.dailyLoss":
+      "You have hit your daily loss limit ({limit}). The system blocks new signals until {reset}.",
+    "riskwarning.drawdown":
+      "You have hit your drawdown limit ({limit}). The system blocks new signals until your capital recovers.",
+    "empty.noSetupToday":
+      "No qualified BUY/SELL setup today. That is normal — WAIT is also a decision.",
+    "empty.longWait":
+      "The system is in WAIT because {reason}. You are not missing anything while conditions are unclear.",
+    "empty.noTradeData":
+      "Data is interrupted — GoldPulse does not guess without data. Signals will return when data is reliable enough.",
+    "empty.paperLossFollowed":
+      "This trade lost {r}R, following the plan. Reviewing the Journal helps you see whether you were wrong in the decision or in discipline — two different things.",
+    "empty.paperLossOffPlan":
+      "This trade lost {r}R, off plan: {detail}. Reviewing the Journal helps you see whether you were wrong in the decision or in discipline — two different things.",
+    "empty.paperLossOffPlanDetail": "did not follow the Trade Plan",
+    "empty.paperStreak":
+      "A losing streak of {n} trades in a row is normal in backtest/paper. Review: expectancy, max drawdown and trade count — don't just look at win rate.",
     disclaimer: "Not investment advice.",
   },
 };

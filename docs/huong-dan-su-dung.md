@@ -558,6 +558,12 @@ tay/lệnh cảnh báo). File CSV xuất ra có đủ các cột này (`fees`,
   (thứ Sáu 22:00 UTC → Chủ nhật 22:00 UTC) được lọc trước khi tính.
 - Tính toán chạy mỗi giây trên máy của bạn; không gửi dữ liệu đi đâu.
 
+### Cảnh báo rủi ro (đầy đủ)
+
+GoldPulse không tự đặt lệnh tiền thật. Điểm số là mức độ đồng thuận của tín hiệu, không phải xác suất thắng. Kế hoạch giao dịch (Entry/SL/TP, khối lượng, số tiền rủi ro) chỉ là tham khảo, đã tính chi phí ước tính — spread, phí, trượt giá — và spread có thể chưa có dữ liệu thật. Dữ liệu giá có thể lỗi, trễ hoặc thiếu; khi đó hệ thống chặn tín hiệu thay vì đoán. Số liệu bạn tự nhập (vốn, lệnh thật) chỉ chính xác khi bạn ghi đủ. Thông số hợp đồng mẫu phải đối chiếu với broker trước khi dùng để tính khối lượng. Giao dịch vàng và crypto có rủi ro cao, có thể mất toàn bộ số tiền đầu tư.
+
+> Phạm vi dùng thử nội bộ (Founder + tester nêu tên) — chưa phát hành rộng. Disclaimer chưa được luật sư duyệt.
+
 _GoldPulse Desktop v0.1.0 — Giai đoạn 6. Tài liệu thiết kế: xem file thiết
 kế 20 trang của dự án. Mọi thắc mắc về key/tài khoản, xem lại mục 3 — không
 gửi key cho bất kỳ ai._
