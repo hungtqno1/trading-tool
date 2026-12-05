@@ -189,6 +189,25 @@ describe("TC-36 parity (GD5 blocking gate)", () => {
     expect(pnlMoney[2]).toBeCloseTo(-42.8, 2);
     // Replay co cung so CONFIRM (pha tick khong sinh them CONFIRM o nen dong).
     expect(replay.confirmedCount).toBe(3);
+
+    // G5 exit gate: K1 3 segments tren fixture 45 ngay — ca 3 lenh deu
+    // thoat sau doan train (train 0, validation 2, OOS 1, excluded 0).
+    // Do train 0 lenh: winRateDiffPp = 0 (OOS 0% - train 0%; lenh OOS
+    // duy nhat la lenh thua -42,80) va netReturnDiffPp = null (train
+    // khong co PnL de so). Gia tri do that tren fixture nay (2026-12-05).
+    expect(backtest.segments.train.totalTrades).toBe(0);
+    expect(backtest.segments.validation.totalTrades).toBe(2);
+    expect(backtest.segments.oos.totalTrades).toBe(1);
+    expect(backtest.segments.excludedTrades).toBe(0);
+    expect(
+      backtest.segments.train.totalTrades +
+        backtest.segments.validation.totalTrades +
+        backtest.segments.oos.totalTrades +
+        backtest.segments.excludedTrades,
+    ).toBe(backtest.trades.length);
+    expect(backtest.splitRatios).toEqual({ train: 0.6, validation: 0.2, oos: 0.2 });
+    expect(backtest.segments.oosVsInSample.winRateDiffPp).toBe(0);
+    expect(backtest.segments.oosVsInSample.netReturnDiffPp).toBeNull();
   }, 180_000);
 
   it("entry M15 tren fixture 45 ngay: 2 phia dong nhat (ca 2 INSUFFICIENT_DATA — chi kiem nhat quan, KHONG phai bang chung TC-36)", () => {
