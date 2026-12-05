@@ -658,9 +658,10 @@ timeframeMin, decisionTs)` (plan dạng rút gọn `DecisionPlanOrderInput`
 
 ### Lệch so với thiết kế (ghi ở đây, không giấu)
 
-- TC-36 FAIL (xem trên) — lệch khỏi §7.1 (kỳ vọng parity tuyệt đối):
-  nguyên nhân là giới hạn §3.5 (không mô phỏng PRE trong nến) chứ không
-  phải lỗi determinism. Chờ R6/R7 quyết.
+- TC-36 — lệch khỏi §7.1 CŨ (kỳ vọng parity tuyệt đối), đã xử lý theo
+  §7.1 MỚI (hướng (a) Founder đã chốt 05/12): 4 lệch là "lệch §3.5 đã
+  biết" (quy tắc (B)) — nguyên nhân là giới hạn §3.5 (không mô phỏng
+  PRE trong nến) chứ không phải lỗi determinism; TC-36 M5 PASS.
 - WF fold-skip rule (mới): fold thiếu < 630 nến entry thì bỏ qua + đếm
   `wfSkippedFolds` — thiết kế §5 không ghi quy tắc này.
 - Tick-score trong replay dùng chỉ báo đóng băng ở nến đóng trước
@@ -678,5 +679,6 @@ timeframeMin, decisionTs)` (plan dạng rút gọn `DecisionPlanOrderInput`
   Vite build bundle thành công); tự quét M15 / quét Worker thật chưa
   kiểm trên app thật (kế thừa từ PR4). Cả 3 chờ hand-check / QC trên
   bản build sau merge.
-- TC-36 M5 test FAIL (1 test) — suite toàn cục có 1 fail đã biết (xem
-  handover PR5).
+- TC-36 M5 test PASS theo §7.1 mới (4 nến vào knownDeviations, không
+  fail) — suite toàn cục chỉ còn 1 fail đã biết là flake market-data-hub
+  (thứ Bảy, vàng đóng cửa — xem handover PR5).

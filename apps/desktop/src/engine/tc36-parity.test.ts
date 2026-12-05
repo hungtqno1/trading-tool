@@ -4,8 +4,9 @@
  * Replay 1 ngay x60 qua DecisionService THAT (tick + dong nen) vs
  * DecisionBacktestRunner THAT tren CUNG fixture + CUNG config v1.2.0.
  * decision_events o MOI nen dong phai khop (cung decision, score diff
- * <= 1e-9). Bat ky mismatch nao = FAIL, Critical — KHONG noi long
- * 1e-9, KHONG bo nen lech.
+ * <= 1e-9) — tru nen thoa (B) "lech §3.5 da biet" (§7.1 moi, xem
+ * XU LY ben duoi). Bat ky mismatch nao ngoai (A)/(B) = FAIL,
+ * Critical — KHONG noi long 1e-9, KHONG bo nen lech.
  *
  * Fixture: 45 ngay, entry M5 (KHONG phai 1 ngay / M15 — PR3 + R7 da
  * xac nhan: fixture 1 ngay VACUOUSLY DUNG (ca 2 phia deu
