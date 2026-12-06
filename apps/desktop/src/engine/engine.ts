@@ -318,7 +318,7 @@ function alertStageLabel(stage: AlertEventStage): string {
  * dinh "condition"):
  * - condition: "Cảnh báo điều kiện (Sớm): {tên rule} — {mã} ({khung}) @ {giá}"
  *   + PRE them " — còn {n} giây". Khong MUA/BAN.
- * - decision (chi format, chua co producer): "Thiết lập {tăng/giảm} đạt chuẩn
+ * - decision (co producer emitDecisionEvents, §10.3): "Thiết lập {tăng/giảm} đạt chuẩn
  *   ({giai đoạn}): {tên rule} — ..." (D-51: side Tang/Giam, khong MUA/BAN).
  */
 export function formatAlertPopup(event: AlertEvent, rule: AlertRule): string {
