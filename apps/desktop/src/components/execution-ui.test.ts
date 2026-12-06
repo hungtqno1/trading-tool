@@ -165,12 +165,41 @@ describe("stateLabel", () => {
     expect(stateLabel("FILLED")).toBe("Đã khớp");
     expect(stateLabel("REJECTED")).toBe("Bị từ chối");
   });
+
+  it("EN: moi IntentState co nhan tieng Anh, khong trung", () => {
+    const states = [
+      "DRAFT",
+      "PENDING_RISK",
+      "AWAITING_CONFIRM",
+      "SENDING",
+      "SENT",
+      "FILLED",
+      "PARTIALLY_FILLED",
+      "REJECTED",
+      "EXPIRED",
+      "CANCELLED_BY_USER",
+      "UNKNOWN",
+      "CLOSED",
+      "PARTIALLY_CLOSED",
+    ] as const;
+    const labels = states.map((s) => stateLabel(s, "en"));
+    expect(labels).toHaveLength(13);
+    expect(new Set(labels).size).toBe(13);
+    expect(stateLabel("AWAITING_CONFIRM", "en")).toBe("Awaiting confirmation");
+    expect(stateLabel("FILLED", "en")).toBe("Filled");
+    expect(stateLabel("REJECTED", "en")).toBe("Rejected");
+  });
 });
 
 describe("sideLabel", () => {
   it("BUY -> MUA, SELL -> BÁN", () => {
     expect(sideLabel("BUY")).toBe("MUA");
     expect(sideLabel("SELL")).toBe("BÁN");
+  });
+
+  it("EN: BUY -> BUY, SELL -> SELL", () => {
+    expect(sideLabel("BUY", "en")).toBe("BUY");
+    expect(sideLabel("SELL", "en")).toBe("SELL");
   });
 });
 

@@ -31,19 +31,23 @@ export interface TraySyncOptions {
 }
 
 /**
- * Tạo hàm đồng bộ có dedupe: chỉ invoke khi số lượng khác lần gửi
- * thành công trước đó. Trả true khi đã gửi, false khi bỏ qua/lỗi.
+ * Tạo hàm đồng bộ có dedupe: chỉ invoke khi (số lượng, ngôn ngữ) khác lần
+ * gửi thành công trước đó — đổi ngôn ngữ cũng rebuild menu tray (Bug 2).
+ * Trả true khi đã gửi, false khi bỏ qua/lỗi.
  */
-export function createTraySync(opts: TraySyncOptions = {}): (count: number) => Promise<boolean> {
+export function createTraySync(
+  opts: TraySyncOptions = {},
+): (count: number, lang: string) => Promise<boolean> {
   const invokeFn = opts.invokeFn ?? defaultInvoke;
   const isTauri = opts.isTauri ?? isTauriRuntime();
-  let lastSent: number | null = null;
-  return async (count: number): Promise<boolean> => {
+  let lastSent: string | null = null;
+  return async (count: number, lang: string): Promise<boolean> => {
     if (!isTauri) return false;
-    if (count === lastSent) return false;
+    const key = `${count}|${lang}`;
+    if (key === lastSent) return false;
     try {
-      await invokeFn("set_tray_alert_count", { count });
-      lastSent = count;
+      await invokeFn("set_tray_alert_count", { count, lang });
+      lastSent = key;
       return true;
     } catch {
       return false;

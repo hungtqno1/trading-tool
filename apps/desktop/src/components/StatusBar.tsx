@@ -1,7 +1,10 @@
 import { useAppStore, countRunningAlerts } from "../store.js";
 import { useT } from "../i18n.js";
 import { useUpdateStore } from "../updater/updateStore.js";
-import { MISSING_TWELVE_DATA_KEY_NOTE } from "../engine/engine.js";
+import {
+  MISSING_TWELVE_DATA_KEY_NOTE_EN,
+  MISSING_TWELVE_DATA_KEY_NOTE_VI,
+} from "../engine/engine.js";
 
 /**
  * Nhan qua useT(); key chua co trong dictionary cua nhom A thi dung
@@ -47,9 +50,13 @@ export function StatusBar() {
   const light = state?.light ?? "grey";
   const isGold = symbol === "XAUUSD" || symbol === "XAGUSD";
   // V11-3b (spec §3.1): ma vang dang demo / thieu key thi cho nut mo Cai
-  // dat dung nhom Twelve Data de nhap key live.
+  // dat dung nhom Twelve Data de nhap key live. Note song ngu (Bug 2)
+  // nen so sanh ca 2 ban.
   const showGoldKeyButton =
-    isGold && (state?.source === "demo" || state?.note === MISSING_TWELVE_DATA_KEY_NOTE);
+    isGold &&
+    (state?.source === "demo" ||
+      state?.note === MISSING_TWELVE_DATA_KEY_NOTE_VI ||
+      state?.note === MISSING_TWELVE_DATA_KEY_NOTE_EN);
   const serverTime = serverNowMs > 0 ? VN_TIME.format(new Date(serverNowMs)) : "—";
 
   return (

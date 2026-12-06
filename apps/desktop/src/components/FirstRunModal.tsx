@@ -92,13 +92,21 @@ export function FirstRunModal() {
   }
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Tuyên bố rủi ro">
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={tx(t, "chrome.firstRunDialogLabel", "Tuyên bố rủi ro")}
+    >
       <div className="modal">
         <h2>{tx(t, "chrome.firstRunTitle", "Chào mừng đến GoldPulse Desktop")}</h2>
         <div className="risk">
-          <strong>⚠ Cảnh báo rủi ro:</strong> Giao dịch vàng / coin dùng đòn bẩy có rủi ro mất vốn
-          cao. GoldPulse Desktop chỉ phân tích và cảnh báo —
-          <strong> không phải khuyến nghị đầu tư</strong>, không tự đặt lệnh giao dịch.
+          <strong>{tx(t, "chrome.firstRunRiskTitle", "⚠ Cảnh báo rủi ro:")}</strong>{" "}
+          {tx(
+            t,
+            "chrome.firstRunRiskBody",
+            "Giao dịch vàng / coin dùng đòn bẩy có rủi ro mất vốn cao. GoldPulse Desktop chỉ phân tích và cảnh báo — không phải khuyến nghị đầu tư, không tự đặt lệnh giao dịch.",
+          )}
         </div>
         <div className="gp-modal-section">
           <strong>{tx(t, "chrome.sourceChoice", "Nguồn dữ liệu")}</strong>

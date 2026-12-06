@@ -925,7 +925,7 @@ export function BacktestPanel() {
               />
             </label>
             <label className="gp-alert-field">
-              {tx(t, "backtest.wfStep", "WF trượt (ngày)")}
+              {tx(t, "backtest.wfStepLabel", "WF trượt (ngày)")}
               <input
                 type="number"
                 min={1}
