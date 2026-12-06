@@ -87,7 +87,7 @@ ScannerPanel 26, DecisionPanel 5, RightPanel 4.
 
 ### Cách sửa
 
-1. Thêm đủ **106 key** vào cả 2 từ điển (vi = fallback hiện tại, en = bản
+1. Thêm đủ **105 key** vào cả 2 từ điển (vi = fallback hiện tại, en = bản
    R5 đề xuất). Ngoại lệ duy nhất: `backtest.wfStep` dùng "step" thay cho
    "slide" của R5 (N3 — ngữ cảnh `BacktestPanel.tsx:928`, biến
    `wfStepDays`: bước trượt theo ngày). `backtest.wfStep` dùng chung cho

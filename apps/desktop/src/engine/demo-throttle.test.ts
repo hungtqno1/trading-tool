@@ -100,7 +100,8 @@ describe("Bug 1: demo replay khong bao hoa UI", () => {
     // Replay that chay: neu = 0 thi test vo nghia.
     expect(engine.candles("XAUUSD", 1).length).toBeGreaterThan(0);
     // Truoc fix: ~218 refresh Decision (21 nen/giay + timer 1s),
-    // ~830 setWatchTick, ~830 onCandlesChanged trong 10 giay.
+    // ~830 setWatchTick, ~1042 onCandlesChanged trong 10 giay
+    // (830 tick + ~210 emit do nen dong).
     expect(decisionChanges).toBeLessThanOrEqual(30);
     expect(watchlistChanges).toBeLessThanOrEqual(70);
     expect(candlesChanged).toBeLessThanOrEqual(130);
