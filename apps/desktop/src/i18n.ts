@@ -1267,7 +1267,7 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "alert.popupCondition":
       "Condition alert ({stage}): {name} — {where}{remaining} — Not investment advice.",
     "alert.popupDecision":
-      "{side} setup confirmed ({stage}): {name} — {where} — Not investment advice.",
+      "{side} qualified setup ({stage}): {name} — {where} — Not investment advice.",
     "alert.popupRemaining": " — {sec}s left",
     "alert.popupSideDown": "Down",
     "alert.popupSideUp": "Up",

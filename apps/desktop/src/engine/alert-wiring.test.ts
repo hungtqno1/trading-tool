@@ -240,11 +240,11 @@ describe("formatAlertPopup — 2 nhanh (V11-4a §2)", () => {
         "Condition alert (Pre): Test M1 — XAUUSD (M1) @ 3680 — 37s left — Not investment advice.",
       );
       expect(formatAlertPopup(event("PRE", { kind: "decision" }), rule)).toBe(
-        "Up setup confirmed (Pre): Test M1 — XAUUSD (M1) @ 3680 — Not investment advice.",
+        "Up qualified setup (Pre): Test M1 — XAUUSD (M1) @ 3680 — Not investment advice.",
       );
       const sellRule: AlertRule = { ...rule, side: "SELL" };
       expect(formatAlertPopup(event("CONFIRM", { kind: "decision" }), sellRule)).toContain(
-        "Down setup confirmed (Confirmed)",
+        "Down qualified setup (Confirmed)",
       );
     } finally {
       useAppStore.getState().setLanguage("vi");
