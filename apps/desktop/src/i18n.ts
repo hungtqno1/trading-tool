@@ -117,6 +117,14 @@ export const STRINGS: Record<Language, Record<string, string>> = {
       "Các điều kiện mua đang đồng thuận hơn điều kiện bán. Đây là đã xác nhận theo quy tắc cửa sổ — chưa phải lệnh.",
     "decision.explanationSellConfirmed":
       "Các điều kiện bán đang đồng thuận hơn điều kiện mua. Đây là đã xác nhận theo quy tắc cửa sổ — chưa phải lệnh.",
+    "decision.explainPreUp":
+      "Các điều kiện đang nghiêng về hướng tăng — phần lớn các điều kiện đều ủng hộ tăng. Đây mới là ứng viên: hệ thống sẽ xác nhận khi nến này đóng mà các điều kiện vẫn giữ nguyên. Bạn chưa cần làm gì, chỉ cần chờ.",
+    "decision.explainPreDown":
+      "Các điều kiện đang nghiêng về hướng giảm — phần lớn các điều kiện đều ủng hộ giảm. Đây mới là ứng viên: hệ thống sẽ xác nhận khi nến này đóng mà các điều kiện vẫn giữ nguyên. Bạn chưa cần làm gì, chỉ cần chờ.",
+    "decision.explainConfirmedUp":
+      "Thiết lập tăng này đã được xác nhận vì các điều kiện vẫn giữ nguyên tới lúc nến đóng. Mở kế hoạch giao dịch để xem điểm vào, cắt lỗ và số tiền rủi ro — rồi tự quyết định có vào lệnh hay không. GoldPulse không tự vào lệnh thay bạn.",
+    "decision.explainConfirmedDown":
+      "Thiết lập giảm này đã được xác nhận vì các điều kiện vẫn giữ nguyên tới lúc nến đóng. Mở kế hoạch giao dịch để xem điểm vào, cắt lỗ và số tiền rủi ro — rồi tự quyết định có vào lệnh hay không. GoldPulse không tự vào lệnh thay bạn.",
     "decision.scoreSubtext":
       "Điểm số là mức độ đồng thuận của tín hiệu, không phải xác suất thắng. Điểm được chuẩn hóa trên các nhóm có dữ liệu — xem chi tiết điểm.",
     "decision.volumeUnavailable":
@@ -849,6 +857,14 @@ export const STRINGS: Record<Language, Record<string, string>> = {
       "Buying conditions agree more than selling conditions. This is confirmed under the window rule — not an order.",
     "decision.explanationSellConfirmed":
       "Selling conditions agree more than buying conditions. This is confirmed under the window rule — not an order.",
+    "decision.explainPreUp":
+      "Conditions are leaning up — most conditions favour up. This is only a candidate: the system will confirm it when this candle closes and the conditions still hold. You don't need to do anything yet — just wait.",
+    "decision.explainPreDown":
+      "Conditions are leaning down — most conditions favour down. This is only a candidate: the system will confirm it when this candle closes and the conditions still hold. You don't need to do anything yet — just wait.",
+    "decision.explainConfirmedUp":
+      "This up setup is confirmed because the conditions held until the candle closed. Open the trade plan to see the entry, stop loss and risk amount — then decide for yourself whether to enter. GoldPulse never enters a trade for you.",
+    "decision.explainConfirmedDown":
+      "This down setup is confirmed because the conditions held until the candle closed. Open the trade plan to see the entry, stop loss and risk amount — then decide for yourself whether to enter. GoldPulse never enters a trade for you.",
     "decision.scoreSubtext":
       "The score is how much the signal conditions agree, not a win probability. It is normalized over the groups that have data — see the score details.",
     "decision.volumeUnavailable":

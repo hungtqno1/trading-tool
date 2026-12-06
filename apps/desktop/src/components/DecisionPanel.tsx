@@ -443,6 +443,10 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
           <div className="gp-decision-note">{t("onboarding.firstSetupTip")}</div>
         )}
         {showSetupNudge && <div className="gp-decision-note">{t("onboarding.setupNudge")}</div>}
+        {/* Dong giai thich duoi canh bao (R5 2026-12-06, Founder duyet huong (a)):
+            ngay duoi tieu de thiet lap, tren cac dong diem so. F4 giu nguyen
+            o vi tri cu (duoi diem so). Chi khi co thiet lap PRE/CONFIRMED. */}
+        {view.setupExplain !== null && <div className="gp-decision-note">{view.setupExplain}</div>}
         {hasScores && (
           <>
             <Row

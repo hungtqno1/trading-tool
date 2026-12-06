@@ -65,6 +65,12 @@ export interface DecisionPanelView {
   /** Giai thich F4 (§10.2) — mot cau, hien duoi diem so; null khi khong co. */
   explanation: string | null;
   /**
+   * Dong giai thich duoi canh bao (R5 2026-12-06, Founder duyet huong (a):
+   * giu Tang/Giam) — mot cau bang tieng thuong, hien NGAY DUOI tieu de
+   * thiet lap, tren cac dong diem so; null khi khong co thiet lap.
+   */
+  setupExplain: string | null;
+  /**
    * Trang thai may trang thai cua thiet lap hien tai (PRE = ung vien
    * da bao truoc; CONFIRMED = da xac nhan; NONE = chua co thiet lap).
    */
