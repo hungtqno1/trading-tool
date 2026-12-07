@@ -318,7 +318,7 @@ function alertStageLabel(stage: AlertEventStage): string {
  * dinh "condition"):
  * - condition: "Cảnh báo điều kiện (Sớm): {tên rule} — {mã} ({khung}) @ {giá}"
  *   + PRE them " — còn {n} giây". Khong MUA/BAN.
- * - decision (chi format, chua co producer): "Thiết lập {tăng/giảm} đạt chuẩn
+ * - decision (co producer emitDecisionEvents, §10.3): "Thiết lập {tăng/giảm} đạt chuẩn
  *   ({giai đoạn}): {tên rule} — ..." (D-51: side Tang/Giam, khong MUA/BAN).
  */
 export function formatAlertPopup(event: AlertEvent, rule: AlertRule): string {
@@ -586,6 +586,33 @@ function decisionExplanationFor(
 }
 
 /**
+ * Dong giai thich duoi canh bao (R5 2026-12-06, Founder duyet huong (a):
+ * giu Tang/Giam, them dong giai thich bang tieng thuong) theo phia +
+ * giai doan. Tra null khi khong phai PRE/CONFIRM.
+ * Giong decisionExplanationFor (F4) nhung hien NGAY DUOI tieu de thiet
+ * lap, tren cac dong diem so — F4 giu nguyen o vi tri cu (duoi diem so).
+ */
+function decisionSetupExplainFor(
+  side: "BUY" | "SELL",
+  stage: "PRE" | "CONFIRM",
+  lang: string,
+): string | null {
+  const key =
+    stage === "PRE"
+      ? side === "BUY"
+        ? "decision.explainPreUp"
+        : "decision.explainPreDown"
+      : side === "BUY"
+        ? "decision.explainConfirmedUp"
+        : "decision.explainConfirmedDown";
+  const dict = decisionStrings(lang);
+  const v = dict[key];
+  if (typeof v === "string" && v !== "") return v;
+  const fallback = STRINGS.vi[key];
+  return typeof fallback === "string" && fallback !== "" ? fallback : null;
+}
+
+/**
  * Ly do huy (tieng Viet) cho payload dispatcher — dich ma CANCEL cua
  * DecisionService sang chu R5 (decision.cancel*). Ma la tra nguyen ma.
  */
@@ -686,6 +713,8 @@ class Engine implements EngineHandle {
       mtfConflict: { tfLabel: string; dir: "up" | "down"; side: "BUY" | "SELL" } | null;
       hysteresisApplied: boolean;
       explanation: string | null;
+      /** Dong giai thich duoi canh bao (R5 2026-12-06, huong (a)) — hien ngay duoi tieu de thiet lap; null khi khong co. */
+      setupExplain: string | null;
     }
   >();
   /** Cache regime HTF theo `${symbol}|${tf}` — tinh lai chi khi nen HTF dong moi (thiet ke §2). */
@@ -1234,6 +1263,7 @@ class Engine implements EngineHandle {
       invalidation: lastRun?.output.result.invalidation ?? null,
       tradePlan: lastRun?.output.plan ?? null,
       explanation: lastRun?.explanation ?? null,
+      setupExplain: lastRun?.setupExplain ?? null,
       setupState:
         lastRun === undefined
           ? "NONE"
@@ -2350,6 +2380,17 @@ class Engine implements EngineHandle {
       explanation = decisionExplanationFor(output.plan.side, "CONFIRM", lang);
     }
 
+    // --- Dong giai thich duoi canh bao (R5 2026-12-06, huong (a)) ---
+    // Cung dieu kien nhu F4: chi khi PRE/CONFIRM co phia xac dinh.
+    let setupExplain: string | null = null;
+    if (output.machineState === "PRE" && candidateSide !== null) {
+      setupExplain = decisionSetupExplainFor(candidateSide, "PRE", lang);
+    } else if (output.machineState === "CONFIRMED" && candidateSide !== null) {
+      setupExplain = decisionSetupExplainFor(candidateSide, "CONFIRM", lang);
+    } else if (output.machineState === "CONFIRMED" && output.plan !== null) {
+      setupExplain = decisionSetupExplainFor(output.plan.side, "CONFIRM", lang);
+    }
+
     this.decisionLastRun.set(symbol, {
       output,
       entryTfMinutes,
@@ -2358,6 +2399,7 @@ class Engine implements EngineHandle {
       mtfConflict,
       hysteresisApplied,
       explanation,
+      setupExplain,
     });
 
     this.persistDecisionOutput(output);

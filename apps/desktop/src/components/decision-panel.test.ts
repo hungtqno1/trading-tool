@@ -52,6 +52,7 @@ function fullView(): DecisionPanelView {
     invalidation: null,
     tradePlan: null,
     explanation: null,
+    setupExplain: null,
     setupState: "NONE",
     hysteresisApplied: false,
     mtfConflict: null,
@@ -143,6 +144,7 @@ function emptyView(): DecisionPanelView {
     invalidation: null,
     tradePlan: null,
     explanation: null,
+    setupExplain: null,
     setupState: "NONE",
     hysteresisApplied: false,
     mtfConflict: null,
@@ -478,6 +480,104 @@ describe("RightPanel — tab doi ten 'Quyet dinh', khong them tab thu 7 (B38)", 
     }
     expect(html).not.toContain("Luồng tín hiệu");
     expect(html).toContain("CHỜ — chưa có quyết định");
+    expectNoForbidden(html);
+  });
+});
+
+/**
+ * Dong giai thich duoi canh bao (R5 2026-12-06, Founder duyet huong (a)):
+ * 4 truong hop PRE/CONFIRMED x Tang/Giam, vi+en — dong moi hien NGAY DUOI
+ * tieu de thiet lap (truoc cac dong diem so), F4 giu nguyen o vi tri cu
+ * (duoi diem so). Khong dung expectNoForbidden o day: fixture thiet lap
+ * co diem so that (81,2/100, BUY/SELL) nen cac token do hien dung.
+ */
+describe("DecisionPanel — dong giai thich duoi canh bao (R5 2026-12-06)", () => {
+  afterEach(() => {
+    restoreInitial();
+  });
+
+  function setupView(opts: {
+    decision: "BUY" | "SELL";
+    setupState: "PRE" | "CONFIRMED";
+    language: "vi" | "en";
+  }): DecisionPanelView {
+    const view = fullView();
+    const lang = opts.language;
+    view.decision = opts.decision;
+    view.buyScore = 81.2;
+    view.sellScore = 69.4;
+    view.setupState = opts.setupState;
+    const f4Key =
+      opts.setupState === "PRE"
+        ? opts.decision === "BUY"
+          ? "decision.explanationBuyPre"
+          : "decision.explanationSellPre"
+        : opts.decision === "BUY"
+          ? "decision.explanationBuyConfirmed"
+          : "decision.explanationSellConfirmed";
+    const explainKey =
+      opts.setupState === "PRE"
+        ? opts.decision === "BUY"
+          ? "decision.explainPreUp"
+          : "decision.explainPreDown"
+        : opts.decision === "BUY"
+          ? "decision.explainConfirmedUp"
+          : "decision.explainConfirmedDown";
+    view.explanation = STRINGS[lang][f4Key] as string;
+    view.setupExplain = STRINGS[lang][explainKey] as string;
+    return view;
+  }
+
+  it.each([
+    { decision: "BUY", setupState: "PRE", language: "vi" },
+    { decision: "SELL", setupState: "PRE", language: "en" },
+    { decision: "BUY", setupState: "CONFIRMED", language: "en" },
+    { decision: "SELL", setupState: "CONFIRMED", language: "vi" },
+  ] as const)(
+    "dong moi hien dung nguyen van + truoc diem so, F4 van o sau diem so ($decision $setupState $language)",
+    ({ decision, setupState, language }) => {
+      const view = setupView({ decision, setupState, language });
+      primeInitial({ view, language });
+      const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+      // renderToStaticMarkup escape dau ' thanh &#x27; — giai ma truoc khi so
+      // sanh nguyen van (chuoi EN PRE co "don't").
+      const text = html
+        .replaceAll("&#x27;", "'")
+        .replaceAll("&quot;", '"')
+        .replaceAll("&amp;", "&");
+      const explainKey =
+        setupState === "PRE"
+          ? decision === "BUY"
+            ? "decision.explainPreUp"
+            : "decision.explainPreDown"
+          : decision === "BUY"
+            ? "decision.explainConfirmedUp"
+            : "decision.explainConfirmedDown";
+      const f4Key =
+        setupState === "PRE"
+          ? decision === "BUY"
+            ? "decision.explanationBuyPre"
+            : "decision.explanationSellPre"
+          : decision === "BUY"
+            ? "decision.explanationBuyConfirmed"
+            : "decision.explanationSellConfirmed";
+      const explainText = STRINGS[language][explainKey] as string;
+      const f4Text = STRINGS[language][f4Key] as string;
+      const buyScoreLabel = STRINGS[language]["decision.buyScore"] as string;
+      const sellScoreLabel = STRINGS[language]["decision.sellScore"] as string;
+      expect(text).toContain(explainText);
+      expect(text).toContain(f4Text);
+      // Dong moi truoc dong diem MUA; F4 sau dong diem BAN.
+      expect(text.indexOf(explainText)).toBeLessThan(text.indexOf(buyScoreLabel));
+      expect(text.indexOf(f4Text)).toBeGreaterThan(text.indexOf(sellScoreLabel));
+    },
+  );
+
+  it("khong co thiet lap (setupExplain null) thi khong hien dong moi", () => {
+    primeInitial({ view: fullView() });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).not.toContain(STRINGS["vi"]["decision.explainPreUp"] as string);
+    expect(html).not.toContain(STRINGS["vi"]["decision.explainConfirmedUp"] as string);
     expectNoForbidden(html);
   });
 });

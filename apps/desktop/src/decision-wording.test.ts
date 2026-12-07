@@ -101,6 +101,17 @@ const F4_KEYS = [
   "decision.explanationSellConfirmed",
 ];
 
+/**
+ * 4 key dong giai thich duoi canh bao phai ton tai, khong rong, o ca 2
+ * ngon ngu (R5 2026-12-06, Founder duyet huong (a)).
+ */
+const SETUP_EXPLAIN_KEYS = [
+  "decision.explainPreUp",
+  "decision.explainPreDown",
+  "decision.explainConfirmedUp",
+  "decision.explainConfirmedDown",
+];
+
 describe("decision wording guard (V11-4b §10)", () => {
   it("i18n: 4 key F4 ton tai, khong rong, ca vi+en", () => {
     for (const lang of ["vi", "en"] as const) {
@@ -116,6 +127,43 @@ describe("decision wording guard (V11-4b §10)", () => {
     );
     expect(STRINGS["vi"]["decision.explanationBuyConfirmed"]).toBe(
       "Các điều kiện mua đang đồng thuận hơn điều kiện bán. Đây là đã xác nhận theo quy tắc cửa sổ — chưa phải lệnh.",
+    );
+  });
+
+  it("i18n: 4 key dong giai thich duoi canh bao ton tai, khong rong, ca vi+en", () => {
+    for (const lang of ["vi", "en"] as const) {
+      for (const key of SETUP_EXPLAIN_KEYS) {
+        const value = STRINGS[lang][key];
+        expect(value, `${lang}.${key} phai ton tai`).toBeDefined();
+        expect(value?.trim().length, `${lang}.${key} khong duoc rong`).toBeGreaterThan(0);
+      }
+    }
+    // Tieng Viet phai dung nguyen van R5 2026-12-06 §3 (Founder duyet
+    // huong (a)) — khong paraphrase.
+    expect(STRINGS["vi"]["decision.explainPreUp"]).toBe(
+      "Các điều kiện đang nghiêng về hướng tăng — phần lớn các điều kiện đều ủng hộ tăng. Đây mới là ứng viên: hệ thống sẽ xác nhận khi nến này đóng mà các điều kiện vẫn giữ nguyên. Bạn chưa cần làm gì, chỉ cần chờ.",
+    );
+    expect(STRINGS["vi"]["decision.explainPreDown"]).toBe(
+      "Các điều kiện đang nghiêng về hướng giảm — phần lớn các điều kiện đều ủng hộ giảm. Đây mới là ứng viên: hệ thống sẽ xác nhận khi nến này đóng mà các điều kiện vẫn giữ nguyên. Bạn chưa cần làm gì, chỉ cần chờ.",
+    );
+    expect(STRINGS["vi"]["decision.explainConfirmedUp"]).toBe(
+      "Thiết lập tăng này đã được xác nhận vì các điều kiện vẫn giữ nguyên tới lúc nến đóng. Mở kế hoạch giao dịch để xem điểm vào, cắt lỗ và số tiền rủi ro — rồi tự quyết định có vào lệnh hay không. GoldPulse không tự vào lệnh thay bạn.",
+    );
+    expect(STRINGS["vi"]["decision.explainConfirmedDown"]).toBe(
+      "Thiết lập giảm này đã được xác nhận vì các điều kiện vẫn giữ nguyên tới lúc nến đóng. Mở kế hoạch giao dịch để xem điểm vào, cắt lỗ và số tiền rủi ro — rồi tự quyết định có vào lệnh hay không. GoldPulse không tự vào lệnh thay bạn.",
+    );
+    // Tieng Anh phai dung nguyen van R5 §3.
+    expect(STRINGS["en"]["decision.explainPreUp"]).toBe(
+      "Conditions are leaning up — most conditions favour up. This is only a candidate: the system will confirm it when this candle closes and the conditions still hold. You don't need to do anything yet — just wait.",
+    );
+    expect(STRINGS["en"]["decision.explainPreDown"]).toBe(
+      "Conditions are leaning down — most conditions favour down. This is only a candidate: the system will confirm it when this candle closes and the conditions still hold. You don't need to do anything yet — just wait.",
+    );
+    expect(STRINGS["en"]["decision.explainConfirmedUp"]).toBe(
+      "This up setup is confirmed because the conditions held until the candle closed. Open the trade plan to see the entry, stop loss and risk amount — then decide for yourself whether to enter. GoldPulse never enters a trade for you.",
+    );
+    expect(STRINGS["en"]["decision.explainConfirmedDown"]).toBe(
+      "This down setup is confirmed because the conditions held until the candle closed. Open the trade plan to see the entry, stop loss and risk amount — then decide for yourself whether to enter. GoldPulse never enters a trade for you.",
     );
   });
 
@@ -232,6 +280,7 @@ describe("decision wording guard (V11-4b §10)", () => {
       invalidation: 2643.5,
       tradePlan: null,
       explanation: STRINGS["vi"]["decision.explanationBuyPre"] as string,
+      setupExplain: STRINGS["vi"]["decision.explainPreUp"] as string,
       setupState: "PRE",
       hysteresisApplied: false,
       mtfConflict: null,
