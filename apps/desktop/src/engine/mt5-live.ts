@@ -50,6 +50,13 @@ export interface Mt5LiveServiceDeps {
   logRiskEvent?: (kind: string, detail: Record<string, unknown>, actor: string) => void;
   invokeTauri?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
   isKillSwitchOn?: () => boolean;
+  /**
+   * Vai tro phien hien tai (GD7: Admin la cong tac local cua chu may,
+   * doc qua loadSessionState — giong getSession cua ExecutionService).
+   * Dung de ghi unlockedBy 'admin' thay vi 'user' khi admin mo khoa.
+   * Thieu -> mac dinh 'user' (test / chay khong co session).
+   */
+  getSessionRole?: () => "admin" | "user";
   /** Goi khi trang thai live thay doi (UI doc lai snapshot). */
   onSnapshot?: () => void;
 }
@@ -109,6 +116,8 @@ export class Mt5LiveService {
   private liveAccountRow: Mt5AccountRow | null = null;
   private accountEquity: number | null = null;
   private accountLeverage: number | null = null;
+  /** Currency cua account tu GET_ACCOUNT (O-b: thay "USD" hard-code). */
+  private accountCurrency: string | null = null;
   private serverStarted = false;
   private started = false;
 
@@ -284,6 +293,11 @@ export class Mt5LiveService {
     };
   }
 
+  /** Vai tro cua nguoi dang thao tac (O-d): 'admin' khi phien Admin dang bat, 'user' neu khong. */
+  private actorRole(): "admin" | "user" {
+    return this.deps.getSessionRole?.() === "admin" ? "admin" : "user";
+  }
+
   /** Buoc 3: ghi nhan da doc + tick tuyen bo rui ro (version "1.0"). */
   acceptDisclaimer(accountId: string): void {
     const now = this.nowMs();
@@ -294,7 +308,7 @@ export class Mt5LiveService {
       disclaimerAt: now,
       disclaimerVersion: MT5_DISCLAIMER_VERSION,
       paperFilledAtUnlock: row?.paperFilledAtUnlock ?? this.countPaperFilled(),
-      unlockedBy: row?.unlockedBy ?? "user",
+      unlockedBy: row?.unlockedBy ?? this.actorRole(),
       revokedAt: row?.revokedAt ?? null,
       revokeReason: row?.revokeReason ?? null,
     });
@@ -360,7 +374,7 @@ export class Mt5LiveService {
       disclaimerAt: row?.disclaimerAt ?? 0,
       disclaimerVersion: row?.disclaimerVersion ?? MT5_DISCLAIMER_VERSION,
       paperFilledAtUnlock: state.paperFilled,
-      unlockedBy: "user",
+      unlockedBy: this.actorRole(),
       revokedAt: null,
       revokeReason: null,
     });
@@ -456,12 +470,13 @@ export class Mt5LiveService {
   /**
    * Map 1 symbol GoldPulse -> broker symbol (UI chon xong goi):
    * lay spec tu EA, luu map + contract_specs (source "broker").
+   * Currency cua account lay tu GET_ACCOUNT (HELLO/refresh, O-b) —
+   * chi dung "USD" khi chua co GET_ACCOUNT nao thanh cong.
    * Tra null khi chua co account live.
    */
   async mapSymbol(
     goldpulseSymbol: string,
     brokerSymbol: string,
-    accountCurrency: string,
   ): Promise<import("./mt5-store.js").Mt5SymbolMapRow | null> {
     const account = this.liveAccountRow;
     if (account === null) return null;
@@ -469,7 +484,7 @@ export class Mt5LiveService {
       goldpulseSymbol,
       brokerSymbol,
       mt5AccountId(account.login, account.server),
-      accountCurrency,
+      this.accountCurrency ?? "USD",
     );
     this.deps.onSnapshot?.();
     return row;
@@ -485,6 +500,7 @@ export class Mt5LiveService {
       const acc = await this.deps.transport.getAccount();
       this.accountEquity = acc.equity;
       this.accountLeverage = acc.leverage;
+      this.accountCurrency = acc.currency || null;
       const row = this.liveAccountRow;
       if (row !== null && acc.login === row.login) {
         const accountId = mt5AccountId(row.login, row.server);
@@ -500,6 +516,7 @@ export class Mt5LiveService {
     } catch {
       this.accountEquity = null;
       this.accountLeverage = null;
+      this.accountCurrency = null;
     }
   }
 
@@ -634,6 +651,7 @@ export class Mt5LiveService {
       }
       this.accountEquity = acc.equity;
       this.accountLeverage = acc.leverage;
+      this.accountCurrency = acc.currency || null;
       // GET_ACCOUNT thang khi xung dot; thieu -> dung tradeMode HELLO.
       accountTradeMode = parseMt5TradeMode(acc.tradeMode) ?? helloTradeMode;
     } catch {

@@ -575,6 +575,27 @@ export class TwelveDataProvider implements IMarketDataProvider {
     }
   }
 
+  /**
+   * O-E6 (follow-up PR #43): dong socket hien tai ma KHONG chay
+   * handleSocketDown — dung khi socket da bi ket luan vo dung
+   * (tham do im lang). Go handler truoc khi dong: socket mo coi
+   * khong duoc gui tick / kich reconnect nua; ke toan do caller lam.
+   */
+  private closeSocketQuietly(): void {
+    const ws = this.socket;
+    this.socket = null;
+    if (ws === null) return;
+    ws.onopen = null;
+    ws.onmessage = null;
+    ws.onclose = null;
+    ws.onerror = null;
+    try {
+      ws.close();
+    } catch {
+      // Bo qua loi khi dong socket.
+    }
+  }
+
   private startHeartbeat(ws: WebSocket): void {
     this.stopHeartbeat();
     this.heartbeatTimer = setInterval(() => {
@@ -721,6 +742,11 @@ export class TwelveDataProvider implements IMarketDataProvider {
       if (!this.receivedPriceThisConnection) {
         // Tham do im lang: khong dua du lieu thi khong dung duoc —
         // tinh la rot nhanh, mo lai breaker 60s.
+        // O-E6 (follow-up PR #43): dong socket tham do mo coi +
+        // dung heartbeat cua no — socket chet khong duoc gui tick
+        // hay kich reconnect nua (ke toan lam o day + openBreaker).
+        this.closeSocketQuietly();
+        this.stopHeartbeat();
         this.fastDropCount += 1;
         this.openBreaker();
         return;
