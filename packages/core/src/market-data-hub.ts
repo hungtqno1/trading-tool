@@ -152,6 +152,16 @@ interface Gap {
 /** Hotfix WS (ADR-0050): gap va loi cho 60.000 ms moi duoc thu lai. */
 export const GAP_RETRY_COOLDOWN_MS = 60_000;
 
+/**
+ * Hotfix watchdog im lang WS (§10): socket mo nhung qua 30.000 ms
+ * khong co price (luc thi truong mo) thi coi nhu im lang — Hub ep
+ * dong qua provider.forceClose("ws-silence"). Nguong 30s do R6
+ * quyet: trung nguong on dinh §2/§3 (mot dinh nghia dung chung);
+ * tick vang binh thuong ve moi ~1–2s khi thi truong mo, 30s im lang
+ * la bat thuong that (vuot do tre feed 18,8s ghi nhan o v0.2.1).
+ */
+export const WS_SILENCE_THRESHOLD_MS = 30_000;
+
 interface SymbolState {
   provider: IMarketDataProvider;
   priceMode: PriceMode;
@@ -186,6 +196,20 @@ interface SymbolState {
   htfGaps: Partial<Record<HtfTimeframe, Gap[]>>;
   /** Hotfix WS (ADR-0050): thong tin dong socket gan nhat (de panel hien). */
   lastWsClose: WsCloseInfo | null;
+  /**
+   * Hotfix watchdog im lang WS (§10): true khi ma nay da tung nhan
+   * tick TU WS (callback subscribe) — tick REST (ingestTick, vd.
+   * poll bac XAGUSD 180s) khong dem. Watchdog chi kich hoat khi co
+   * nay true: WS cua ma chua bao gio dua du lieu thi im lang la
+   * dung thiet ke (XAG khong co tren WS trial), khong phai loi.
+   */
+  receivedWsTick: boolean;
+  /**
+   * Hotfix watchdog im lang WS (§10): tuoi du lieu (ms) luc watchdog
+   * kich hoat gan nhat — onStatus dung lam detail.silenceMs cho
+   * diagnostic "ws-silence". Null khi chua kich hoat / da tieu thu.
+   */
+  lastSilenceMs: number | null;
 }
 
 const MIN_MS = 60_000;
@@ -328,6 +352,8 @@ export class MarketDataHub {
       htfFailed: new Set(),
       htfGaps: {},
       lastWsClose: null,
+      receivedWsTick: false,
+      lastSilenceMs: null,
     };
     this.symbols.set(symbol, state);
     // Dang ky status$ TRUOC connect() de khong lo event "connected" dau tien.
@@ -364,7 +390,14 @@ export class MarketDataHub {
       );
       await this.loadHtf(symbol, state, provider, now, opts?.seededHtf);
     }
-    state.unsubscribeTick = provider.subscribe([symbol], (t) => this.onTick(symbol, t));
+    state.unsubscribeTick = provider.subscribe([symbol], (t) => {
+      // Hotfix watchdog im lang WS (§10): chi tick TU WS moi danh
+      // dau "da nhan du lieu WS" — tick REST (ingestTick, vd. poll
+      // bac XAGUSD 180s) khong dem, vi WS cua ma do im lang la dung
+      // theo thiet ke (XAG khong co tren WS trial) chu khong phai loi.
+      state.receivedWsTick = true;
+      this.onTick(symbol, t);
+    });
     // V11-1 (L3): WS ton 1 credit/symbol (Twelve Data) moi lan subscribe.
     this.recordCredit(provider.id, "ws-subscribe", symbol);
   }
@@ -1052,6 +1085,38 @@ export class MarketDataHub {
       state.light = this.computeLight(state);
       if (state.light !== prevLight) this.emitSourceStatus(symbol, state);
     }
+    // Hotfix watchdog im lang WS (§10): kiem tra im lang sau khi
+    // tinh stale (xem checkSilence).
+    this.checkSilence(state, age);
+  }
+
+  /**
+   * Hotfix watchdog im lang WS (§10): kiem tra im lang WS moi lan
+   * refreshStale chay — refreshStale chay tren duong timer 1s cua
+   * engine (getSourceState <- refreshSourceState, moi giay cho moi
+   * ma dang subscribe) + duong query (dataQuality/isDataReliable).
+   * Tai dung tuoi du lieu san co (age = now - lastTickAt) — khong
+   * them nguon truth moi, khong them timer moi.
+   *
+   * Dieu kien kich hoat (du ca 3): thi truong MO (refreshStale da
+   * return som khi dong) VA provider status == "connected" VA tuoi
+   * du lieu > 30.000 ms. Khong kich hoat khi chua co tick nao
+   * (cold start grace — lastTickAt null da return som) hay khi
+   * status da la reconnecting/circuit-open. Chi kich hoat khi ma
+   * da tung nhan tick WS (receivedWsTick) — tick REST (poll bac
+   * XAGUSD) khong dem: WS im lang cua ma do la dung thiet ke.
+   *
+   * Nguong SO SANH DUNG (`>` khong phai `>=`): test cu "mo, song
+   * 31s" dung dung moc 30s — `>=` se dong nham socket vua tron 30s.
+   */
+  private checkSilence(state: SymbolState, ageMs: number): void {
+    if (ageMs <= WS_SILENCE_THRESHOLD_MS) return;
+    if (!state.receivedWsTick) return;
+    if (state.providerStatus !== "connected") return;
+    if (state.provider.forceClose === undefined) return;
+    state.lastSilenceMs = ageMs;
+    // Goi dang method (khong tach ra bien) de giu `this` cua provider.
+    state.provider.forceClose("ws-silence");
   }
 
   /** V11-1 (L3): ghi credit theo bang chi phi + kiem tra han (phat event 1 lan/ngay). */
@@ -1262,20 +1327,42 @@ export class MarketDataHub {
     // thi giu thong tin dong gan nhat tu provider + phat diagnostic
     // event de engine ghi ben. Provider khong theo doi thi lastClose
     // undefined — giu lastWsClose cu (khong xoa lich su da co).
+    // Hotfix watchdog im lang WS: dong do watchdog ep dong thi kind
+    // "ws-silence" thay vi "ws-close" (phan biet tren SQLite).
     if (status === "reconnecting" || status === "circuit-open") {
       const lastClose = state.provider.lastClose ?? null;
       if (lastClose !== null) {
         state.lastWsClose = lastClose;
-        this.bus.emit("diagnostic", {
-          kind: "ws-close",
-          symbol,
-          detail: {
-            code: lastClose.code,
-            reason: lastClose.reason,
-            atMs: lastClose.atMs,
-            attempt: lastClose.attempt,
-          },
-        });
+        // Hotfix watchdog im lang WS (§10): dong do watchdog ep dong
+        // thi kind "ws-silence" voi detail {silenceMs, atMs} (tuoi
+        // du lieu luc kich hoat + moc dong); rot thuong giu detail
+        // {code, reason, atMs, attempt} nhu cu. Tieu thu lastSilenceMs
+        // sau khi doc (ca 2 kind) de gia tri cu khong rot sang lan sau.
+        const silenceMs = state.lastSilenceMs;
+        state.lastSilenceMs = null;
+        if (lastClose.silence === true) {
+          this.bus.emit("diagnostic", {
+            kind: "ws-silence",
+            symbol,
+            detail: {
+              silenceMs:
+                silenceMs ??
+                (state.lastTickAt === null ? 0 : Math.max(0, this.clock.now() - state.lastTickAt)),
+              atMs: lastClose.atMs,
+            },
+          });
+        } else {
+          this.bus.emit("diagnostic", {
+            kind: "ws-close",
+            symbol,
+            detail: {
+              code: lastClose.code,
+              reason: lastClose.reason,
+              atMs: lastClose.atMs,
+              attempt: lastClose.attempt,
+            },
+          });
+        }
       }
     }
     if (status === "connected" && prevStatus !== "connected") {
