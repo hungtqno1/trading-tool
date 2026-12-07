@@ -35,7 +35,7 @@ function helloLine(login = 123456, tradeMode: number | null = 0): string {
   return JSON.stringify(env);
 }
 
-function accountPayload(tradeMode: number | null = 0): Record<string, unknown> {
+function accountPayload(tradeMode: number | null = 0, currency = "USD"): Record<string, unknown> {
   return {
     login: 123456,
     server: "MetaQuotes-Demo",
@@ -44,14 +44,17 @@ function accountPayload(tradeMode: number | null = 0): Record<string, unknown> {
     margin: 0,
     freeMargin: 10000,
     profit: 0,
-    currency: "USD",
+    currency,
     leverage: 100,
     tradeMode,
   };
 }
 
 /** Responder ACCOUNT voi tradeMode tuy chon (null = EA cu / field thieu — parser coi la null). */
-function accountResponder(tradeMode: number | null): (req: Mt5Envelope) => Mt5Envelope | null {
+function accountResponder(
+  tradeMode: number | null,
+  currency = "USD",
+): (req: Mt5Envelope) => Mt5Envelope | null {
   return (req) => {
     if (req.type === "GET_ACCOUNT") {
       return {
@@ -59,7 +62,7 @@ function accountResponder(tradeMode: number | null): (req: Mt5Envelope) => Mt5En
         id: req.id,
         type: "ACCOUNT",
         auth: "",
-        payload: accountPayload(tradeMode),
+        payload: accountPayload(tradeMode, currency),
       };
     }
     return autoRespond(req);
@@ -117,6 +120,7 @@ interface Harness {
   store: InMemoryMt5Store;
   execStore: MemoryExecutionLog;
   symbolMap: Mt5SymbolMap;
+  specStore: InMemoryContractSpecStore;
   diagnostics: Array<{ kind: string; detail: Record<string, unknown> }>;
   invokes: Array<{ cmd: string; args: Record<string, unknown> | undefined }>;
   nowRef: { now: number };
@@ -157,7 +161,18 @@ function makeService(
     ...opts,
   });
   service.start();
-  return { service, port, store, execStore, symbolMap, diagnostics, invokes, nowRef, killRef };
+  return {
+    service,
+    port,
+    store,
+    execStore,
+    symbolMap,
+    specStore,
+    diagnostics,
+    invokes,
+    nowRef,
+    killRef,
+  };
 }
 
 /** Dua HELLO vao + cho registerAccount (GET_ACCOUNT) chay xong. */
@@ -538,5 +553,51 @@ describe("Mt5LiveService — tradeMode / is_demo (delta is_demo, R3 07/12, §5.1
     expect(h.store.getAccount(ACCOUNT_ID)?.tradeMode).toBe(2);
     expect(h.diagnostics.some((d) => d.kind === "mt5-trade-mode-changed")).toBe(true);
     expect(h.service.getMode()).toBe("PAPER");
+  });
+});
+
+describe("Mt5LiveService — O-b/O-d (follow-up PR #45)", () => {
+  it("O-b: mapSymbol lay currency tu GET_ACCOUNT (EUR), khong hard-code USD", async () => {
+    const h = makeService({ autoRespond: accountResponder(0, "EUR") });
+    await connectEa(h);
+    const row = await h.service.mapSymbol("XAUUSD", "XAUUSD.r");
+    expect(row).not.toBeNull();
+    const spec = h.specStore.get("XAUUSD");
+    expect(spec?.accountCurrency).toBe("EUR");
+    // quoteCurrency van lay tu spec broker (USD), doc lap voi account currency.
+    expect(spec?.quoteCurrency).toBe("USD");
+  });
+
+  it("O-b: GET_ACCOUNT loi -> mapSymbol dung fallback USD", async () => {
+    const h = makeService({
+      autoRespond: (req) => (req.type === "GET_ACCOUNT" ? null : autoRespond(req)),
+    });
+    await connectEa(h);
+    // GET_ACCOUNT timeout 100ms (transport) -> doi registerAccount xu ly xong.
+    await new Promise((r) => setTimeout(r, 200));
+    expect(h.service.getStatus().eaConnected).toBe(true);
+    const row = await h.service.mapSymbol("XAUUSD", "XAUUSD.r");
+    expect(row).not.toBeNull();
+    expect(h.specStore.get("XAUUSD")?.accountCurrency).toBe("USD");
+  });
+
+  it("O-d: Admin mo khoa -> unlockedBy 'admin'; mac dinh -> 'user'", async () => {
+    const admin = makeService({ getSessionRole: () => "admin" });
+    await connectEa(admin);
+    await mapSymbol(admin);
+    seedPaperFilled(admin);
+    admin.service.acceptDisclaimer(ACCOUNT_ID);
+    expect(admin.store.getUnlock(ACCOUNT_ID)?.unlockedBy).toBe("admin");
+    expect(admin.service.setLiveToggle(ACCOUNT_ID, true).ok).toBe(true);
+    expect(admin.store.getUnlock(ACCOUNT_ID)?.unlockedBy).toBe("admin");
+
+    const user = makeService();
+    await connectEa(user);
+    await mapSymbol(user);
+    seedPaperFilled(user);
+    user.service.acceptDisclaimer(ACCOUNT_ID);
+    expect(user.store.getUnlock(ACCOUNT_ID)?.unlockedBy).toBe("user");
+    expect(user.service.setLiveToggle(ACCOUNT_ID, true).ok).toBe(true);
+    expect(user.store.getUnlock(ACCOUNT_ID)?.unlockedBy).toBe("user");
   });
 });

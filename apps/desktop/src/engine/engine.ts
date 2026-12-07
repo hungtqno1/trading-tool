@@ -1086,6 +1086,7 @@ class Engine implements EngineHandle {
         return invoke(cmd, args);
       },
       isKillSwitchOn: () => this.killSwitchOn,
+      getSessionRole: () => loadSessionState().role,
       onSnapshot: () => {
         const s = this.mt5LiveService;
         if (s === null) return;

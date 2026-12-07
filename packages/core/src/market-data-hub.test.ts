@@ -1517,6 +1517,30 @@ describe("Slice H1/D1 — retry khung HTF fail (§10, R3)", () => {
     }
   });
 
+  it("O-F10: retry thu cong that bai -> lastError cap nhat ly do moi", async () => {
+    vi.useFakeTimers();
+    const provider = new FakeHtfProvider();
+    provider.throwsTf.add("1h");
+    seedOk(provider);
+    const { hub } = setup(provider);
+    try {
+      await hub.start("XAUUSD", provider);
+      const firstError = hub.warmupStatus("XAUUSD", "H1")?.lastError;
+      expect(firstError).toContain("fake history 1h loi");
+      // Retry thu cong gap loi KHAC (0 nen tra ve).
+      provider.throwsTf.delete("1h");
+      provider.historyByTf["1h"] = [];
+      await hub.retryFailedHtf("XAUUSD");
+      expect(hub.warmupStatus("XAUUSD", "H1")).toMatchObject({
+        failed: true,
+        lastError: "không có nến nào trả về",
+      });
+      expect(hub.warmupStatus("XAUUSD", "H1")?.lastError).not.toBe(firstError);
+    } finally {
+      await hub.stop("XAUUSD");
+    }
+  });
+
   it("reconnect -> retry som, tieu 1 luot ngan sach (lan timer 60s khong chay lai)", async () => {
     vi.useFakeTimers();
     const provider = new FakeHtfProvider();
@@ -1579,6 +1603,28 @@ describe("Slice H1/D1 — retry khung HTF fail (§10, R3)", () => {
       expect(hub.warmupStatus("XAUUSD", "H1")).toMatchObject({ failed: false, closedCount: 10 });
     } finally {
       await hub.stop("XAUUSD");
+    }
+  });
+
+  it("O-F2: symbol ngoai 4 GoldPulse tra 0 nen -> KHONG fail (quy tac §10.2 chi ap 4 symbol)", async () => {
+    vi.useFakeTimers();
+    const provider = new FakeHtfProvider();
+    // Khong seed lich su: ca 3 khung tra [].
+    const { bus, hub } = setup(provider);
+    const diagnostics: DiagnosticEventPayload[] = [];
+    bus.on("diagnostic", (p) => diagnostics.push(p));
+    try {
+      await hub.start("EURUSD", provider);
+      for (const tf of ["H1", "H4", "D1"] as const) {
+        expect(hub.warmupStatus("EURUSD", tf)).toMatchObject({
+          failed: false,
+          closedCount: 0,
+          lastError: null,
+        });
+      }
+      expect(diagnostics.filter((d) => d.kind === "htf-load-failed")).toHaveLength(0);
+    } finally {
+      await hub.stop("EURUSD");
     }
   });
 

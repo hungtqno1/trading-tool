@@ -681,6 +681,32 @@ describe("TwelveDataProvider", () => {
     off();
   });
 
+  it("O-E6 (follow-up PR #43): tham do im lang -> socket tham do bi dong, tick sau do khong duoc xu ly", async () => {
+    vi.useFakeTimers();
+    const onTick = vi.fn();
+    const p = makeProvider();
+    await p.connect();
+    const off = p.subscribe(["XAUUSD"], onTick);
+    driveFiveFastDrops();
+    expect(p.circuitState().open).toBe(true);
+    vi.advanceTimersByTime(60_000);
+    const probe = FakeWebSocket.instances[FakeWebSocket.instances.length - 1]!;
+    probe.open();
+    vi.advanceTimersByTime(31_000); // tham do 0 price trong 30s -> mo lai breaker + dong socket
+    expect(p.circuitState().open).toBe(true);
+    expect(probe.closed).toBe(true);
+    // Tick den muon tren socket mo coi: khong duoc xu ly, khong lam
+    // tham do ke tiep tuong la co du lieu.
+    probe.receive({ event: "price", symbol: "XAU/USD", timestamp: 1795737600, price: 3777.29 });
+    expect(onTick).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(60_000);
+    const probe2 = FakeWebSocket.instances[FakeWebSocket.instances.length - 1]!;
+    probe2.open();
+    vi.advanceTimersByTime(31_000); // tham do 2 cung 0 price -> breaker van mo
+    expect(p.circuitState().open).toBe(true);
+    off();
+  });
+
   it("watchdog §10: forceClose khi chua co socket / sau unsubscribe -> khong lam gi, khong crash", async () => {
     vi.useFakeTimers();
     const p = makeProvider();

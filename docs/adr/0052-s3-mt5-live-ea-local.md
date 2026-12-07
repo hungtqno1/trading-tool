@@ -160,8 +160,8 @@ Package mới `packages/providers/src/mt5/` (providers thêm dep `@goldpulse/exe
 ## Kiểm chứng (PR C)
 
 - Baseline nền 23a0556 (sau merge PR #43): **201 file, 1834 test**; sau rebase lên main 52e3b94 (merge PR #44): **201 file, 1842 test**.
-- Sau PR C (R4 xác minh độc lập trên cây đã rebase, commit 1bec664): full suite **204 file, 1891/1891 test PASS** (1842 nền + 49 test mới); typecheck root + desktop exit 0; ESLint (file đổi) exit 0; Prettier exit 0; Vite build exit 0; secret scan trên dòng thêm sạch.
-- Sau delta is_demo + G8 + O-a (R4 xác minh độc lập trên cây delta, commit a519a98): full suite **205 file, 1912/1912 test PASS** (1891 nền PR C + 20 test is_demo mới + 1 test hồi quy O-a); typecheck root + desktop exit 0; ESLint (file đổi) exit 0; Prettier exit 0; Vite build exit 0; secret scan trên dòng thêm sạch. Test Rust G8 chỉ chạy được trên CI Windows (không có cargo trên VM).
+- Sau PR C (R4 xác minh độc lập trên cây đã rebase, commit 59e51998d84111b4ce73ac787f344090edfaa93b): full suite **204 file, 1891/1891 test PASS** (1842 nền + 49 test mới); typecheck root + desktop exit 0; ESLint (file đổi) exit 0; Prettier exit 0; Vite build exit 0; secret scan trên dòng thêm sạch.
+- Sau delta is_demo + G8 + O-a (R4 xác minh độc lập trên cây delta, commit d9e30a0f37ac62808a4cd450cbe0ebe356e3b446): full suite **205 file, 1912/1912 test PASS** (1891 nền PR C + 20 test is_demo mới + 1 test hồi quy O-a); typecheck root + desktop exit 0; ESLint (file đổi) exit 0; Prettier exit 0; Vite build exit 0; secret scan trên dòng thêm sạch. Test Rust G8 chỉ chạy được trên CI Windows (không có cargo trên VM).
 - **Rust KHÔNG biên dịch được trên VM này (không có cargo — ADR-0016); CI Windows là cổng bắt buộc cho PR C** (biên dịch + chạy test Rust, gồm test E7 mới).
 - **EA CHƯA biên dịch F7** (không có MetaEditor/Windows trên VM này); CI không có MQL5 — kiểm tay ở bước D.
 - **D-check chưa làm (cần tài khoản MT5 demo Q5 — Founder):** kết nối EA thật, đặt lệnh live demo, đồng bộ vị thế/deals, mở khóa live. Code viết xong, D-check đợi Q5.

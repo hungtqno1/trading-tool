@@ -104,7 +104,7 @@ export function Mt5SettingsSection() {
       async () => {
         const service = getMt5LiveService();
         if (service === null) throw new Error("MT5 chưa khởi động");
-        await service.mapSymbol(goldpulseSymbol, brokerSymbol, "USD");
+        await service.mapSymbol(goldpulseSymbol, brokerSymbol);
       },
       tx(t, "mt5.mappedOk", "Đã lưu map + spec broker."),
     );
