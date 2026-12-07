@@ -3,8 +3,8 @@
  *
  * Mo phong phia Rust/EA trong bo nho: ghi lai dong da gui, phat dong
  * tu dong tra loi qua `autoRespond`, gia lap mat ket noi / loi gui.
- * KHONG export ra index chinh cua @goldpulse/providers (chi export
- * qua barrel mt5/ de test + PR sau dung).
+ * KHONG export ra index nao — test import truc tiep ./fake-port.js
+ * (thiet ke S3 §11 file 8).
  */
 
 import type { Mt5Envelope } from "./protocol.js";
