@@ -35,7 +35,7 @@
 //! Rust does NOT compile on this VM (no cargo — ADR-0016); CI
 //! Windows/Linux is the mandatory gate for this module.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::{
@@ -263,7 +263,7 @@ impl Mt5Server {
             st.last_ping_at_ms = None;
             (writer, st.sink.clone(), st.session_path.clone())
         };
-        if let Some(w) = writer {
+        if let Some(mut w) = writer {
             // Best-effort BYE before closing (ignore errors — shutting down).
             let _ = w.set_write_timeout(Some(Duration::from_millis(100)));
             let _ = w.write_all(b"{\"protocol\":1,\"type\":\"BYE\"}\n");
