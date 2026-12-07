@@ -72,6 +72,9 @@ export function ConfirmOrderDialog() {
   if (pendingConfirm === null) return null;
 
   const { intent } = pendingConfirm;
+  // S3 PR C: dialog dung cho ca Paper lan Live — Live hien ro
+  // "Lệnh THẬT" (do) + bo ghi chu "mo phong".
+  const isLive = intent.mode === "LIVE";
   const needsManualSl = pendingConfirm.needsManualSl;
   const manualSl = Number(slInput);
   const manualTp = tpInput.trim() === "" ? null : Number(tpInput);
@@ -122,12 +125,18 @@ export function ConfirmOrderDialog() {
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Xác nhận lệnh Paper"
+      aria-label={isLive ? "Xác nhận lệnh Live" : "Xác nhận lệnh Paper"}
     >
       <div className="modal gp-alert-dialog">
-        <h2>Xác nhận lệnh Paper</h2>
+        <h2>
+          {isLive ? tx(t, "mt5.confirmTitleLive", "Xác nhận lệnh Live") : "Xác nhận lệnh Paper"}
+        </h2>
         <p>
-          <strong>PAPER — GIẢ LẬP</strong>
+          {isLive ? (
+            <strong className="gp-text-live">LIVE — LỆNH THẬT</strong>
+          ) : (
+            <strong>PAPER — GIẢ LẬP</strong>
+          )}
           {/* V11-3b (D-37): gia khop tu du lieu demo — ghi nhan DEMO (spec §2.6). */}
           {pendingConfirm.demo && (
             <strong> • {tx(t, "execution.demoFill", "DEMO — dữ liệu mẫu")}</strong>
@@ -156,7 +165,11 @@ export function ConfirmOrderDialog() {
             Lot: <strong>{intent.lot !== null ? intent.lot : "—"}</strong>
           </span>
         </div>
-        <p className="gp-alert-note">Giá khớp mô phỏng có thể lệch so với giá hiển thị.</p>
+        <p className="gp-alert-note">
+          {isLive
+            ? tx(t, "mt5.confirmLiveNote", "Lệnh THẬT — gửi tới tài khoản MT5 demo.")
+            : "Giá khớp mô phỏng có thể lệch so với giá hiển thị."}
+        </p>
         <div className="gp-alert-section">Cách tính lot</div>
         <p className="gp-alert-note">
           lot = equity × riskPct / rủi ro trên 1 lot — equity {formatUsd(pendingConfirm.equity)} •
@@ -198,7 +211,9 @@ export function ConfirmOrderDialog() {
                 : "—"}
             </strong>{" "}
             {pendingConfirm.marginLeverage !== null
-              ? `(đòn bẩy 1:${pendingConfirm.marginLeverage}, mô phỏng)`
+              ? isLive
+                ? `(đòn bẩy 1:${pendingConfirm.marginLeverage})`
+                : `(đòn bẩy 1:${pendingConfirm.marginLeverage}, mô phỏng)`
               : "(chưa ước tính được)"}
           </span>
         </div>
@@ -271,7 +286,7 @@ export function ConfirmOrderDialog() {
             onClick={() => void handleConfirm()}
             disabled={!canConfirm}
           >
-            {busy ? "Đang gửi…" : "Xác nhận lệnh Paper"}
+            {busy ? "Đang gửi…" : isLive ? "Xác nhận lệnh Live" : "Xác nhận lệnh Paper"}
           </button>
           <button onClick={cancelPending} disabled={busy}>
             Hủy

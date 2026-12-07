@@ -40,6 +40,9 @@ interface ExecutionState {
   paperAccount: PaperAccount;
   dailyLossPaper: DailyLossView;
   pendingConfirm: PendingConfirmView | null;
+  /** S3 PR C: mode giao dich hien tai + account live (TopBar badge). */
+  mode: TradingMode;
+  liveAccount: { login: number; server: string } | null;
   /** Service goi khi co snapshot moi (engine truyen onSnapshot). */
   applySnapshot: (snap: ExecutionSnapshot) => void;
   /** Xac nhan lenh dang cho (hop xac nhan). Tra ket qua de dialog hien loi. */
@@ -79,6 +82,8 @@ export const useExecutionStore = create<ExecutionState>()((set, get) => ({
   paperAccount: { equity: 10_000, balance: 10_000 },
   dailyLossPaper: { used: 0, limit: 200, dayKey: null },
   pendingConfirm: null,
+  mode: "PAPER",
+  liveAccount: null,
 
   applySnapshot: (snap) => {
     set({
@@ -93,6 +98,8 @@ export const useExecutionStore = create<ExecutionState>()((set, get) => ({
       paperAccount: snap.paperAccount,
       dailyLossPaper: snap.dailyLossPaper,
       pendingConfirm: snap.pendingConfirm,
+      mode: snap.mode,
+      liveAccount: snap.liveAccount,
     });
   },
 

@@ -151,6 +151,14 @@ export interface OrderResult {
   retcode: number | null;
   /** Ten ma + comment broker (vd. "TRADE_RETCODE_REQUOTE — ...") — null khi khong co. */
   retcodeText: string | null;
+  /**
+   * Gia BID/ASK broker luc tra ket qua (chi live, tu ORDER_RESULT cua
+   * EA; Paper khong co). S3 PR C dung cho retry REQUOTE: gia moi de
+   * xac nhan lai = ask (BUY) / bid (SELL). Tuy chon de khong pha cac
+   * transport cu (PaperBroker/FakeTransport khong tra 2 truong nay).
+   */
+  bid?: number | null;
+  ask?: number | null;
 }
 
 /** Thong ke nhat ky — LUON tinh rieng Paper/Live, khong tron (R3 §6.4). */

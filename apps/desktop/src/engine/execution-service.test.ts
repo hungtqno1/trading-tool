@@ -5,7 +5,13 @@
  * gia/ATR/reliable/market stub. Khong import React/Tauri.
  */
 import { describe, expect, it } from "vitest";
-import { DEFAULT_RISK_POLICY_PAPER, MemoryKillSwitchStore } from "@goldpulse/risk";
+import {
+  DEFAULT_RISK_POLICY_LIVE,
+  DEFAULT_RISK_POLICY_PAPER,
+  MemoryKillSwitchStore,
+  type SymbolSpec,
+  type TradingMode,
+} from "@goldpulse/risk";
 import {
   MemoryExecutionLog,
   type ExecutionStore,
@@ -25,6 +31,7 @@ import {
   ExecutionService,
   splitPolicyIncrease,
   type ExecutionServiceDeps,
+  type LiveOrderContext,
   type NewsPauseProvider,
   type PaperAccount,
   type PaperEquityStore,
@@ -93,6 +100,10 @@ interface Harness {
   atrRef: { atr: number | null };
   reliableRef: { reliable: boolean };
   marketRef: { open: boolean };
+  /** S3 PR C: doi mode live/paper trong test (mac dinh PAPER). */
+  modeRef: { mode: TradingMode };
+  /** S3 PR C: context live hien tai (mac dinh null = chua co live). */
+  liveCtxRef: { ctx: LiveOrderContext | null };
   licenseRef: { license: LicenseState };
   sessionRef: { session: Session };
 }
@@ -112,6 +123,10 @@ function makeService(
     ) => import("@goldpulse/execution").TradePlanLike | null;
     /** Transport live gia (S3) — tiem FakeTransport; khong co = hanh vi GD8. */
     liveTransport?: IOrderTransport;
+    /** S3 PR C: mode ban dau (mac dinh PAPER). */
+    mode?: TradingMode;
+    /** S3 PR C: context live ban dau (mac dinh null). */
+    liveCtx?: LiveOrderContext | null;
   } = {},
 ): Harness {
   const store = opts.store ?? new MemoryExecutionLog();
@@ -121,6 +136,8 @@ function makeService(
   const atrRef: { atr: number | null } = { atr: opts.atr === undefined ? 10 : opts.atr };
   const reliableRef = { reliable: true };
   const marketRef = { open: true };
+  const modeRef: { mode: TradingMode } = { mode: opts.mode ?? "PAPER" };
+  const liveCtxRef: { ctx: LiveOrderContext | null } = { ctx: opts.liveCtx ?? null };
   const licenseRef: { license: LicenseState } = { license: opts.license ?? PRO_LICENSE };
   const sessionRef: { session: Session } = { session: opts.session ?? USER_SESSION };
   let snapshots = 0;
@@ -154,6 +171,8 @@ function makeService(
     paperFeePerTrade: opts.paperFeePerTrade,
     getTradePlanByDecisionId: opts.getTradePlanByDecisionId,
     liveTransport: opts.liveTransport,
+    getTradingMode: () => modeRef.mode,
+    getLiveContext: () => liveCtxRef.ctx,
   };
   const service = new ExecutionService(deps);
   service.init(NOW);
@@ -168,6 +187,8 @@ function makeService(
     atrRef,
     reliableRef,
     marketRef,
+    modeRef,
+    liveCtxRef,
     licenseRef,
     sessionRef,
   };
@@ -182,6 +203,41 @@ async function fillOne(h: Harness, price = 3650, eventId = "evt-1") {
   expect(confirmed.ok).toBe(true);
   if (!confirmed.ok) throw new Error(`confirm that bai: ${confirmed.reason}`);
   return confirmed.intent;
+}
+
+/** Spec broker gia cho test Live (XAUUSD.r). */
+const LIVE_SPEC: SymbolSpec = {
+  symbol: "XAUUSD",
+  tickSize: 0.01,
+  tickValue: 1,
+  volumeMin: 0.01,
+  volumeMax: 10,
+  volumeStep: 0.01,
+  digits: 2,
+  stopsLevel: 30,
+  contractSize: 100,
+};
+
+/**
+ * S3 PR C: context live gia — EA noi, account demo da mo khoa, equity
+ * 10000, don bay 100, da map XAUUSD -> XAUUSD.r, spec con han.
+ * Dung cho ca test PR A (confirmIntent live can context tu PR C) lan
+ * test PR C.
+ */
+function liveCtxFixture(overrides: Partial<LiveOrderContext> = {}): LiveOrderContext {
+  return {
+    accountLogin: 123456,
+    accountId: "123456@MetaQuotes-Demo",
+    server: "MetaQuotes-Demo",
+    unlocked: true,
+    eaConnected: true,
+    equity: 10000,
+    leverage: 100,
+    getSpec: () => ({ ...LIVE_SPEC }),
+    getBrokerSymbol: () => "XAUUSD.r",
+    checkStopsLevel: () => null,
+    ...overrides,
+  };
 }
 
 describe("parseTimeframeMinutes", () => {
@@ -1004,7 +1060,7 @@ describe("S3 — confirmIntent live (PR A, ADR-0052 §4.3)", () => {
       retcodeText: "TRADE_RETCODE_DONE_PARTIAL",
       reason: null,
     });
-    const h = makeService({ liveTransport: live });
+    const h = makeService({ liveTransport: live, liveCtx: liveCtxFixture() });
     const id = insertLiveIntent(h);
     const res = await h.service.confirmIntent(id, undefined, NOW + 1000);
     expect(res.ok).toBe(true);
@@ -1020,12 +1076,13 @@ describe("S3 — confirmIntent live (PR A, ADR-0052 §4.3)", () => {
     expect(positions).toHaveLength(1);
     expect(positions[0]?.volume).toBe(0.1);
     expect(positions[0]?.ticket).toBe("777001");
-    // Cham TP -> dong vi the; journal ghi volume da khop + note khop 1 phan.
+    // S3 PR C: onTick KHONG mo phong dong vi the LIVE (TP/SL that do
+    // broker dong; dong bo buoc 7 doi soat) — gia cham TP van giu vi the
+    // mo, khong ghi journal.
     const closed = h.service.onTick("XAUUSD", 3660, NOW + 2000);
-    expect(closed).toHaveLength(1);
-    expect(closed[0]?.volume).toBe(0.1);
-    expect(closed[0]?.note).toContain("Khớp 1 phần, phần còn lại không tự gửi thêm");
-    expect(h.store.getIntent(id)?.state).toBe("CLOSED");
+    expect(closed).toHaveLength(0);
+    expect(h.store.listOpenPositions(false)).toHaveLength(1);
+    expect(h.store.getIntent(id)?.state).toBe("PARTIALLY_FILLED");
   });
 
   it("UNKNOWN (retcode 10011) -> intent UNKNOWN + log ORDER_UNKNOWN, khong gui lai", async () => {
@@ -1038,7 +1095,7 @@ describe("S3 — confirmIntent live (PR A, ADR-0052 §4.3)", () => {
       retcodeText: "TRADE_RETCODE_ERROR",
       reason: "Lỗi không xác định từ server giao dịch",
     });
-    const h = makeService({ liveTransport: live });
+    const h = makeService({ liveTransport: live, liveCtx: liveCtxFixture() });
     const id = insertLiveIntent(h);
     const res = await h.service.confirmIntent(id, undefined, NOW + 1000);
     expect(res.ok).toBe(false);
@@ -1055,7 +1112,7 @@ describe("S3 — confirmIntent live (PR A, ADR-0052 §4.3)", () => {
     const live = new FakeTransport(
       filledResult({ retcode: 10008, retcodeText: "TRADE_RETCODE_PLACED" }),
     );
-    const h = makeService({ liveTransport: live });
+    const h = makeService({ liveTransport: live, liveCtx: liveCtxFixture() });
     const id = insertLiveIntent(h);
     const res = await h.service.confirmIntent(id, undefined, NOW + 1000);
     expect(res.ok).toBe(true);
@@ -1075,7 +1132,7 @@ describe("S3 — confirmIntent live (PR A, ADR-0052 §4.3)", () => {
       retcodeText: "TRADE_RETCODE_NO_MONEY",
       reason: "Không đủ tiền để thực hiện giao dịch",
     });
-    const h = makeService({ liveTransport: live });
+    const h = makeService({ liveTransport: live, liveCtx: liveCtxFixture() });
     const id = insertLiveIntent(h);
     const res = await h.service.confirmIntent(id, undefined, NOW + 1000);
     expect(res.ok).toBe(false);
@@ -1088,7 +1145,7 @@ describe("S3 — confirmIntent live (PR A, ADR-0052 §4.3)", () => {
 
   it("transport throw (EA_NOT_CONNECTED) -> UNKNOWN, khong gui lai (GD8)", async () => {
     const live = new FakeTransport(new Error("EA_NOT_CONNECTED"));
-    const h = makeService({ liveTransport: live });
+    const h = makeService({ liveTransport: live, liveCtx: liveCtxFixture() });
     const id = insertLiveIntent(h);
     const res = await h.service.confirmIntent(id, undefined, NOW + 1000);
     expect(res.ok).toBe(false);
@@ -1099,7 +1156,7 @@ describe("S3 — confirmIntent live (PR A, ADR-0052 §4.3)", () => {
 
   it("MT5-09 (S): confirm Paper KHONG BAO GIO goi liveTransport", async () => {
     const live = new FakeTransport(filledResult());
-    const h = makeService({ liveTransport: live });
+    const h = makeService({ liveTransport: live, liveCtx: liveCtxFixture() });
     const filled = await fillOne(h);
     expect(filled.state).toBe("FILLED");
     expect(filled.retcode).toBe(10009);
@@ -1108,7 +1165,7 @@ describe("S3 — confirmIntent live (PR A, ADR-0052 §4.3)", () => {
 
   it("MT5-28 (N): 2 confirm dong thoi (SL tay) cung intent -> chi 1 send", async () => {
     const live = new FakeTransport(filledResult());
-    const h = makeService({ liveTransport: live });
+    const h = makeService({ liveTransport: live, liveCtx: liveCtxFixture() });
     const id = insertLiveIntent(h);
     const [a, b] = await Promise.all([
       h.service.confirmIntent(id, { stopLoss: 3645 }, NOW + 1000),
@@ -1127,12 +1184,364 @@ describe("S3 — confirmIntent live (PR A, ADR-0052 §4.3)", () => {
 
   it("MT5-28: confirm lan 2 SAU khi gui xong (intent da FILLED) -> tu choi vi het cho xac nhan", async () => {
     const live = new FakeTransport(filledResult());
-    const h = makeService({ liveTransport: live });
+    const h = makeService({ liveTransport: live, liveCtx: liveCtxFixture() });
     const id = insertLiveIntent(h);
     const first = await h.service.confirmIntent(id, undefined, NOW + 1000);
     expect(first.ok).toBe(true);
     const second = await h.service.confirmIntent(id, undefined, NOW + 2000);
     expect(second.ok).toBe(false);
     expect(live.sends).toBe(1);
+  });
+});
+
+describe("S3 PR C — mode Live + live context + REQUOTE retry + L-02 (ADR-0052 §4/§5)", () => {
+  /** Transport gia: tra ket qua theo hang doi, dem send, ghi order cuoi. */
+  class FakeTransport implements IOrderTransport {
+    sends = 0;
+    lastOrder: TransportOrder | null = null;
+    constructor(private readonly results: (OrderResult | Error)[]) {}
+    async send(order: TransportOrder): Promise<OrderResult> {
+      this.sends++;
+      this.lastOrder = order;
+      const r = this.results[Math.min(this.sends - 1, this.results.length - 1)];
+      if (r === undefined) throw new Error("FakeTransport: het ket qua");
+      if (r instanceof Error) throw r;
+      return { ...r };
+    }
+  }
+
+  function filledResult(overrides: Partial<OrderResult> = {}): OrderResult {
+    return {
+      status: "FILLED",
+      ticket: "777001",
+      fillPrice: 3650.2,
+      volume: 0.2,
+      retcode: 10009,
+      retcodeText: "TRADE_RETCODE_DONE",
+      reason: null,
+      ...overrides,
+    };
+  }
+
+  /** Chen truc tiep 1 intent LIVE dang AWAITING_CONFIRM (nhu test PR A). */
+  function insertLiveIntent(
+    h: Harness,
+    id = "gp-live-1",
+    overrides: Partial<import("@goldpulse/execution").ExecutionIntent> = {},
+  ): string {
+    h.store.saveIntent({
+      id,
+      ruleId: "rule-1",
+      alertEventId: null,
+      symbol: "XAUUSD",
+      side: "BUY",
+      mode: "LIVE",
+      state: "AWAITING_CONFIRM",
+      entryPrice: 3650,
+      stopLoss: 3645,
+      takeProfit: 3680,
+      lot: 0.2,
+      riskAmount: 100,
+      riskPct: 0.01,
+      retcode: null,
+      brokerTicket: null,
+      fillPrice: null,
+      rejectCode: null,
+      rejectReason: null,
+      decisionId: null,
+      isPaper: false,
+      isAdminTest: false,
+      createdAt: NOW,
+      updatedAt: NOW,
+      ...overrides,
+    });
+    return id;
+  }
+
+  it("Live end-to-end: alert tao intent LIVE -> confirm FILLED qua liveTransport, symbol broker", async () => {
+    const live = new FakeTransport([filledResult()]);
+    const h = makeService({
+      mode: "LIVE",
+      liveCtx: liveCtxFixture(),
+      liveTransport: live,
+    });
+    const out = await h.service.onAlertConfirm(
+      confirmPayload({ price: 3650 }),
+      xauRule(),
+      "evt-live-1",
+      NOW,
+    );
+    expect(out.kind).toBe("pending-confirm");
+    if (out.kind !== "pending-confirm") return;
+    const intent = h.store.getIntent(out.intentId);
+    expect(intent?.mode).toBe("LIVE");
+    expect(intent?.isPaper).toBe(false);
+    expect(h.service.getSnapshot().pendingConfirm?.accountLabel).toContain("Live — MT5 123456");
+    const res = await h.service.confirmIntent(out.intentId, undefined, NOW + 1000);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.intent.state).toBe("FILLED");
+    expect(res.intent.brokerTicket).toBe("777001");
+    expect(res.intent.retcode).toBe(10009);
+    expect(live.sends).toBe(1);
+    expect(live.lastOrder?.symbol).toBe("XAUUSD.r");
+    expect(h.store.listOpenPositions(false)).toHaveLength(1);
+    const snap = h.service.getSnapshot();
+    expect(snap.mode).toBe("LIVE");
+    expect(snap.liveAccount).toEqual({ login: 123456, server: "MetaQuotes-Demo" });
+  });
+
+  it("Chua mo khoa -> RiskGate LIVE_NOT_UNLOCKED", async () => {
+    const h = makeService({
+      mode: "LIVE",
+      liveCtx: liveCtxFixture({ unlocked: false }),
+      liveTransport: new FakeTransport([filledResult()]),
+    });
+    const out = await h.service.onAlertConfirm(
+      confirmPayload({ price: 3650 }),
+      xauRule(),
+      "evt-live-2",
+      NOW,
+    );
+    expect(out.kind).toBe("rejected");
+    if (out.kind !== "rejected") return;
+    expect(out.code).toBe("LIVE_NOT_UNLOCKED");
+    expect(h.notifies.join(" ")).toContain("chưa được mở khóa");
+  });
+
+  it("Khong co live context -> LIVE_UNAVAILABLE (EA chua ket noi)", async () => {
+    const h = makeService({
+      mode: "LIVE",
+      liveTransport: new FakeTransport([filledResult()]),
+    });
+    const out = await h.service.onAlertConfirm(
+      confirmPayload({ price: 3650 }),
+      xauRule(),
+      "evt-live-3",
+      NOW,
+    );
+    expect(out.kind).toBe("rejected");
+    if (out.kind !== "rejected") return;
+    expect(out.code).toBe("LIVE_UNAVAILABLE");
+    expect(out.reason).toContain("EA chưa kết nối");
+  });
+
+  it("Chua map symbol -> LIVE_UNAVAILABLE, dung ly do", async () => {
+    const h = makeService({
+      mode: "LIVE",
+      liveCtx: liveCtxFixture({ getBrokerSymbol: () => null }),
+      liveTransport: new FakeTransport([filledResult()]),
+    });
+    const out = await h.service.onAlertConfirm(
+      confirmPayload({ price: 3650 }),
+      xauRule(),
+      "evt-live-4",
+      NOW,
+    );
+    expect(out.kind).toBe("rejected");
+    if (out.kind !== "rejected") return;
+    expect(out.code).toBe("LIVE_UNAVAILABLE");
+    expect(out.reason).toContain("Chưa map symbol");
+  });
+
+  it("Spec het han (getSpec null) -> LIVE_UNAVAILABLE", async () => {
+    const h = makeService({
+      mode: "LIVE",
+      liveCtx: liveCtxFixture({ getSpec: () => null }),
+      liveTransport: new FakeTransport([filledResult()]),
+    });
+    const out = await h.service.onAlertConfirm(
+      confirmPayload({ price: 3650 }),
+      xauRule(),
+      "evt-live-5",
+      NOW,
+    );
+    expect(out.kind).toBe("rejected");
+    if (out.kind !== "rejected") return;
+    expect(out.code).toBe("LIVE_UNAVAILABLE");
+    expect(out.reason).toContain("hết hạn");
+  });
+
+  it("Khong co equity live -> LIVE_UNAVAILABLE", async () => {
+    const h = makeService({
+      mode: "LIVE",
+      liveCtx: liveCtxFixture({ equity: null }),
+      liveTransport: new FakeTransport([filledResult()]),
+    });
+    const out = await h.service.onAlertConfirm(
+      confirmPayload({ price: 3650 }),
+      xauRule(),
+      "evt-live-6",
+      NOW,
+    );
+    expect(out.kind).toBe("rejected");
+    if (out.kind !== "rejected") return;
+    expect(out.code).toBe("LIVE_UNAVAILABLE");
+    expect(out.reason).toContain("số dư");
+  });
+
+  it("MT5-17: gia lech >0,5% luc confirm -> intent het hieu luc, khong gui", async () => {
+    const live = new FakeTransport([filledResult()]);
+    const h = makeService({ liveTransport: live, liveCtx: liveCtxFixture() });
+    // Gia thi truong 3650, entry 3600 -> lech 1,39% > 0,5%.
+    const id = insertLiveIntent(h, "gp-live-mt517", {
+      entryPrice: 3600,
+      stopLoss: 3595,
+      takeProfit: 3630,
+    });
+    const res = await h.service.confirmIntent(id, undefined, NOW + 1000);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.reason).toContain("Giá đã lệch");
+    expect(h.store.getIntent(id)?.state).toBe("EXPIRED");
+    expect(live.sends).toBe(0);
+  });
+
+  it("stopsLevel: SL qua gan -> gate reject STOPS_LEVEL", async () => {
+    const h = makeService({
+      mode: "LIVE",
+      liveCtx: liveCtxFixture({
+        checkStopsLevel: () => "Stop Loss cách giá vào chưa đủ 0,30 USD (stops level 30)",
+      }),
+      liveTransport: new FakeTransport([filledResult()]),
+    });
+    const out = await h.service.onAlertConfirm(
+      confirmPayload({ price: 3650 }),
+      xauRule(),
+      "evt-live-8",
+      NOW,
+    );
+    expect(out.kind).toBe("rejected");
+    if (out.kind !== "rejected") return;
+    expect(out.code).toBe("STOPS_LEVEL");
+    expect(out.reason).toContain("stops level");
+  });
+
+  it("REQUOTE retry: reject 10004 -> intent moi voi gia moi + id moi; confirm retry -> FILLED", async () => {
+    const requote: OrderResult = {
+      status: "REJECTED",
+      ticket: null,
+      fillPrice: null,
+      volume: 0,
+      retcode: 10004,
+      retcodeText: "TRADE_RETCODE_REQUOTE",
+      reason: "Giá đã thay đổi, cần báo giá lại",
+      bid: 3650.1,
+      ask: 3650.3,
+    };
+    const live = new FakeTransport([requote, filledResult()]);
+    const h = makeService({
+      mode: "LIVE",
+      liveCtx: liveCtxFixture(),
+      liveTransport: live,
+    });
+    const out = await h.service.onAlertConfirm(
+      confirmPayload({ price: 3650 }),
+      xauRule(),
+      "evt-live-9",
+      NOW,
+    );
+    expect(out.kind).toBe("pending-confirm");
+    if (out.kind !== "pending-confirm") return;
+    const firstId = out.intentId;
+    const res = await h.service.confirmIntent(firstId, undefined, NOW + 1000);
+    expect(res.ok).toBe(false);
+    expect(h.store.getIntent(firstId)?.state).toBe("REJECTED");
+    expect(h.notifies.join(" ")).toContain("REQUOTE");
+    // Cho gate chay xong (retry goi gateAndPresent bat dong bo).
+    await new Promise((r) => setTimeout(r, 20));
+    const pending = h.service.getSnapshot().pendingConfirm;
+    expect(pending).not.toBeNull();
+    expect(pending?.intent.id).not.toBe(firstId);
+    expect(pending?.intent.entryPrice).toBe(3650.3);
+    expect(pending?.intent.state).toBe("AWAITING_CONFIRM");
+    const retry = await h.service.confirmIntent(pending?.intent.id ?? "", undefined, NOW + 2000);
+    expect(retry.ok).toBe(true);
+    if (!retry.ok) return;
+    expect(retry.intent.state).toBe("FILLED");
+    expect(live.sends).toBe(2);
+  });
+
+  it("REQUOTE lan 2 tren intent retry -> khong retry nua", async () => {
+    const requote: OrderResult = {
+      status: "REJECTED",
+      ticket: null,
+      fillPrice: null,
+      volume: 0,
+      retcode: 10004,
+      retcodeText: "TRADE_RETCODE_REQUOTE",
+      reason: "Giá đã thay đổi, cần báo giá lại",
+      bid: 3650.1,
+      ask: 3650.3,
+    };
+    const live = new FakeTransport([requote, requote]);
+    const h = makeService({
+      mode: "LIVE",
+      liveCtx: liveCtxFixture(),
+      liveTransport: live,
+    });
+    const out = await h.service.onAlertConfirm(
+      confirmPayload({ price: 3650 }),
+      xauRule(),
+      "evt-live-10",
+      NOW,
+    );
+    expect(out.kind).toBe("pending-confirm");
+    if (out.kind !== "pending-confirm") return;
+    await h.service.confirmIntent(out.intentId, undefined, NOW + 1000);
+    await new Promise((r) => setTimeout(r, 20));
+    const pending = h.service.getSnapshot().pendingConfirm;
+    expect(pending).not.toBeNull();
+    const retry = await h.service.confirmIntent(pending?.intent.id ?? "", undefined, NOW + 2000);
+    expect(retry.ok).toBe(false);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.service.getSnapshot().pendingConfirm).toBeNull();
+    expect(live.sends).toBe(2);
+  });
+
+  it("L-02: buildRiskContext throw giua confirm -> lock duoc tra, confirm lan 2 khong bao 'dang gui'", async () => {
+    const live = new FakeTransport([filledResult()]);
+    const h = makeService({
+      liveTransport: live,
+      liveCtx: liveCtxFixture({
+        getSpec: () => {
+          throw new Error("spec boom");
+        },
+      }),
+    });
+    const id = insertLiveIntent(h, "gp-live-l02");
+    await expect(h.service.confirmIntent(id, undefined, NOW + 1000)).rejects.toThrow("spec boom");
+    await expect(h.service.confirmIntent(id, undefined, NOW + 2000)).rejects.toThrow("spec boom");
+    expect(live.sends).toBe(0);
+  });
+
+  it("Q-02/MT5-23: savePolicy set userSavedAt cho LIVE; luu PAPER khong mo LIVE", async () => {
+    const h = makeService();
+    expect(h.store.getRiskPolicy("LIVE").userSavedAt).toBeUndefined();
+    const saved = await h.service.savePolicy(
+      { ...DEFAULT_RISK_POLICY_LIVE, riskPct: 0.02 },
+      "user",
+      NOW,
+    );
+    expect(saved.errors).toHaveLength(0);
+    expect(h.store.getRiskPolicy("LIVE").userSavedAt).toBe(NOW);
+    expect(h.store.getRiskPolicy("PAPER").userSavedAt).toBeUndefined();
+  });
+
+  it("onTick: khong dong vi the Live, van dong vi the Paper", async () => {
+    const live = new FakeTransport([filledResult()]);
+    const h = makeService({ liveTransport: live, liveCtx: liveCtxFixture() });
+    await fillOne(h);
+    h.modeRef.mode = "LIVE";
+    const id = insertLiveIntent(h, "gp-live-tick");
+    const res = await h.service.confirmIntent(id, undefined, NOW + 1000);
+    expect(res.ok).toBe(true);
+    expect(h.store.listOpenPositions(true)).toHaveLength(1);
+    expect(h.store.listOpenPositions(false)).toHaveLength(1);
+    const closed = h.service.onTick("XAUUSD", 3680, NOW + 2000);
+    expect(closed).toHaveLength(1);
+    expect(closed[0]?.isPaper).toBe(true);
+    expect(h.store.listOpenPositions(true)).toHaveLength(0);
+    expect(h.store.listOpenPositions(false)).toHaveLength(1);
   });
 });

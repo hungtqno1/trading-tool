@@ -43,6 +43,7 @@ export class TauriMt5ServerPort implements Mt5ServerPort {
   private readonly invokeFn: TauriInvokeFn | undefined;
   private readonly listenFn: TauriListenFn | undefined;
   private readonly lineListeners = new Set<(line: string) => void>();
+  private readonly statusListeners = new Set<(status: Mt5StatusPayload) => void>();
   private readonly unlistens: Array<() => void> = [];
   private started = false;
   private connected = false;
@@ -67,6 +68,9 @@ export class TauriMt5ServerPort implements Mt5ServerPort {
     const unlistenStatus = await listen<Mt5StatusPayload>("mt5-status", (event) => {
       this.lastStatus = event.payload;
       this.connected = event.payload.connected;
+      for (const cb of [...this.statusListeners]) {
+        cb({ ...event.payload });
+      }
     });
     this.unlistens.push(unlistenStatus);
   }
@@ -98,6 +102,17 @@ export class TauriMt5ServerPort implements Mt5ServerPort {
     this.lineListeners.add(cb);
     return () => {
       this.lineListeners.delete(cb);
+    };
+  }
+
+  /**
+   * S3 PR C: dang ky nhan event `mt5-status` (Mt5LiveService dung de
+   * cap nhat trang thai EA / ghi diagnostic khi EA ngat).
+   */
+  onStatus(cb: (status: Mt5StatusPayload) => void): () => void {
+    this.statusListeners.add(cb);
+    return () => {
+      this.statusListeners.delete(cb);
     };
   }
 

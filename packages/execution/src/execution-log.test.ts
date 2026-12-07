@@ -284,6 +284,61 @@ describe("SqlJsExecutionLog — risk policies (seed mac dinh)", () => {
   });
 });
 
+describe("RiskPolicy.userSavedAt — S3 §8.3 (Q-02 / MT5-23)", () => {
+  it("SqlJs: seed -> undefined (chan live); save co timestamp -> doc lai; save khong mang timestamp -> GIU gia tri cu", async () => {
+    const { db } = await openMemoryBacked();
+    const log = new SqlJsExecutionLog(db);
+    expect(log.getRiskPolicy("LIVE").userSavedAt).toBeUndefined();
+    log.saveRiskPolicy({ ...DEFAULT_RISK_POLICY_LIVE, userSavedAt: 1_700_000_000_000 });
+    expect(log.getRiskPolicy("LIVE").userSavedAt).toBe(1_700_000_000_000);
+    // Luu lai khong mang userSavedAt (duong seed/pending): KHONG xoa timestamp cu.
+    log.saveRiskPolicy({ ...DEFAULT_RISK_POLICY_LIVE, riskPct: 0.02 });
+    expect(log.getRiskPolicy("LIVE").userSavedAt).toBe(1_700_000_000_000);
+    expect(log.getRiskPolicy("LIVE").riskPct).toBe(0.02);
+    // Luu timestamp moi -> ghi de.
+    log.saveRiskPolicy({ ...DEFAULT_RISK_POLICY_LIVE, userSavedAt: 1_700_000_000_001 });
+    expect(log.getRiskPolicy("LIVE").userSavedAt).toBe(1_700_000_000_001);
+  });
+
+  it("Memory: giu userSavedAt cu khi save khong mang gia tri moi", () => {
+    const log = new MemoryExecutionLog();
+    expect(log.getRiskPolicy("PAPER").userSavedAt).toBeUndefined();
+    log.saveRiskPolicy({ ...DEFAULT_RISK_POLICY_PAPER, userSavedAt: 5_000 });
+    log.saveRiskPolicy({ ...DEFAULT_RISK_POLICY_PAPER, riskPct: 0.02 });
+    expect(log.getRiskPolicy("PAPER").userSavedAt).toBe(5_000);
+  });
+
+  it("migration: DB cu (khong co cot user_saved_at) duoc them cot khi mo, du lieu cu nguyen ven, userSavedAt undefined", async () => {
+    const { db } = await openMemoryBacked();
+    db.exec(`CREATE TABLE risk_policies (
+      mode TEXT PRIMARY KEY,
+      risk_pct REAL NOT NULL,
+      daily_loss_limit_pct REAL NOT NULL,
+      max_open_positions INTEGER NOT NULL,
+      max_pending_intents INTEGER NOT NULL DEFAULT 1,
+      max_lot REAL,
+      news_pause_min INTEGER NOT NULL DEFAULT 15,
+      allowed_symbols TEXT NOT NULL DEFAULT '["XAUUSD","XAGUSD","BTCUSDT","ETHUSDT"]',
+      pending_json TEXT,
+      max_total_open_risk_pct REAL,
+      max_drawdown_pct REAL,
+      updated_at INTEGER NOT NULL
+    );`);
+    db.run(
+      `INSERT INTO risk_policies
+       (mode, risk_pct, daily_loss_limit_pct, max_open_positions,
+        max_pending_intents, max_lot, news_pause_min, allowed_symbols, updated_at)
+       VALUES ('LIVE', 0.01, 0.02, 3, 1, NULL, 15, '["XAUUSD"]', 1000)`,
+    );
+    const log = new SqlJsExecutionLog(db);
+    const policy = log.getRiskPolicy("LIVE");
+    expect(policy.riskPct).toBe(0.01);
+    expect(policy.userSavedAt).toBeUndefined();
+    const cols = db.all("PRAGMA table_info(risk_policies)");
+    expect(cols.some((c) => c["name"] === "user_saved_at")).toBe(true);
+  });
+});
+
 describe("SqlJsExecutionLog — risk events", () => {
   it("log/list moi nhat truoc, gioi han limit", async () => {
     const { db } = await openMemoryBacked();

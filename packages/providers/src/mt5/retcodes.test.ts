@@ -96,7 +96,25 @@ describe("orderResultFromOrderResultPayload", () => {
       reason: null,
       retcode: 10009,
       retcodeText: "TRADE_RETCODE_DONE",
+      bid: null,
+      ask: null,
     });
+  });
+
+  it("giu bid/ask tu payload (S3 PR C: gia moi cho retry REQUOTE)", () => {
+    const result = orderResultFromOrderResultPayload(order, {
+      retcode: 10004,
+      retcodeText: "TRADE_RETCODE_REQUOTE",
+      ticket: null,
+      volume: null,
+      price: null,
+      comment: null,
+      bid: 3650.1,
+      ask: 3650.3,
+    });
+    expect(result.status).toBe("REJECTED");
+    expect(result.bid).toBe(3650.1);
+    expect(result.ask).toBe(3650.3);
   });
 
   it("10010 -> PARTIALLY_FILLED, volume = phan da khop", () => {

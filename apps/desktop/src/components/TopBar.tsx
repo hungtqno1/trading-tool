@@ -42,6 +42,9 @@ export function TopBar() {
   // GD8: badge PAPER + nut DUNG KHAN (doc tu execution store).
   const killSwitchOn = useExecutionStore((s) => s.killSwitchOn);
   const enableKillSwitch = useExecutionStore((s) => s.enableKillSwitch);
+  // S3 PR C: badge theo mode giao dich (PAPER xam/xanh | LIVE do + ten account).
+  const mode = useExecutionStore((s) => s.mode);
+  const liveAccount = useExecutionStore((s) => s.liveAccount);
   const {
     language,
     setLanguage,
@@ -331,9 +334,20 @@ export function TopBar() {
         <span className="gp-badge-demo">{tx(t, "notice.demoBadge", "Dữ liệu mẫu (demo)")}</span>
       )}
       <span className="sep" />
-      <span className="gp-badge-paper" title="Chế độ Paper — giả lập, không tiền thật">
-        PAPER
-      </span>
+      {mode === "LIVE" ? (
+        <span
+          className="gp-badge-live"
+          title={`Chế độ Live — lệnh thật tới MT5${
+            liveAccount !== null ? ` (tài khoản ${liveAccount.login} — ${liveAccount.server})` : ""
+          }`}
+        >
+          LIVE{liveAccount !== null ? ` ${liveAccount.login}` : ""}
+        </span>
+      ) : (
+        <span className="gp-badge-paper" title="Chế độ Paper — giả lập, không tiền thật">
+          PAPER
+        </span>
+      )}
       <button
         className="gp-killswitch-btn"
         title="Dừng khẩn (Ctrl+Shift+K) — chặn lệnh mới và tạm dừng cảnh báo"
