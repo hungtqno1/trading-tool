@@ -172,6 +172,9 @@ export function orderResultFromOrderResultPayload(
     volume: number | null;
     price: number | null;
     comment: string | null;
+    /** Gia BID/ASK broker luc tra ket qua (co the vang khi EA cu). */
+    bid?: number | null;
+    ask?: number | null;
   },
 ): OrderResult {
   const info = describeRetcode(payload.retcode);
@@ -198,5 +201,8 @@ export function orderResultFromOrderResultPayload(
       payload.retcodeText !== null && payload.retcodeText !== ""
         ? payload.retcodeText
         : `TRADE_RETCODE_${info.code}`,
+    // S3 PR C: giu bid/ask de service lay gia moi khi retry REQUOTE.
+    bid: payload.bid ?? null,
+    ask: payload.ask ?? null,
   };
 }

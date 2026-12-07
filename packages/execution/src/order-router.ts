@@ -44,9 +44,11 @@ export class OrderRouter {
    * xac nhan) — state khac -> throw. Paper -> paperTransport.send().
    * Live -> liveTransport.send() neu co; khong co -> REJECTED.
    * Symbol trong TransportOrder phai la broker symbol (service map
-   * truoc khi goi — router khong biet map ton tai).
+   * truoc khi goi — router khong biet map ton tai). Tham so
+   * brokerSymbol (S3 §3.2): service truyen symbol broker da map;
+   * khong truyen thi dung intent.symbol (Paper khong dung tham so nay).
    */
-  async send(intent: ExecutionIntent): Promise<OrderResult> {
+  async send(intent: ExecutionIntent, brokerSymbol?: string): Promise<OrderResult> {
     if (intent.state !== "SENDING") {
       throw new Error(
         `Chỉ được gửi lệnh từ trạng thái SENDING, intent ${intent.id} đang ở ${intent.state}`,
@@ -69,7 +71,7 @@ export class OrderRouter {
       }
       return this.liveTransport.send({
         clientOrderId: intent.id,
-        symbol: intent.symbol,
+        symbol: brokerSymbol ?? intent.symbol,
         side: intent.side,
         volume: intent.lot,
         entryPrice: intent.entryPrice,

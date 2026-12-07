@@ -175,6 +175,7 @@ CREATE TABLE IF NOT EXISTS risk_policies (
   pending_json TEXT,
   max_total_open_risk_pct REAL,
   max_drawdown_pct REAL,
+  user_saved_at INTEGER,
   updated_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS kill_switch_state (
@@ -221,6 +222,12 @@ export function ensureExecutionSchema(db: SqlJsDb): void {
   }
   if (!cols.some((c) => c["name"] === "max_drawdown_pct")) {
     db.exec("ALTER TABLE risk_policies ADD COLUMN max_drawdown_pct REAL");
+  }
+  // S3 §8.3 (Q-02): cot user_saved_at — lan cuoi user Save policy o
+  // Risk Settings. DB cu: cot NULL -> policyFromRow dien null (user cu
+  // bi chan live cho toi khi Save 1 lan — fail-closed, da chap nhan).
+  if (!cols.some((c) => c["name"] === "user_saved_at")) {
+    db.exec("ALTER TABLE risk_policies ADD COLUMN user_saved_at INTEGER");
   }
   // V11-5 §8.2/§8.3: JournalTrade them decision_id / costs_json /
   // followed_plan; ExecutionIntent them decision_id. DB cu: 3 cot moi
@@ -435,10 +442,13 @@ function policyFromRow(row: SqlRow): RiskPolicy {
     pendingIncrease: pendingFromJson(row["pending_json"]),
     maxTotalOpenRiskPct: asNum(row["max_total_open_risk_pct"], 0.02),
     maxDrawdownPct: asNum(row["max_drawdown_pct"], 0.1),
+    // S3 §8.3: NULL o DB (seed/user cu) -> undefined de object doc ra
+    // bang DEFAULT (test seed dung toEqual); != null van chan live.
+    userSavedAt: asNumOrNull(row["user_saved_at"]) ?? undefined,
   };
 }
 
-function policyToParams(policy: RiskPolicy): SqlValue[] {
+function policyToParams(policy: RiskPolicy, userSavedAt: number | null): SqlValue[] {
   return [
     policy.mode,
     policy.riskPct,
@@ -453,6 +463,7 @@ function policyToParams(policy: RiskPolicy): SqlValue[] {
       : JSON.stringify(policy.pendingIncrease),
     policy.maxTotalOpenRiskPct ?? 0.02,
     policy.maxDrawdownPct ?? 0.1,
+    userSavedAt,
     Date.now(),
   ];
 }
@@ -695,13 +706,21 @@ export class SqlJsExecutionLog implements ExecutionStore {
   }
 
   saveRiskPolicy(policy: RiskPolicy): void {
+    // S3 §8.3 (Q-02): INSERT OR REPLACE ghi de toan bo row — giu
+    // user_saved_at cu khi policy truyen vao khong mang gia tri moi
+    // (seed/pending truyen undefined -> giu; chi savePolicy() cua
+    // service truyen timestamp moi).
+    const current = this.db.get("SELECT user_saved_at FROM risk_policies WHERE mode = ?", [
+      policy.mode,
+    ]);
+    const userSavedAt = policy.userSavedAt ?? asNumOrNull(current?.["user_saved_at"]) ?? null;
     this.db.run(
       `INSERT OR REPLACE INTO risk_policies
        (mode, risk_pct, daily_loss_limit_pct, max_open_positions,
         max_pending_intents, max_lot, news_pause_min, allowed_symbols, pending_json,
-        max_total_open_risk_pct, max_drawdown_pct, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      policyToParams(policy),
+        max_total_open_risk_pct, max_drawdown_pct, user_saved_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      policyToParams(policy, userSavedAt),
     );
   }
 
@@ -876,8 +895,13 @@ export class MemoryExecutionLog implements ExecutionStore {
   }
 
   saveRiskPolicy(policy: RiskPolicy): void {
+    // S3 §8.3 (Q-02): giu userSavedAt cu khi policy truyen vao khong
+    // mang gia tri moi (giong ban SqlJs).
+    const current = this.policies.get(policy.mode);
+    const userSavedAt = policy.userSavedAt ?? current?.userSavedAt ?? null;
     this.policies.set(policy.mode, {
       ...policy,
+      userSavedAt,
       allowedSymbols: [...policy.allowedSymbols],
       pendingIncrease:
         policy.pendingIncrease === undefined || policy.pendingIncrease === null

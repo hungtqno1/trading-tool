@@ -170,6 +170,60 @@ describe("OrderRouter", () => {
     expect(live.sentOrders).toHaveLength(0);
   });
 
+  it("S3 §3.2 (PR C): LIVE + brokerSymbol -> liveTransport nhan symbol broker da map (khong phai symbol GoldPulse)", async () => {
+    const live = new FakeTransport({
+      status: "FILLED",
+      ticket: "broker-123",
+      fillPrice: 3650.2,
+      volume: 0.2,
+      reason: null,
+      retcode: 10009,
+      retcodeText: "TRADE_RETCODE_DONE",
+    });
+    const router = new OrderRouter({
+      paperTransport: new FakeTransport({
+        status: "FILLED",
+        ticket: "t",
+        fillPrice: 1,
+        volume: 0.2,
+        reason: null,
+        retcode: null,
+        retcodeText: null,
+      }),
+      liveTransport: live,
+    });
+    await router.send(intent({ mode: "LIVE", isPaper: false }), "XAUUSD.r");
+    expect(live.sentOrders).toHaveLength(1);
+    expect(live.sentOrders[0]?.symbol).toBe("XAUUSD.r");
+  });
+
+  it("S3 §3.2 (PR C): LIVE khong truyen brokerSymbol -> dung intent.symbol; PAPER bo qua brokerSymbol", async () => {
+    const paper = new FakeTransport({
+      status: "FILLED",
+      ticket: "paper-x",
+      fillPrice: 3650,
+      volume: 0.2,
+      reason: null,
+      retcode: null,
+      retcodeText: null,
+    });
+    const live = new FakeTransport({
+      status: "FILLED",
+      ticket: "broker-123",
+      fillPrice: 3650,
+      volume: 0.2,
+      reason: null,
+      retcode: 10009,
+      retcodeText: "TRADE_RETCODE_DONE",
+    });
+    const router = new OrderRouter({ paperTransport: paper, liveTransport: live });
+    await router.send(intent({ mode: "LIVE", isPaper: false }));
+    expect(live.sentOrders[0]?.symbol).toBe("XAUUSD");
+    await router.send(intent(), "XAUUSD.r");
+    expect(paper.sentOrders[0]?.symbol).toBe("XAUUSD");
+    expect(live.sentOrders).toHaveLength(1);
+  });
+
   it("LIVE + liveTransport: lot null -> throw truoc khi goi liveTransport", async () => {
     const live = new FakeTransport({
       status: "FILLED",

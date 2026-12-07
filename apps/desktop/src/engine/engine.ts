@@ -114,6 +114,12 @@ import type { AlertConfirmOutcome, ExecutionServiceDeps } from "./execution-serv
 import { bindExecutionService, useExecutionStore } from "./executionStore.js";
 import { loadLicenseState, loadSessionState } from "../licensing/licenseStore.js";
 import { createTauriFetch } from "../settings/tauriHttp.js";
+import { LocalTransport } from "@goldpulse/providers/src/mt5/local-transport.js";
+import { Mt5LiveService } from "./mt5-live.js";
+import { bindMt5LiveService, useMt5LiveStore } from "./mt5LiveStore.js";
+import { TauriMt5ServerPort } from "./mt5-port.js";
+import { Mt5SymbolMap } from "./mt5-symbol-map.js";
+import { mt5AccountId } from "./mt5-store.js";
 
 /**
  * Engine GD3 muc 2 — noi store <-> Hub/provider, singleton.
@@ -752,6 +758,8 @@ class Engine implements EngineHandle {
   private storage: DesktopStorage | null = null;
   /** Service lenh Paper GD8 (tao sau khi storage mo xong). */
   executionService: ExecutionService | null = null;
+  /** Dich vu live MT5 S3 (tao sau ExecutionService — can store + context). */
+  mt5LiveService: Mt5LiveService | null = null;
   /** Deps cua ExecutionService — giu tham chieu de cap nhat paperFeePerTrade tai cho (buoc 9). */
   private executionServiceDeps: ExecutionServiceDeps | null = null;
   /** Phi moi vong giao dich Paper (USD/vong) — Paper Settings, V11-5 buoc 9; mac dinh 0. */
@@ -967,6 +975,8 @@ class Engine implements EngineHandle {
     this.storage = storage;
     // GD8: kho execution mo cung storage (ca ban ben lan fallback bo nho).
     this.initExecutionService();
+    // S3 PR C: dich vu live MT5 (sau ExecutionService — can store + context).
+    this.initMt5Live();
     // V11-4b: tao dong risk_accounts mac dinh + ghi cac decision_events
     // da cho doi tu truoc khi storage mo xong.
     this.ensureRiskAccountRows();
@@ -1026,6 +1036,10 @@ class Engine implements EngineHandle {
         const p = plans[0];
         return p === undefined ? null : { entry: p.entry, sl: p.sl, tp1: p.tp1, size: p.size };
       },
+      // S3 PR C: mode + context live (doc tu Mt5LiveService khi co;
+      // chua co -> mac dinh PAPER / null, fail-closed o service).
+      getTradingMode: () => this.mt5LiveService?.getMode() ?? "PAPER",
+      getLiveContext: () => this.mt5LiveService?.getLiveOrderContext() ?? null,
     };
     this.executionServiceDeps = deps;
     const service = new ExecutionService(deps);
@@ -1033,6 +1047,65 @@ class Engine implements EngineHandle {
     service.start();
     bindExecutionService(service);
     this.executionService = service;
+  }
+
+  /**
+   * Tao Mt5LiveService S3 (1 lan, sau khi storage + ExecutionService
+   * mo xong). Port Tauri that; chay web (khong co Tauri) thi invoke
+   * that bai khi start server — UI hien loi, khong vo app.
+   */
+  private initMt5Live(): void {
+    const storage = this.storage;
+    if (storage === null || this.mt5LiveService !== null) return;
+    const port = new TauriMt5ServerPort();
+    const transport = new LocalTransport(port);
+    const symbolMap = new Mt5SymbolMap({
+      store: storage.mt5,
+      specStore: storage.contractSpecs,
+      transport,
+    });
+    const service = new Mt5LiveService({
+      port,
+      transport,
+      store: storage.mt5,
+      executionStore: storage.execution,
+      specStore: storage.contractSpecs,
+      symbolMap,
+      logDiagnostic: (kind, detail) => {
+        this.logDiagnostic(kind, detail);
+      },
+      logRiskEvent: (kind, detail, actor) => {
+        try {
+          storage.execution.logRiskEvent(kind, JSON.stringify(detail), actor);
+        } catch {
+          // Bo qua — log that bai khong duoc vo luong live.
+        }
+      },
+      invokeTauri: async (cmd, args) => {
+        const { invoke } = await import("@tauri-apps/api/core");
+        return invoke(cmd, args);
+      },
+      isKillSwitchOn: () => this.killSwitchOn,
+      onSnapshot: () => {
+        const s = this.mt5LiveService;
+        if (s === null) return;
+        const status = s.getStatus();
+        const account = status.liveAccount;
+        const unlock =
+          account === null ? null : s.getUnlockState(mt5AccountId(account.login, account.server));
+        useMt5LiveStore.getState().applyStatus(status, unlock, s.getChecklist());
+      },
+    });
+    service.start();
+    // Chi dang ky listen Tauri khi chay desktop that — chay web/test
+    // Node (khong co window) thi @tauri-apps/api/event listen se
+    // throw; port van dung duoc o muc state (mode/unlock), chi khong
+    // noi EA. Catch de loi listen khong thanh unhandled rejection.
+    if (isTauriRuntime()) {
+      void port.start().catch(() => undefined);
+    }
+    bindMt5LiveService(service);
+    this.mt5LiveService = service;
   }
 
   /** Gia dong nen M1 moi nhat (fallback gia Paper khi chua co tick). */

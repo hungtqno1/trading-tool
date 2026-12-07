@@ -63,6 +63,14 @@ export interface RiskPolicy {
   allowedSymbols: string[];
   /** Gia tri noi long dang cho duyet (MT5-19); null/undefined = khong co. */
   pendingIncrease?: PendingPolicyIncrease | null;
+  /**
+   * S3 §8.3 (Q-02 / MT5-23): lan cuoi user BAM Save o Risk Settings
+   * cho mode nay (epoch ms); null = chua bao gio Save (user cu sau
+   * ALTER). Chi ExecutionService.savePolicy() set moi (sau khi
+   * validate pass); seed/pending KHONG BAO GIO set. Live chi bat khi
+   * getRiskPolicy("LIVE").userSavedAt != null.
+   */
+  userSavedAt?: number | null;
 }
 
 /** Symbol mặc định được phép giao dịch (R3 §3.3). */

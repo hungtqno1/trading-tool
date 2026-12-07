@@ -834,3 +834,52 @@
   background: var(--bg-panel);
   margin-top: 0;
 }
+
+/* S3 PR C: badge LIVE (do) + chu LIVE trong hop xac nhan + MT5 Settings. */
+.gp-badge-live {
+  color: #fff;
+  background: #c0392b;
+  border: 1px solid #922b21;
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.gp-text-live {
+  color: #c0392b;
+}
+
+.gp-mt5-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}
+
+.gp-mt5-checklist {
+  list-style: none;
+  margin: 4px 0;
+  padding-left: 0;
+}
+
+.gp-mt5-checklist li {
+  margin: 2px 0;
+}
+
+.gp-mt5-disclaimer {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 8px 10px;
+  margin: 8px 0;
+}
+
+.gp-mt5-checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 8px 0;
+  cursor: pointer;
+}

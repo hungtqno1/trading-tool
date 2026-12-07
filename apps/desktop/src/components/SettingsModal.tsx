@@ -23,6 +23,7 @@ import {
 import { testProviderConnection, type ConnectionCheckResult } from "../settings/connectionCheck.js";
 import { UpdateSettingsSection } from "../updater/UpdateSettingsSection.js";
 import { RiskSettingsSection } from "./RiskSettingsSection.js";
+import { Mt5SettingsSection } from "./Mt5Settings.js";
 import {
   ALL_FEATURES,
   PLAN_LABELS,
@@ -56,7 +57,7 @@ import { adminNote, formatLicenseSummary } from "../licensing/licenseUi.js";
  * - Bản web artifact demo: toàn bộ ô nhập bị vô hiệu hóa, không cho
  *   nhập/lưu key thật.
  * - Không phải khuyến nghị đầu tư; GD8 them lenh Paper (gia lap) + RiskGate
- *   + Journal — lenh Live chua ho tro.
+ *   + Journal — S3 PR C them lenh Live chi cho tai khoan MT5 demo da mo khoa.
  */
 function tx(t: (key: string) => string, key: string, fallback: string): string {
   const v = t(key);
@@ -449,11 +450,14 @@ export function SettingsModal() {
           </div>
           {/* Rủi ro & Lệnh Paper (GD8, ADR-0033): policy Paper/Live + tài khoản Paper + kill switch. */}
           <RiskSettingsSection />
+          {/* MT5 Live (S3 PR C, ADR-0052 §5.3): server/EA, checklist, map symbol, mo khoa live, mode. */}
+          <Mt5SettingsSection />
           {/* Cap nhat phan mem (FR-21, GĐ6 nhom B): kiem tra + cai ban moi tu GitHub Releases. */}
           <UpdateSettingsSection />
           <p className="gp-modal-note">
             {tx(t, "disclaimer", "Không phải khuyến nghị đầu tư.")} Chế độ Paper chỉ mô phỏng, không
-            đặt lệnh thật. Lệnh Live chưa hỗ trợ ở phiên bản này.
+            đặt lệnh thật. Lệnh Live chỉ gửi tới tài khoản MT5 demo đã mở khóa (S3) — tài khoản tiền
+            thật bị chặn cứng.
           </p>
           <div className="gp-modal-section">
             <strong>{tx(t, "settings.helpTitle", "Trợ giúp — Hướng dẫn sử dụng")}</strong>

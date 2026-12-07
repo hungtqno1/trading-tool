@@ -184,11 +184,19 @@ impl State {
 /// (see `server()`); tests build local instances instead.
 pub struct Mt5Server {
     state: Mutex<State>,
+    /// S3 PR C (E7): serialize ALL socket writes. `send()` used to
+    /// clone the writer under the state lock and write OUTSIDE it, so
+    /// two concurrent `mt5_send` calls could interleave bytes on the
+    /// socket (corrupted framing -> timeout -> UNKNOWN). Lock order
+    /// everywhere: write_lock FIRST, then the state lock — never the
+    /// reverse — so no deadlock with `mark_disconnected` (state lock
+    /// only) or `stop()` (write lock first, then state lock).
+    write_lock: Mutex<()>,
 }
 
 impl Mt5Server {
     pub fn new() -> Self {
-        Self { state: Mutex::new(State::new()) }
+        Self { state: Mutex::new(State::new()), write_lock: Mutex::new(()) }
     }
 
     /// Start the listener. Already running -> no-op, return the current
@@ -245,8 +253,14 @@ impl Mt5Server {
 
     /// Stop the listener + EA connection, delete the session file.
     /// No-op when not running. Sends BYE first if an EA is connected
-    /// (best effort, no wait — design §1.2).
+    /// (best effort, no wait — design §1.2). Takes the write lock
+    /// FIRST (E7) so the BYE bytes cannot interleave with a
+    /// concurrent `send()`.
     pub fn stop(&self) {
+        let _write = match self.write_lock.lock() {
+            Ok(g) => g,
+            Err(_) => return,
+        };
         let (writer, sink, session_path) = {
             let mut st = match self.state.lock() {
                 Ok(st) => st,
@@ -282,6 +296,8 @@ impl Mt5Server {
     /// order content. No EA connected (or the socket is dead) ->
     /// `Err("EA_NOT_CONNECTED")` — the exact string
     /// `TauriMt5ServerPort.send()` matches on (it maps to UNKNOWN).
+    /// E7: the whole write runs under the write lock, so concurrent
+    /// sends cannot interleave bytes on the socket.
     pub fn send(&self, message: String) -> Result<(), String> {
         if message.contains('\n') || message.contains('\r') {
             return Err("message must be a single line".to_string());
@@ -289,6 +305,7 @@ impl Mt5Server {
         if serde_json::from_str::<serde_json::Value>(&message).is_err() {
             return Err("message must be valid JSON".to_string());
         }
+        let _write = self.write_lock.lock().map_err(|_| "mt5 lock failed".to_string())?;
         let writer = {
             let st = self.state.lock().map_err(|_| "mt5 lock failed".to_string())?;
             match st.writer.as_ref() {
@@ -388,7 +405,12 @@ impl Mt5Server {
     }
 
     /// Write one control line to the EA (PONG / ERROR). Best effort.
+    /// E7: takes the write lock like `send()` (same lock order).
     fn send_to_ea(&self, line: &str) {
+        let _write = match self.write_lock.lock() {
+            Ok(g) => g,
+            Err(_) => return,
+        };
         let writer = {
             let st = match self.state.lock() {
                 Ok(st) => st,
@@ -1099,6 +1121,67 @@ mod tests {
             .into_iter()
             .find(|s| !s.connected && s.reason.as_deref() == Some("HEARTBEAT_TIMEOUT"));
         assert!(timeout_status.is_some(), "HEARTBEAT_TIMEOUT status emitted");
+        server.stop();
+        cleanup(&session_path);
+    }
+
+    #[test]
+    fn concurrent_sends_arrive_intact() {
+        // E7 (S3 PR C): 8 threads x 25 sends dong thoi — moi dong toi
+        // EA phai la JSON hop le, du 200 dong, khong dong nao xen byte.
+        // (Truoc E7, 2 write_all dong thoi co the xen nhau tren socket.)
+        let (server, _sink, session_path, port) = start_test_server("concurrent-send");
+        let mut client = TestClient::connect(port);
+        client.send_line(&envelope(
+            "h1",
+            "HELLO",
+            "tok-test-32byte-session",
+            "{\"eaVersion\":\"1.0.0\",\"accountLogin\":1,\"terminalBuild\":1,\"port\":17342}",
+        ));
+        // Dong bo (G8 — chi sua TEST, khong doi code lock production):
+        // cho server accept + xu ly xong 1 dong truoc khi spawn sender.
+        // PONG chi tra ve sau khi on_accept da set writer, nen moi
+        // send() sau diem nay deu thay writer. Khong co diem nay,
+        // sender co the goi send() truoc khi accept xong -> panic
+        // EA_NOT_CONNECTED (CI do — race, khong phai loi lock).
+        client.send_line(&envelope("ping-sync", "PING", "tok-test-32byte-session", "{}"));
+        let pong = client.read_line().expect("PONG line (sync point)");
+        let pong_value: serde_json::Value =
+            serde_json::from_str(&pong).expect("PONG is JSON");
+        assert_eq!(
+            pong_value.get("type").and_then(|v| v.as_str()),
+            Some("PONG"),
+            "sync point must be PONG, got {pong}"
+        );
+        let mut handles = Vec::new();
+        for t in 0..8 {
+            let s = Arc::clone(&server);
+            handles.push(std::thread::spawn(move || {
+                for i in 0..25 {
+                    let id = format!("t{t}-m{i}");
+                    let msg = format!(
+                        "{{\"protocol\":1,\"id\":\"{id}\",\"type\":\"GET_ACCOUNT\",\"auth\":\"tok-test-32byte-session\",\"payload\":{{}}}}"
+                    );
+                    s.send(msg).expect("concurrent send");
+                }
+            }));
+        }
+        for h in handles {
+            h.join().expect("sender thread");
+        }
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..200 {
+            let line = client.read_line().expect("EA receives all 200 lines");
+            let value: serde_json::Value =
+                serde_json::from_str(&line).expect("each line is valid JSON");
+            let id = value
+                .get("id")
+                .and_then(|v| v.as_str())
+                .expect("line has id")
+                .to_string();
+            assert!(seen.insert(id.clone()), "duplicate id {id}");
+        }
+        assert_eq!(seen.len(), 200, "all 200 distinct lines arrived intact");
         server.stop();
         cleanup(&session_path);
     }

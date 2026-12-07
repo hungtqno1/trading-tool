@@ -348,6 +348,7 @@ describe("LocalTransport — cac message khac (§2.2)", () => {
               profit: 40,
               currency: "USD",
               leverage: 100,
+              tradeMode: 0,
             },
           };
         case "CLOSE_POSITION":
@@ -425,6 +426,7 @@ describe("LocalTransport — cac message khac (§2.2)", () => {
     const account = await transport.getAccount();
     expect(account.login).toBe(123456);
     expect(account.equity).toBe(10040);
+    expect(account.tradeMode).toBe(0);
     const closed = await transport.closePosition("777001");
     expect(closed.retcode).toBe(10009);
     expect(closed.closedVolume).toBe(0.2);
@@ -442,6 +444,63 @@ describe("LocalTransport — cac message khac (§2.2)", () => {
     const { deals, truncated } = await transport.getDeals(1796600000000, 1796600002000);
     expect(deals).toHaveLength(1);
     expect(truncated).toBe(true);
+    transport.dispose();
+  });
+
+  it("getAccount: EA cu khong tra tradeMode -> null (chua biet, khong mac dinh demo)", async () => {
+    const port = new FakePort();
+    port.autoRespond = (req) => {
+      if (req.type !== "GET_ACCOUNT") return null;
+      return {
+        protocol: 1,
+        id: req.id,
+        type: "ACCOUNT",
+        auth: TOKEN,
+        payload: {
+          login: 123456,
+          server: "Demo-Server",
+          balance: 10000,
+          equity: 10040,
+          margin: 365,
+          freeMargin: 9675,
+          profit: 40,
+          currency: "USD",
+          leverage: 100,
+        },
+      };
+    };
+    const transport = new LocalTransport(port, { authToken: TOKEN });
+    const account = await transport.getAccount();
+    expect(account.tradeMode).toBeNull();
+    transport.dispose();
+  });
+
+  it("getAccount: tradeMode la (3) -> null (fail-closed)", async () => {
+    const port = new FakePort();
+    port.autoRespond = (req) => {
+      if (req.type !== "GET_ACCOUNT") return null;
+      return {
+        protocol: 1,
+        id: req.id,
+        type: "ACCOUNT",
+        auth: TOKEN,
+        payload: {
+          login: 123456,
+          server: "Demo-Server",
+          balance: 10000,
+          equity: 10040,
+          margin: 365,
+          freeMargin: 9675,
+          profit: 40,
+          currency: "USD",
+          leverage: 100,
+          tradeMode: 3,
+        },
+      };
+    };
+    const transport = new LocalTransport(port, { authToken: TOKEN });
+    const account = await transport.getAccount();
+    expect(account.tradeMode).toBeNull();
     transport.dispose();
   });
 

@@ -1,15 +1,17 @@
 /**
- * ExecutionService — GD8 S2 (R3 §2, §3, §6.3).
+ * ExecutionService — GD8 S2 (R3 §2, §3, §6.3) + S3 PR C (ADR-0052 §4/§5).
  *
- * Dieu phoi toan bo luong lenh Paper:
- *   alert:confirm -> Intent (DRAFT) -> RiskGate -> hop xac nhan
- *   (AWAITING_CONFIRM, 30s) -> SENDING -> PaperBroker -> vi the -> Journal.
+ * Dieu phoi luong lenh Paper + Live (demo):
+ *   alert:confirm / decision plan -> Intent (DRAFT) -> RiskGate ->
+ *   hop xac nhan (AWAITING_CONFIRM, 30s) -> SENDING -> transport
+ *   (PaperBroker / LocalTransport -> EA) -> vi the -> Journal.
  *
  * QUY TAC AN TOAN (R3 §6.3, R7 kiem tra bang cach doc code):
- * - Mode luon PAPER o GD8; liveUnlocked = false; OrderRouter.send() CHI
- *   duoc goi tu confirmIntent() SAU KHI nguoi dung bam "Xac nhan dat lenh".
- *   Khong co duong nao tu RiskGate PASS -> send() ma khong qua confirm;
- *   khong co flag/config/env nao tat confirm.
+ * - OrderRouter.send() CHI duoc goi tu confirmIntent() SAU KHI nguoi
+ *   dung bam "Xac nhan dat lenh". Khong co duong nao tu RiskGate PASS
+ *   -> send() ma khong qua confirm; khong co flag/config/env nao tat
+ *   confirm cho live. Live unlock S3 CHI tai khoan demo — tien that
+ *   chan cung o Mt5LiveService (service nay chi doc context live).
  * - Admin KHONG bypass RiskGate / confirm / kill switch / daily loss
  *   (chi bypass license/thanh toan theo GD7 — bypass do ghi audit vao
  *   risk_events). Du lieu test cua admin gan isAdminTest = 1.
@@ -21,6 +23,9 @@
  *   limitAmount), khong phai equity hien tai x pct.
  * - TP/SL tu dong chot o Paper (mo phong): tick cham TP/SL -> dong vi
  *   the, ghi journal. Vi the mo KHONG tu dong dong khi kill switch bat.
+ * - S3 PR C: vi the LIVE do broker dong (TP/SL that tren MT5) — onTick
+ *   KHONG mo phong dong vi the live (chi Paper); dong bo buoc 7 doi
+ *   soat. Daily loss Live co tracker rieng (seed tu journal live).
  *
  * Service nay chay trong Node test duoc (khong import React/Tauri):
  * moi phu thuoc ben ngoai (license, session, gia, ATR, market open,
@@ -38,6 +43,7 @@ import {
   type PendingPolicyIncrease,
   type RiskContext,
   type RiskPolicy,
+  type SymbolSpec,
   type TradingMode,
 } from "@goldpulse/risk";
 import {
@@ -63,6 +69,7 @@ import {
   type TradePlanLike,
 } from "@goldpulse/execution";
 import { MT5_RETCODE_DONE_PARTIAL, retcodeCode } from "@goldpulse/providers/src/mt5/retcodes.js";
+import { roundVolumeDown } from "./mt5-symbol-map.js";
 import { suggestSlTpForRule, type AlertRule } from "@goldpulse/alerts";
 import { DEFAULT_COST_MODEL, type ContractSpec, type CostModel } from "@goldpulse/core";
 import type { AlertBusPayload } from "@goldpulse/core";
@@ -335,6 +342,50 @@ export interface ExecutionSnapshot {
   paperAccount: PaperAccount;
   dailyLossPaper: { used: number; limit: number; dayKey: string | null };
   pendingConfirm: PendingConfirmView | null;
+  /** S3 §5.2: che do giao dich hien tai (TopBar badge PAPER/LIVE). */
+  mode: TradingMode;
+  /** S3 §5.2: tai khoan MT5 live dang chon (null = dang Paper / chua chon). */
+  liveAccount: { login: number; server: string } | null;
+}
+
+/**
+ * Context live ma ExecutionService can de gate + gui lenh LIVE (S3 §5).
+ * Do Mt5LiveService cung cap (engine noi qua deps); service CHI DOC,
+ * khong tu quan ly EA/unlock/mode. Moi truong doc tuoi moi lan dung.
+ */
+export interface LiveOrderContext {
+  /** Login MT5 cua tai khoan live dang chon (null = chua chon). */
+  accountLogin: number | null;
+  /** Id account dang chon (login@server, khoa cua live_unlocks). */
+  accountId: string | null;
+  /** Server MT5 cua tai khoan dang chon. */
+  server: string | null;
+  /** Tai khoan hien tai da mo khoa live (§5.1) chua. */
+  unlocked: boolean;
+  /** EA dang ket noi (HELLO da nhan, heartbeat con song). */
+  eaConnected: boolean;
+  /** Equity live tu GET_ACCOUNT gan nhat (null = chua dong bo). */
+  equity: number | null;
+  /** Don bay tai khoan live tu GET_ACCOUNT (null = chua dong bo). */
+  leverage: number | null;
+  /** Spec broker cho ma GoldPulse (null = chua map / spec het han). */
+  getSpec(symbol: string): SymbolSpec | null;
+  /** Symbol broker da map (null = chua map). */
+  getBrokerSymbol(symbol: string): string | null;
+  /** Kiem stopsLevel (§3.3): tra ly do khi SL/TP qua gan gia vao, null neu dat. */
+  checkStopsLevel(
+    symbol: string,
+    entryPrice: number,
+    stopLoss: number | null,
+    takeProfit: number | null,
+  ): string | null;
+}
+
+/** Du lieu live da resolve xong cho 1 Intent (dung chung gate + send). */
+export interface LiveOrderData {
+  ctx: LiveOrderContext;
+  spec: SymbolSpec;
+  brokerSymbol: string;
 }
 
 export interface ExecutionServiceDeps {
@@ -379,6 +430,16 @@ export interface ExecutionServiceDeps {
    * CONFIRM (followedPlan null).
    */
   getTradePlanByDecisionId?: (decisionId: string) => TradePlanLike | null;
+  /**
+   * S3 PR C (d): che do giao dich hien tai — engine noi Mt5LiveService.
+   * Khong co = luon PAPER (hanh vi GD8; test paper-only khong can tiem).
+   */
+  getTradingMode?: () => TradingMode;
+  /**
+   * S3 PR C (d): context live hien tai (EA/account/unlock/equity/spec)
+   * — engine noi Mt5LiveService. Khong co / null = chua co live.
+   */
+  getLiveContext?: () => LiveOrderContext | null;
 }
 
 /** Ket qua xu ly alert:confirm. */
@@ -444,6 +505,18 @@ export class ExecutionService {
   private readonly tracker: PositionTracker;
   private readonly auditLog: RiskEventAuditLog;
   private dailyLossTracker: DailyLossTracker;
+  /**
+   * S3 PR C (d): tracker lo ngay RIENG cho Live — seed tu journal live
+   * hom nay + equity GET_ACCOUNT (khong tron voi Paper). Tao lazy khi
+   * gate lenh Live dau tien (can equity live); null = chua co lenh Live.
+   */
+  private liveDailyLossTracker: DailyLossTracker | null = null;
+  /**
+   * S3 PR C (e): intent goc da retry REQUOTE 1 lan (toi da 1 lan/lenh,
+   * theo §2.4) — retry dung clientOrderId MOI (intent moi) de khong
+   * bi cache idempotency cua LocalTransport chan.
+   */
+  private readonly requoteRetried = new Set<string>();
   private readonly pendingBarTs = new Map<string, number>();
   /**
    * Khoa gui trung MT5-28 (S3 §4.3): clientOrderId dang trong cua so
@@ -573,6 +646,7 @@ export class ExecutionService {
 
   getSnapshot(): ExecutionSnapshot {
     const trades = this.store.listJournalTrades();
+    const liveCtx = this.deps.getLiveContext?.() ?? null;
     return {
       intents: this.store.listIntents(),
       positions: this.tracker.getOpen(),
@@ -592,6 +666,11 @@ export class ExecutionService {
         dayKey: this.dailyLossTracker.getCurrentDayKey(),
       },
       pendingConfirm: this.pendingConfirm,
+      mode: this.deps.getTradingMode?.() ?? "PAPER",
+      liveAccount:
+        liveCtx !== null && liveCtx.accountLogin !== null
+          ? { login: liveCtx.accountLogin, server: liveCtx.server ?? "" }
+          : null,
     };
   }
 
@@ -656,19 +735,128 @@ export class ExecutionService {
       this.applyPendingIncreases(nowMs);
       this.dailyLossTracker.resetForDay(nowMs, this.paperAccount.equity);
     }
+    // S3 PR C: tracker Live cung doi ngay — reset ve equity live dau
+    // ngay moi (chi khi co equity GET_ACCOUNT; khong co thi giu tracker
+    // cu, recordRealized se tu rollover ngay theo luat cua no).
+    const live = this.liveDailyLossTracker;
+    if (live !== null) {
+      const liveDay = live.getCurrentDayKey();
+      if (liveDay !== null && liveDay !== dayKey(nowMs)) {
+        this.applyPendingIncreases(nowMs);
+        const equity = this.deps.getLiveContext?.()?.equity;
+        if (equity !== null && equity !== undefined) {
+          live.resetForDay(nowMs, equity);
+        }
+      }
+    }
+  }
+
+  /**
+   * S3 PR C (d): tracker lo ngay Live (lazy — can equity live de lam
+   * equity dau ngay). Seed giong tracker Paper: realized live hom nay
+   * (journal isPaper=false) + floating vi the live dang mo.
+   */
+  private getLiveDailyLossTracker(equity: number, nowMs: number): DailyLossTracker {
+    const existing = this.liveDailyLossTracker;
+    if (existing !== null) return existing;
+    const policy = this.store.getRiskPolicy("LIVE");
+    const tracker = new DailyLossTracker(equity, policy.dailyLossLimitPct);
+    tracker.resetForDay(nowMs, equity);
+    const today = dayKey(nowMs);
+    const realized = this.store
+      .listJournalTrades({ isPaper: false })
+      .filter((t) => t.exitTs !== null && t.pnl !== null && dayKey(t.exitTs) === today)
+      .sort((a, b) => (a.exitTs ?? 0) - (b.exitTs ?? 0));
+    for (const trade of realized) {
+      tracker.recordRealized(trade.pnl ?? 0, trade.exitTs ?? nowMs);
+    }
+    const floating = this.store.listOpenPositions(false).reduce((sum, pos) => sum + pos.profit, 0);
+    tracker.setFloating(floating);
+    this.liveDailyLossTracker = tracker;
+    return tracker;
   }
 
   // ------------------------------------------------------------- risk context
+
+  /**
+   * S3 PR C (d): resolve du lieu can de gate/gui lenh LIVE cho 1 Intent.
+   * Kiem tra theo thu tu: EA noi -> da chon account -> da map symbol ->
+   * spec con han -> da co equity live. Unlock KHONG kiem o day —
+   * RiskGate kiem `mode === "LIVE" && !liveUnlocked` (LIVE_NOT_UNLOCKED).
+   */
+  private getLiveOrderData(
+    intent: ExecutionIntent,
+  ): { ok: true; data: LiveOrderData } | { ok: false; reason: string } {
+    const ctx = this.deps.getLiveContext?.() ?? null;
+    if (ctx === null || !ctx.eaConnected) {
+      return { ok: false, reason: "EA chưa kết nối — kiểm tra MT5 + EA đã gắn" };
+    }
+    if (ctx.accountLogin === null || ctx.accountId === null) {
+      return { ok: false, reason: "Chưa chọn tài khoản MT5 live" };
+    }
+    const brokerSymbol = ctx.getBrokerSymbol(intent.symbol);
+    if (brokerSymbol === null) {
+      return {
+        ok: false,
+        reason: "Chưa map symbol — vào MT5 Settings để chọn symbol broker",
+      };
+    }
+    const spec = ctx.getSpec(intent.symbol);
+    if (spec === null) {
+      return {
+        ok: false,
+        reason: "Chưa có spec broker (hoặc spec đã hết hạn 7 ngày) — vào MT5 Settings để làm mới",
+      };
+    }
+    if (ctx.equity === null) {
+      return {
+        ok: false,
+        reason: "Chưa lấy được số dư tài khoản live (GET_ACCOUNT) — kiểm tra kết nối EA",
+      };
+    }
+    return { ok: true, data: { ctx, spec, brokerSymbol } };
+  }
+
+  /**
+   * S3 PR C — MT5-17: gia live lech qua 0,5% so voi gia vao lenh luc
+   * tao Intent thi hop xac nhan het hieu luc (khong gui gia cu).
+   * Khong co gia live -> chan (fail-closed) thay vi doan.
+   */
+  private checkLivePriceDeviation(intent: ExecutionIntent): string | null {
+    const price = this.deps.getLastPrice(intent.symbol);
+    if (price === null) {
+      return "Chưa có giá live cho symbol này — kiểm tra nguồn dữ liệu";
+    }
+    const deviation = Math.abs(price - intent.entryPrice) / intent.entryPrice;
+    if (deviation > 0.005) {
+      return `Giá đã lệch ${(deviation * 100).toFixed(2)}% so với giá vào lệnh (> 0,5%) — lệnh hết hiệu lực, chờ tín hiệu mới`;
+    }
+    return null;
+  }
 
   private async buildRiskContext(
     intent: ExecutionIntent,
     barTs: number,
     nowMs: number,
-  ): Promise<RiskContext> {
-    const policy = this.store.getRiskPolicy("PAPER");
+    liveData: LiveOrderData | null = null,
+  ): Promise<RiskContext | { error: string }> {
+    const isLive = intent.mode === "LIVE";
+    let live: LiveOrderData | null = liveData;
+    if (isLive && live === null) {
+      const resolved = this.getLiveOrderData(intent);
+      if (!resolved.ok) return { error: resolved.reason };
+      live = resolved.data;
+    }
+    const policy = this.store.getRiskPolicy(intent.mode);
     const session = this.deps.getSession();
     const license = this.deps.getLicense();
-    const ent = canUse("execution.paper", license, session, nowMs, this.auditLog);
+    const ent = canUse(
+      isLive ? "execution.live" : "execution.paper",
+      license,
+      session,
+      nowMs,
+      this.auditLog,
+    );
     let newsPausedUntilMs: number | null = null;
     if (this.deps.newsPause !== undefined) {
       try {
@@ -684,28 +872,40 @@ export class ExecutionService {
     const recentSends = this.store
       .listIntents()
       .filter((i) => RECENT_SEND_STATES.includes(i.state) && i.updatedAt >= nowMs - 60_000).length;
+    // S3 PR C: gioi han vi the / intent cho theo MODE (Paper chi dem
+    // Paper, Live chi dem Live) — truoc PR C moi vi the deu la Paper
+    // nen so dem khong doi voi duong Paper.
+    const openPositions = this.tracker
+      .getOpen()
+      .filter((p) => (isLive ? !p.isPaper : p.isPaper)).length;
+    const liveEquity = live?.ctx.equity ?? null;
+    const dailyLossTracker =
+      isLive && live !== null && liveEquity !== null
+        ? this.getLiveDailyLossTracker(liveEquity, nowMs)
+        : this.dailyLossTracker;
     return {
       nowMs,
       killSwitchOn: this.killSwitch.isOn(),
       featureAllowed: ent.allowed,
       featureReason: ent.reason,
-      mode: "PAPER",
-      liveUnlocked: false,
+      mode: intent.mode,
+      liveUnlocked: live?.ctx.unlocked ?? false,
       marketOpen: this.deps.marketOpen(intent.symbol, nowMs),
       isReliable: this.deps.isReliable(intent.symbol, barTs),
-      symbolSpec: getPaperSpec(intent.symbol),
+      symbolSpec: live?.spec ?? getPaperSpec(intent.symbol),
       newsPausedUntilMs,
-      openPositions: this.tracker.getOpen().length,
+      openPositions,
       maxOpenPositions: policy.maxOpenPositions,
       // Khong dem chinh Intent dang xet (no dang AWAITING_CONFIRM khi
-      // re-gate o confirm) — chi dem cac Intent CHO KHAC cung symbol.
+      // re-gate o confirm) — chi dem cac Intent CHO KHAC cung symbol,
+      // cung mode.
       pendingIntentsForSymbol: this.store
         .listIntents({ state: "AWAITING_CONFIRM", symbol: intent.symbol })
-        .filter((i) => i.id !== intent.id).length,
+        .filter((i) => i.id !== intent.id && i.mode === intent.mode).length,
       ordersLastMinute: recentSends,
-      dailyLossUsed: this.dailyLossTracker.dailyLoss(),
-      dailyLossLimit: this.dailyLossTracker.limitAmount(),
-      equity: this.paperAccount.equity,
+      dailyLossUsed: dailyLossTracker.dailyLoss(),
+      dailyLossLimit: dailyLossTracker.limitAmount(),
+      equity: live?.ctx.equity ?? this.paperAccount.equity,
       policy,
     };
   }
@@ -735,13 +935,16 @@ export class ExecutionService {
     const atr = tfMin === null ? null : this.deps.getAtr14(payload.symbol, tfMin);
     const suggestion = suggestSlTpForRule(rule, payload.price, atr);
     const session = this.deps.getSession();
+    // S3 PR C (d): mode lay tu Mt5LiveService (mac dinh PAPER); lenh
+    // Live van qua RiskGate + hop xac nhan nhu Paper (khong bypass).
+    const mode = this.deps.getTradingMode?.() ?? "PAPER";
     const intent: ExecutionIntent = {
       id: createClientOrderId(this.seq++),
       ruleId: rule.id,
       alertEventId,
       symbol: payload.symbol,
       side: payload.side,
-      mode: "PAPER",
+      mode,
       state: "DRAFT",
       entryPrice: payload.price,
       stopLoss: suggestion?.stopLoss ?? null,
@@ -754,7 +957,7 @@ export class ExecutionService {
       fillPrice: null,
       rejectCode: null,
       rejectReason: null,
-      isPaper: true,
+      isPaper: mode === "PAPER",
       isAdminTest: session.role === "admin",
       createdAt: now,
       updatedAt: now,
@@ -797,6 +1000,8 @@ export class ExecutionService {
     }
     this.ensureDay(now);
     const session = this.deps.getSession();
+    // S3 PR C (d): giong onAlertConfirm — mode tu Mt5LiveService.
+    const mode = this.deps.getTradingMode?.() ?? "PAPER";
     const intent: ExecutionIntent = {
       id: createClientOrderId(this.seq++),
       ruleId: "decision-plan",
@@ -804,7 +1009,7 @@ export class ExecutionService {
       decisionId: plan.decisionId,
       symbol,
       side: plan.side,
-      mode: "PAPER",
+      mode,
       state: "DRAFT",
       entryPrice: plan.entry,
       stopLoss: plan.sl,
@@ -817,7 +1022,7 @@ export class ExecutionService {
       fillPrice: null,
       rejectCode: null,
       rejectReason: null,
-      isPaper: true,
+      isPaper: mode === "PAPER",
       isAdminTest: session.role === "admin",
       createdAt: now,
       updatedAt: now,
@@ -857,7 +1062,20 @@ export class ExecutionService {
     suggestion: { stopLoss: number; takeProfit: number } | null,
     nowMs: number,
   ): Promise<AlertConfirmOutcome> {
-    const ctx = await this.buildRiskContext(intent, barTs, nowMs);
+    // S3 PR C (d): lenh Live resolve du lieu live truoc — thieu EA/map/
+    // spec/equity thi REJECTED ro ly do (khong mo hop xac nhan).
+    let liveData: LiveOrderData | null = null;
+    if (intent.mode === "LIVE") {
+      const resolved = this.getLiveOrderData(intent);
+      if (!resolved.ok) {
+        return this.rejectIntent(intent, "LIVE_UNAVAILABLE", resolved.reason, nowMs);
+      }
+      liveData = resolved.data;
+    }
+    const ctx = await this.buildRiskContext(intent, barTs, nowMs, liveData);
+    if ("error" in ctx) {
+      return this.rejectIntent(intent, "LIVE_UNAVAILABLE", ctx.error, nowMs);
+    }
     const result = checkRisk(
       {
         symbol: intent.symbol,
@@ -869,17 +1087,38 @@ export class ExecutionService {
       ctx,
     );
     if (result.outcome === "allowed") {
+      // S3 PR C (§3.3, R-05): lenh Live kiem stopsLevel truoc khi mo
+      // hop xac nhan — SL/TP qua gan gia vao thi reject luon.
+      if (intent.mode === "LIVE" && liveData !== null) {
+        const stopsReason = liveData.ctx.checkStopsLevel(
+          intent.symbol,
+          intent.entryPrice,
+          intent.stopLoss,
+          intent.takeProfit,
+        );
+        if (stopsReason !== null) {
+          return this.rejectIntent(intent, "STOPS_LEVEL", stopsReason, nowMs);
+        }
+      }
       const withLot: ExecutionIntent = {
         ...intent,
         lot: result.lot,
         riskAmount: result.riskAmount,
-        riskPct: this.store.getRiskPolicy("PAPER").riskPct,
+        riskPct: this.store.getRiskPolicy(intent.mode).riskPct,
         updatedAt: nowMs,
       };
       const awaiting = transition(withLot, "AWAITING_CONFIRM", nowMs);
       this.store.saveIntent(awaiting);
       this.logEvent(awaiting, "PENDING_RISK", "RiskGate PASS");
-      this.setPendingConfirm(awaiting, ruleName, timeframe, result.checks, suggestion, false);
+      this.setPendingConfirm(
+        awaiting,
+        ruleName,
+        timeframe,
+        result.checks,
+        suggestion,
+        false,
+        liveData,
+      );
       this.pushSnapshot();
       return { kind: "pending-confirm", intentId: awaiting.id };
     }
@@ -887,7 +1126,7 @@ export class ExecutionService {
       const awaiting = transition(intent, "AWAITING_CONFIRM", nowMs);
       this.store.saveIntent(awaiting);
       this.logEvent(awaiting, "PENDING_RISK", "Chưa có SL — chờ nhập SL tay");
-      this.setPendingConfirm(awaiting, ruleName, timeframe, [], null, true);
+      this.setPendingConfirm(awaiting, ruleName, timeframe, [], null, true, liveData);
       this.pushSnapshot();
       return { kind: "needs-sl", intentId: awaiting.id };
     }
@@ -903,24 +1142,35 @@ export class ExecutionService {
       return { kind: "deferred", intentId: intent.id, deferUntilMs: result.deferUntilMs };
     }
     // rejected
+    return this.rejectIntent(intent, result.code, result.reason, nowMs);
+  }
+
+  /** Chuyen Intent PENDING_RISK -> REJECTED + log + notify (dung chung gate + live-unavailable). */
+  private rejectIntent(
+    intent: ExecutionIntent,
+    code: string,
+    reason: string,
+    nowMs: number,
+  ): AlertConfirmOutcome {
     const rejected: ExecutionIntent = {
       ...transition(intent, "REJECTED", nowMs),
-      rejectCode: result.code,
-      rejectReason: result.reason,
+      rejectCode: code,
+      rejectReason: reason,
     };
     this.store.saveIntent(rejected);
-    this.logEvent(rejected, "PENDING_RISK", result.reason);
+    this.logEvent(rejected, "PENDING_RISK", reason);
     this.logRisk("RISK_REJECT", {
       intentId: intent.id,
       symbol: intent.symbol,
-      code: result.code,
-      reason: result.reason,
+      code,
+      reason,
     });
     this.pendingBarTs.delete(intent.id);
     this.pendingRules.delete(intent.id);
-    this.deps.notify(`Không đặt được lệnh Paper ${intent.symbol}: ${result.reason}`);
+    const modeLabel = intent.mode === "LIVE" ? "Live" : "Paper";
+    this.deps.notify(`Không đặt được lệnh ${modeLabel} ${intent.symbol}: ${reason}`);
     this.pushSnapshot();
-    return { kind: "rejected", intentId: intent.id, code: result.code, reason: result.reason };
+    return { kind: "rejected", intentId: intent.id, code, reason };
   }
 
   private setPendingConfirm(
@@ -930,29 +1180,50 @@ export class ExecutionService {
     checks: string[],
     suggestion: { stopLoss: number; takeProfit: number } | null,
     needsManualSl: boolean,
+    liveData: LiveOrderData | null = null,
   ): void {
-    // Ky quy uoc tinh (MT5-15P): don bay mo phong tu Paper spec; khong co
-    // spec/don bay thi null — dialog hien "—" thay vi so sai.
-    const spec = getPaperSpec(intent.symbol);
-    const marginLeverage = spec?.leverage ?? null;
+    // Ky quy uoc tinh (MT5-15P): Paper dung don bay mo phong tu Paper
+    // spec; Live dung don bay that tu GET_ACCOUNT + spec broker.
+    // Khong co spec/don bay thi null — dialog hien "—" thay vi so sai.
+    const isLive = intent.mode === "LIVE";
+    const spec = isLive && liveData !== null ? liveData.spec : getPaperSpec(intent.symbol);
+    const marginLeverage =
+      isLive && liveData !== null ? (liveData.ctx.leverage ?? null) : (spec?.leverage ?? null);
+    const equity =
+      isLive && liveData !== null && liveData.ctx.equity !== null
+        ? liveData.ctx.equity
+        : this.paperAccount.equity;
+    const dailyLossTracker =
+      isLive && liveData !== null && liveData.ctx.equity !== null
+        ? this.getLiveDailyLossTracker(liveData.ctx.equity, intent.updatedAt)
+        : this.dailyLossTracker;
     this.pendingConfirm = {
       intent,
       ruleName,
       timeframe,
       checks,
-      dailyLossUsed: this.dailyLossTracker.dailyLoss(),
-      dailyLossLimit: this.dailyLossTracker.limitAmount(),
-      equity: this.paperAccount.equity,
+      dailyLossUsed: dailyLossTracker.dailyLoss(),
+      dailyLossLimit: dailyLossTracker.limitAmount(),
+      equity,
       needsManualSl,
       slSuggestion: suggestion,
       expiresAtMs: intent.updatedAt + CONFIRM_TIMEOUT_MS,
-      accountLabel: `Paper — Giả lập (${this.paperAccount.equity.toLocaleString("vi-VN")} USD)`,
+      accountLabel:
+        isLive && liveData !== null
+          ? `Live — MT5 ${liveData.ctx.accountLogin} (${equity.toLocaleString("vi-VN")} USD)`
+          : `Paper — Giả lập (${this.paperAccount.equity.toLocaleString("vi-VN")} USD)`,
       // V11-3b (D-37): lenh Paper tren ma demo — dialog xac nhan ghi nhan DEMO.
-      demo: this.deps.isDemoSymbol?.(intent.symbol) ?? false,
+      // Len h Live khong phai du lieu demo (khop that tu broker) -> demo false.
+      demo: !isLive && (this.deps.isDemoSymbol?.(intent.symbol) ?? false),
       estimatedMargin:
         spec === null
           ? null
-          : estimateMargin(intent.lot, spec.contractSize, intent.entryPrice, spec.leverage),
+          : estimateMargin(
+              intent.lot,
+              spec.contractSize,
+              intent.entryPrice,
+              isLive ? (liveData?.ctx.leverage ?? undefined) : spec.leverage,
+            ),
       marginLeverage,
     };
   }
@@ -998,6 +1269,8 @@ export class ExecutionService {
    *   checkRisk day du voi SL tay truoc khi SENDING.
    * - Luu SENDING + flush DB NGAY truoc khi goi OrderRouter.send().
    * - Transport throw -> UNKNOWN, KHONG gui lai tu dong.
+   * - S3 PR C (d): lenh Live resolve lai du lieu live (EA/map/spec/
+   *   equity) + kiem lech gia MT5-17 + stopsLevel truoc khi gui.
    */
   async confirmIntent(
     intentId: string,
@@ -1017,16 +1290,45 @@ export class ExecutionService {
     // Khoa gui trung MT5-28 (S3 §4.3): lay khoa TRUOC khi await
     // buildRiskContext (nhanh manual) — neu khong, 2 lan confirm dong
     // thoi deu vuot qua check state (van AWAITING_CONFIRM trong store)
-    // roi gui trung 1 intent. Khoa duoc tra o moi duong return sau day
-    // (return som xoa tay; nhap gui xong xoa o finally cua settleSend).
+    // roi gui trung 1 intent.
     if (this.sendingIntents.has(intentId)) {
       return { ok: false, reason: "Lệnh đang gửi, không gửi lại" };
     }
+    // L-02 (PR C): TOAN BO than sau add() nam trong try/finally — truoc
+    // day add() chay truoc try, buildRiskContext/checkRisk throw thi
+    // lock ro (intent het han sau 30s nen hep, nhung van sua).
     this.sendingIntents.add(intentId);
+    try {
+      return await this.confirmIntentLocked(intent, manual, now);
+    } finally {
+      this.sendingIntents.delete(intentId);
+    }
+  }
+
+  /** Phan than cua confirmIntent (da giu khoa sendingIntents). */
+  private async confirmIntentLocked(
+    intent: ExecutionIntent,
+    manual: { stopLoss: number; takeProfit?: number | null } | undefined,
+    now: number,
+  ): Promise<ConfirmOutcome> {
+    const intentId = intent.id;
+    // S3 PR C (d): lenh Live resolve lai du lieu live ngay truoc khi
+    // gui (EA co the ngat / map doi tu luc mo hop xac nhan).
+    let liveData: LiveOrderData | null = null;
+    if (intent.mode === "LIVE") {
+      const resolved = this.getLiveOrderData(intent);
+      if (!resolved.ok) return { ok: false, reason: resolved.reason };
+      liveData = resolved.data;
+      // MT5-17: gia lech qua 0,5% -> het hieu luc (khong gui gia cu).
+      const deviationReason = this.checkLivePriceDeviation(intent);
+      if (deviationReason !== null) {
+        this.expireIntent(intent, now, "Giá lệch quá 0,5% (MT5-17)");
+        return { ok: false, reason: deviationReason };
+      }
+    }
     let toSend = intent;
     if (manual !== undefined) {
       if (!Number.isFinite(manual.stopLoss) || manual.stopLoss <= 0) {
-        this.sendingIntents.delete(intentId);
         return { ok: false, reason: "Stop loss nhập tay không hợp lệ" };
       }
       const withSl: ExecutionIntent = {
@@ -1036,7 +1338,8 @@ export class ExecutionService {
         updatedAt: now,
       };
       const barTs = this.pendingBarTs.get(intentId) ?? now;
-      const ctx = await this.buildRiskContext(withSl, barTs, now);
+      const ctx = await this.buildRiskContext(withSl, barTs, now, liveData);
+      if ("error" in ctx) return { ok: false, reason: ctx.error };
       const result = checkRisk(
         {
           symbol: withSl.symbol,
@@ -1058,7 +1361,6 @@ export class ExecutionService {
           reason: result.reason,
           at: "confirm",
         });
-        this.sendingIntents.delete(intentId);
         return { ok: false, reason: result.reason };
       }
       if (result.outcome === "deferred") {
@@ -1076,25 +1378,48 @@ export class ExecutionService {
         });
         this.clearPendingConfirm(intentId);
         this.pushSnapshot();
+        const modeLabel = withSl.mode === "LIVE" ? "Live" : "Paper";
         this.deps.notify(
-          `Lệnh Paper ${withSl.symbol} hoãn vì tin high-impact — hết hiệu lực, chờ tín hiệu mới.`,
+          `Lệnh ${modeLabel} ${withSl.symbol} hoãn vì tin high-impact — hết hiệu lực, chờ tín hiệu mới.`,
         );
-        this.sendingIntents.delete(intentId);
         return { ok: false, reason: result.reason };
       }
       if (result.outcome === "needs-sl") {
-        this.sendingIntents.delete(intentId);
         return { ok: false, reason: "Chưa có stop loss hợp lệ" };
       }
       toSend = {
         ...withSl,
         lot: result.lot,
         riskAmount: result.riskAmount,
-        riskPct: this.store.getRiskPolicy("PAPER").riskPct,
+        riskPct: this.store.getRiskPolicy(withSl.mode).riskPct,
       };
     } else if (intent.stopLoss === null) {
-      this.sendingIntents.delete(intentId);
       return { ok: false, reason: "Chưa nhập stop loss — nhập SL tay hoặc hủy lệnh" };
+    }
+    // S3 PR C (§3.3, R-05): kiem lai stopsLevel voi SL/TP hieu luc
+    // (ke ca SL nhap tay) truoc khi gui; giu AWAITING_CONFIRM de sua.
+    if (liveData !== null) {
+      const stopsReason = liveData.ctx.checkStopsLevel(
+        toSend.symbol,
+        toSend.entryPrice,
+        toSend.stopLoss,
+        toSend.takeProfit,
+      );
+      if (stopsReason !== null) return { ok: false, reason: stopsReason };
+      // S3 PR C (§3.2): lam tron volume XUONG theo volumeStep broker
+      // truoc khi gui (RiskGate da tinh theo spec; day la luoi an toan).
+      if (toSend.lot !== null) {
+        const floored = roundVolumeDown(
+          toSend.lot,
+          liveData.spec.volumeStep,
+          liveData.spec.volumeMin,
+          liveData.spec.volumeMax,
+        );
+        if (floored === null) {
+          return { ok: false, reason: "Lot sau làm tròn nhỏ hơn volume tối thiểu của broker" };
+        }
+        toSend = { ...toSend, lot: floored };
+      }
     }
     // Chi co 1 duong duy nhat tu AWAITING_CONFIRM -> SENDING -> send().
     const sending = transition(toSend, "SENDING", now);
@@ -1104,13 +1429,18 @@ export class ExecutionService {
       "AWAITING_CONFIRM",
       `Người dùng xác nhận đặt lệnh ${sending.mode === "LIVE" ? "Live" : "Paper"}`,
     );
+    // Giu lai rule/barTs cho retry REQUOTE (clearPendingConfirm xoa map).
+    const retryInfo = {
+      ruleName: this.pendingRules.get(intentId)?.name ?? sending.ruleId,
+      timeframe: this.pendingRules.get(intentId)?.timeframe ?? "M1",
+      barTs: this.pendingBarTs.get(intentId) ?? now,
+    };
     this.clearPendingConfirm(intentId);
     await this.flushStorage();
-    try {
-      return await this.settleSend(sending, now);
-    } finally {
-      this.sendingIntents.delete(intentId);
-    }
+    return this.settleSend(sending, now, {
+      brokerSymbol: liveData?.brokerSymbol,
+      ...retryInfo,
+    });
   }
 
   /**
@@ -1125,11 +1455,20 @@ export class ExecutionService {
    * - UNKNOWN (transport tra ve, vd retcode 10011/10012): giong nhanh throw.
    * - REJECTED: ghi rejectCode (ten ma retcode) + rejectReason (dien giai vi).
    */
-  private async settleSend(sending: ExecutionIntent, now: number): Promise<ConfirmOutcome> {
+  private async settleSend(
+    sending: ExecutionIntent,
+    now: number,
+    opts: {
+      brokerSymbol?: string;
+      ruleName?: string;
+      timeframe?: string;
+      barTs?: number;
+    } = {},
+  ): Promise<ConfirmOutcome> {
     const modeLabel = sending.mode === "LIVE" ? "Live" : "Paper";
     let result: OrderResult;
     try {
-      result = await this.router.send(sending);
+      result = await this.router.send(sending, opts.brokerSymbol);
     } catch (error) {
       // Transport loi khong ro ket qua: SENT (da gui) -> UNKNOWN, KHONG gui lai.
       return this.markUnknown(
@@ -1233,6 +1572,73 @@ export class ExecutionService {
     await this.flushStorage();
     this.deps.notify(`Lệnh ${modeLabel} ${sending.symbol} bị từ chối: ${rejected.rejectReason}`);
     this.pushSnapshot();
+    // S3 PR C (e): REQUOTE (10004) — retry TOI DA 1 lan, chi sau khi
+    // user xac nhan LAI voi gia moi. Retry la Intent MOI (clientOrderId
+    // moi) de khong bi cache idempotency cua LocalTransport chan; neu
+    // retry cung REQUOTE thi dung (khong retry lan 2).
+    if (
+      sending.mode === "LIVE" &&
+      result.retcode !== null &&
+      retcodeCode(result.retcode) === "REQUOTE" &&
+      !this.requoteRetried.has(sending.id)
+    ) {
+      this.requoteRetried.add(sending.id);
+      const marketPrice =
+        sending.side === "BUY"
+          ? (result.ask ?? this.deps.getLastPrice(sending.symbol))
+          : (result.bid ?? this.deps.getLastPrice(sending.symbol));
+      if (marketPrice !== null && marketPrice !== sending.entryPrice) {
+        const retryIntent: ExecutionIntent = {
+          ...sending,
+          id: createClientOrderId(this.seq++),
+          state: "DRAFT",
+          entryPrice: marketPrice,
+          lot: null,
+          riskAmount: null,
+          riskPct: null,
+          retcode: null,
+          brokerTicket: null,
+          fillPrice: null,
+          rejectCode: null,
+          rejectReason: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        this.store.saveIntent(retryIntent);
+        this.logEvent(
+          retryIntent,
+          null,
+          `Thử lại sau REQUOTE với giá mới ${marketPrice} (lệnh gốc ${sending.id})`,
+        );
+        this.pendingBarTs.set(retryIntent.id, opts.barTs ?? now);
+        this.pendingRules.set(retryIntent.id, {
+          name: opts.ruleName ?? sending.ruleId,
+          timeframe: opts.timeframe ?? "M1",
+        });
+        const pending = transition(retryIntent, "PENDING_RISK", now);
+        this.store.saveIntent(pending);
+        this.logEvent(pending, "DRAFT", "Chuyển sang xét RiskGate");
+        await this.flushStorage();
+        this.deps.notify(
+          `Broker báo giá đã đổi (REQUOTE) — xác nhận lại lệnh ${retryIntent.symbol} với giá mới ${marketPrice}.`,
+        );
+        // Gate intent moi (mo hop xac nhan moi neu RiskGate pass) —
+        // khong doi ket qua REJECTED cua lenh goc ben duoi.
+        // O-a (delta is_demo tren PR C): .catch de khong unhandled
+        // rejection neu gate throw ben trong (intent retry khi do ket
+        // o PENDING_RISK, khong mo dialog — khong crash app).
+        void this.gateAndPresent(
+          pending,
+          opts.barTs ?? now,
+          opts.ruleName ?? sending.ruleId,
+          opts.timeframe ?? "M1",
+          retryIntent.stopLoss !== null && retryIntent.takeProfit !== null
+            ? { stopLoss: retryIntent.stopLoss, takeProfit: retryIntent.takeProfit }
+            : null,
+          now,
+        ).catch(() => undefined);
+      }
+    }
     return { ok: false, reason: rejected.rejectReason ?? "Lệnh bị từ chối" };
   }
 
@@ -1320,6 +1726,11 @@ export class ExecutionService {
     const open = this.tracker.getOpen(symbol);
     const closed: JournalTrade[] = [];
     for (const pos of open) {
+      // S3 PR C: vi the LIVE do broker dong (TP/SL that tren MT5) —
+      // KHONG mo phong dong bang cost model Paper (dong bo buoc 7 doi
+      // soat; neu khong co guard, onTick se dong nham vi the live +
+      // ghi journal sai gia/phi).
+      if (!pos.isPaper) continue;
       const hitTp =
         pos.takeProfit !== null &&
         ((pos.side === "BUY" && price >= pos.takeProfit) ||
@@ -1376,8 +1787,18 @@ export class ExecutionService {
       }
       closed.push(result.journalTrade);
     }
-    const floating = this.tracker.getOpen().reduce((sum, pos) => sum + pos.profit, 0);
-    this.dailyLossTracker.setFloating(floating);
+    // S3 PR C: floating tach theo mode (Paper chi tinh vi the Paper,
+    // Live chi tinh vi the Live). Truoc PR C moi vi the deu Paper nen
+    // tong Paper khong doi.
+    const openAll = this.tracker.getOpen();
+    this.dailyLossTracker.setFloating(
+      openAll.filter((p) => p.isPaper).reduce((sum, pos) => sum + pos.profit, 0),
+    );
+    if (this.liveDailyLossTracker !== null) {
+      this.liveDailyLossTracker.setFloating(
+        openAll.filter((p) => !p.isPaper).reduce((sum, pos) => sum + pos.profit, 0),
+      );
+    }
     if (closed.length > 0) {
       this.deps.notify(
         closed
@@ -1468,7 +1889,10 @@ export class ExecutionService {
     this.applyPendingIncreases(now);
     const before = this.store.getRiskPolicy(policy.mode);
     const { effective, pendingIncrease } = splitPolicyIncrease(before, policy, now);
-    const toStore: RiskPolicy = { ...effective, pendingIncrease };
+    // S3 §8.3 (Q-02): chi duong Save o Risk Settings moi set timestamp
+    // moi (sau khi validate pass) — seed/pending khong bao gio set
+    // (store giu gia tri cu khi save khong mang timestamp).
+    const toStore: RiskPolicy = { ...effective, pendingIncrease, userSavedAt: now };
     this.store.saveRiskPolicy(toStore);
     this.store.logRiskEvent(
       "POLICY_CHANGE",
@@ -1481,7 +1905,12 @@ export class ExecutionService {
       // equity dau ngay + ngay hien tai, doi pct.
       const dayStartEquity = this.dailyLossTracker.getDayStartEquity();
       const currentDay = this.dailyLossTracker.getCurrentDayKey();
-      const floating = this.tracker.getOpen().reduce((sum, pos) => sum + pos.profit, 0);
+      // S3 PR C: floating Paper chi tinh vi the Paper (truoc PR C moi
+      // vi the deu Paper nen tong khong doi).
+      const floating = this.tracker
+        .getOpen()
+        .filter((p) => p.isPaper)
+        .reduce((sum, pos) => sum + pos.profit, 0);
       const replacement = new DailyLossTracker(dayStartEquity, effective.dailyLossLimitPct);
       if (currentDay !== null) {
         // Seed lai realized hom nay tu journal (tracker moi bat dau trong).
@@ -1494,6 +1923,33 @@ export class ExecutionService {
       }
       replacement.setFloating(floating);
       this.dailyLossTracker = replacement;
+    }
+    if (
+      policy.mode === "LIVE" &&
+      effective.dailyLossLimitPct !== before.dailyLossLimitPct &&
+      this.liveDailyLossTracker !== null
+    ) {
+      // S3 PR C: giong nhanh Paper — chi truong hop GIAM pct (siet) moi
+      // toi day; dung lai tracker Live (giu equity dau ngay + ngay hien
+      // tai + realized live hom nay + floating vi the live).
+      const liveTracker = this.liveDailyLossTracker;
+      const dayStartEquity = liveTracker.getDayStartEquity();
+      const currentDay = liveTracker.getCurrentDayKey();
+      const floating = this.tracker
+        .getOpen()
+        .filter((p) => !p.isPaper)
+        .reduce((sum, pos) => sum + pos.profit, 0);
+      const replacement = new DailyLossTracker(dayStartEquity, effective.dailyLossLimitPct);
+      if (currentDay !== null) {
+        const today = currentDay;
+        const trades = this.store
+          .listJournalTrades({ isPaper: false })
+          .filter((t) => t.exitTs !== null && t.pnl !== null && dayKey(t.exitTs) === today)
+          .sort((a, b) => (a.exitTs ?? 0) - (b.exitTs ?? 0));
+        for (const trade of trades) replacement.recordRealized(trade.pnl ?? 0, trade.exitTs ?? now);
+      }
+      replacement.setFloating(floating);
+      this.liveDailyLossTracker = replacement;
     }
     this.pushSnapshot();
     return { ok: true, errors: [] };

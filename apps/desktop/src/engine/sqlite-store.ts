@@ -46,6 +46,7 @@ import {
 import { MemoryKillSwitchStore, type KillSwitchStore } from "@goldpulse/risk";
 import type { TauriInvokeFn } from "../credentials/tauriCredentialStore.js";
 import { isTauriRuntime } from "../credentials/tauriCredentialStore.js";
+import { InMemoryMt5Store, SqlJsMt5Store, type Mt5Store } from "./mt5-store.js";
 
 /**
  * Kho ben SQLite cho desktop — Giai doan 6, nhom C (doc muc 10; ADR-0024).
@@ -156,6 +157,8 @@ export interface DesktopStorage {
   execution: ExecutionStore;
   /** Kho lich su backtest (V11-5 §4.4, buoc 9) — SQLite hoac bo nho. */
   backtestReports: BacktestReportStore;
+  /** Kho MT5 (S3 §8, buoc 6) — SQLite hoac bo nho. */
+  mt5: Mt5Store;
   /** Kho trang thai kill switch (GD8) — SQLite hoac bo nho. */
   killSwitchStore: KillSwitchStore;
   /** true = SQLite mo duoc, du lieu con sau khi tat app. */
@@ -199,6 +202,7 @@ function memoryStorage(note: string): DesktopStorage {
     alertLog: new AlertLog(),
     execution: new MemoryExecutionLog(),
     backtestReports: new InMemoryBacktestReportStore(),
+    mt5: new InMemoryMt5Store(),
     killSwitchStore: new MemoryKillSwitchStore(),
     durable: false,
     note,
@@ -264,6 +268,7 @@ export async function openDesktopStorage(
       alertLog,
       execution: new SqlJsExecutionLog(db),
       backtestReports: new SqlJsBacktestReportStore(db),
+      mt5: new SqlJsMt5Store(db),
       killSwitchStore: new SqlKillSwitchStore(db),
       durable: true,
       note,
