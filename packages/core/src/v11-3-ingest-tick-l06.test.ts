@@ -164,6 +164,18 @@ describe("L-06 — onStatus ghi ws-subscribe khi reconnecting -> connected (D-34
   it("twelvedata: connect dau KHONG dem trung; moi reconnect +1; connected->connected +0", async () => {
     const hub = makeHub();
     const provider = new FakeTwelveProvider();
+    // Slice H1/D1 §10.2: history rong -> HTF 0 nen = fail -> T2 retry
+    // tren reconnect ton +3 credit, lam lech dem ws-subscribe cua test
+    // nay. Seed 3 nen dong thu Hai de HTF tai thanh cong nhu provider that.
+    provider.historyData = [1, 2, 3].map((i) => ({
+      ts: MONDAY - i * 3_600_000,
+      o: 4000,
+      h: 4001,
+      l: 3999,
+      c: 4000,
+      v: 1,
+      closed: true,
+    }));
     await hub.start("XAUUSD", provider);
     const afterStart = hub.creditUsage().used;
 

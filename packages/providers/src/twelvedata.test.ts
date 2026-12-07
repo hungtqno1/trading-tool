@@ -197,6 +197,36 @@ describe("TwelveDataProvider", () => {
     ]);
   });
 
+  it("D1: datetime chi ngay 'YYYY-MM-DD' parse ra 00:00:00 UTC, tra du 600 nen (slice H1/D1 §10 (a))", async () => {
+    // Twelve Data tra nen 1day dang date-only (khong co gio). Parser cu
+    // doi "YYYY-MM-DD HH:MM:SS" -> NaN -> loc het -> D1 0/600.
+    // 600 dong date-only lien tuc ket thuc 2026-11-27 phai tra du 600 nen.
+    const rows: Array<Record<string, string>> = [];
+    const endDay = Date.UTC(2026, 10, 27);
+    const startDay = endDay - 599 * 86_400_000;
+    for (let i = 0; i < 600; i += 1) {
+      const d = new Date(startDay + i * 86_400_000);
+      const y = d.getUTCFullYear();
+      const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+      const day = String(d.getUTCDate()).padStart(2, "0");
+      rows.push({
+        datetime: `${y}-${m}-${day}`,
+        open: "2650",
+        high: "2655",
+        low: "2648",
+        close: "2652",
+      });
+    }
+    const fetchImpl = async () => jsonResponse(200, { values: rows });
+    const p = makeProvider({ fetchImpl });
+    const candles = await p.history("XAUUSD", "1day", startDay, endDay);
+    expect(candles).toHaveLength(600);
+    expect(candles[0]?.ts).toBe(startDay);
+    expect(candles[599]?.ts).toBe(endDay);
+    expect(candles.every((c) => c.closed === true)).toBe(true);
+    expect(candles.every((c) => Number.isFinite(c.ts))).toBe(true);
+  });
+
   it("history loc ve [from, to]", async () => {
     const fetchImpl = async () =>
       jsonResponse(200, {

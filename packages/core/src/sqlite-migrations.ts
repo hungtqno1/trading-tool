@@ -338,7 +338,7 @@ DROP TABLE IF EXISTS credit_usage_daily;
 
 /**
  * Bang diagnostic_events — hotfix WS (ADR-0050 §5.2).
- * kind ∈ {"ws-close", "ws-silence", "chart-refill", "chart-cleared", "mt5-late-response"}; detail la JSON.
+ * kind ∈ {"ws-close", "ws-silence", "chart-refill", "chart-cleared", "mt5-late-response", "htf-load-failed"}; detail la JSON.
  * Khong cot nao chua key/secret/token (code/reason dong socket,
  * thong tin chart — khong mang credential).
  */

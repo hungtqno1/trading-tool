@@ -304,10 +304,11 @@ describe("decision wording guard (V11-4b §10)", () => {
       },
       fingerprint: null,
       warmup: [
-        { tf: "H1", closedCount: 600, required: 600, ready: true, failed: false },
-        { tf: "H4", closedCount: 600, required: 600, ready: true, failed: false },
-        { tf: "D1", closedCount: 600, required: 600, ready: true, failed: false },
+        { tf: "H1", closedCount: 600, required: 600, ready: true, failed: false, lastError: null },
+        { tf: "H4", closedCount: 600, required: 600, ready: true, failed: false, lastError: null },
+        { tf: "D1", closedCount: 600, required: 600, ready: true, failed: false, lastError: null },
       ],
+      warmupRetrying: false,
       volume: null,
       credit: {
         hasKey: true,

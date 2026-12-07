@@ -261,6 +261,8 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
   const [orderMsg, setOrderMsg] = useState<string | null>(null);
   const [showFirstSetupTip, setShowFirstSetupTip] = useState(false);
   const [showSetupNudge, setShowSetupNudge] = useState(false);
+  /** Slice H1/D1 §10 (c) T3: nut "Tai lai lich su" dang chay (disable ngay khi bam, truoc khi view 1s cap nhat). */
+  const [retryingHtf, setRetryingHtf] = useState(false);
   const setupState = view?.setupState ?? "NONE";
 
   // V11-6 Buoc 5: tooltip nhac lai lan dau thay thiet lap MUA/BAN trong
@@ -301,6 +303,22 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
       } catch {
         /* bo qua */
       }
+    }
+  }
+
+  /**
+   * Slice H1/D1 §10 (c) T3: retry thu cong cac khung HTF dang fail
+   * (nut "Tai lai lich su") — vuot ngan sach tu dong. Disable ngay
+   * khi bam (state local) + theo view.warmupRetrying (cap nhat 1s).
+   * Hub chong chay trung nen bam dup cung khong tao 2 call history.
+   */
+  async function handleRetryHtf(): Promise<void> {
+    if (retryingHtf || view === undefined) return;
+    setRetryingHtf(true);
+    try {
+      await getEngine().retryFailedHtf(symbol);
+    } finally {
+      setRetryingHtf(false);
     }
   }
 
@@ -820,6 +838,27 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
                 }
               />
             ))}
+            {/* Slice H1/D1 §10 (c) T3: 1 nut tai lai cho tat ca khung dang fail + ly do tu htfLastError. */}
+            {view.warmup.some((w) => w.failed) && (
+              <>
+                {view.warmup
+                  .filter((w) => w.failed && w.lastError !== null)
+                  .map((w) => (
+                    <div key={`warmup-error-${w.tf}`} className="gp-decision-note">
+                      {`${w.tf}: ${w.lastError}`}
+                    </div>
+                  ))}
+                <button
+                  type="button"
+                  onClick={() => void handleRetryHtf()}
+                  disabled={retryingHtf || view.warmupRetrying}
+                >
+                  {retryingHtf || view.warmupRetrying
+                    ? tx(t, "decision.retryingHtf", "đang tải lại...")
+                    : tx(t, "decision.retryHtf", "Tải lại lịch sử")}
+                </button>
+              </>
+            )}
           </>
         )}
       </Section>
