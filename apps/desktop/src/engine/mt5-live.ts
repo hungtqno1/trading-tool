@@ -7,7 +7,10 @@
  * KHONG dat lenh truc tiep — chi cung cap LiveOrderContext cho
  * ExecutionService (noi dat lenh duy nhat, qua ConfirmOrderDialog).
  * Live unlock S3 CHI tai khoan demo — tai khoan that (is_demo=0) bi
- * chan cung o setLiveToggle + isUnlocked.
+ * chan cung o setLiveToggle + isUnlocked. Nguon is_demo duy nhat la
+ * tradeMode tho tu EA (HELLO + GET_ACCOUNT, delta is_demo R3 07/12,
+ * ADR-0052 §5.1): isDemo = (tradeMode === 0 || tradeMode === 1);
+ * NULL = chua biet = chan mo khoa (fail-closed).
  */
 
 import type { ContractSpecStore, DiagnosticEventKind } from "@goldpulse/core";
@@ -16,6 +19,7 @@ import type { TradingMode } from "@goldpulse/risk";
 import { LocalTransport } from "@goldpulse/providers/src/mt5/local-transport.js";
 import type { Mt5ServerPort } from "@goldpulse/providers/src/mt5/local-transport.js";
 import { parseMt5Line } from "@goldpulse/providers/src/mt5/protocol.js";
+import { parseMt5TradeMode, tradeModeToIsDemo } from "@goldpulse/providers/src/mt5/trade-mode.js";
 import type { LiveOrderContext } from "./execution-service.js";
 import type { Mt5StatusPayload } from "./mt5-port.js";
 import { MT5_SETTING_LIVE_ACCOUNT, MT5_SETTING_MODE, mt5AccountId } from "./mt5-store.js";
@@ -66,6 +70,8 @@ export interface Mt5UnlockState {
   liveToggle: boolean;
   /** Buoc 5: tai khoan demo (S3 chi demo). */
   isDemo: boolean;
+  /** So nguyen tho ACCOUNT_TRADE_MODE (0/1/2) — NULL = chua biet. */
+  tradeMode: number | null;
   /** Tong: du dieu kien mo khoa live. */
   unlocked: boolean;
 }
@@ -79,7 +85,7 @@ export interface Mt5ChecklistItem {
 
 export interface Mt5LiveStatus {
   mode: TradingMode;
-  liveAccount: { login: number; server: string } | null;
+  liveAccount: { login: number; server: string; tradeMode: number | null } | null;
   eaConnected: boolean;
   serverStarted: boolean;
   lastStatus: Mt5StatusPayload | null;
@@ -149,9 +155,13 @@ export class Mt5LiveService {
     return this.deps.store.getSetting(MT5_SETTING_MODE) === "LIVE" ? "LIVE" : "PAPER";
   }
 
-  getLiveAccount(): { login: number; server: string } | null {
+  getLiveAccount(): { login: number; server: string; tradeMode: number | null } | null {
     if (this.liveAccountRow === null) return null;
-    return { login: this.liveAccountRow.login, server: this.liveAccountRow.server };
+    return {
+      login: this.liveAccountRow.login,
+      server: this.liveAccountRow.server,
+      tradeMode: this.liveAccountRow.tradeMode,
+    };
   }
 
   getStatus(): Mt5LiveStatus {
@@ -251,7 +261,7 @@ export class Mt5LiveService {
       .some(
         (m) => this.deps.symbolMap.getSpec(m.goldpulseSymbol, accountId, this.nowMs()) !== null,
       );
-    const isDemo = account?.isDemo !== false;
+    const isDemo = account?.isDemo === true;
     const unlocked =
       paperFilled >= MT5_MIN_PAPER_FILLED &&
       this.eaConnected &&
@@ -269,6 +279,7 @@ export class Mt5LiveService {
       disclaimerVersion: row?.disclaimerVersion ?? null,
       liveToggle,
       isDemo,
+      tradeMode: account?.tradeMode ?? null,
       unlocked,
     };
   }
@@ -315,6 +326,12 @@ export class Mt5LiveService {
         ok: false,
         reason:
           "Tài khoản live (tiền thật) chưa được hỗ trợ ở S3 — chỉ tài khoản demo được mở khóa.",
+      };
+    }
+    if (account !== null && account.isDemo !== true) {
+      return {
+        ok: false,
+        reason: "Chưa xác định được loại tài khoản — đang chờ EA báo.",
       };
     }
     const state = this.getUnlockState(accountId);
@@ -458,16 +475,78 @@ export class Mt5LiveService {
     return row;
   }
 
-  /** Lam moi so du + don bay tu GET_ACCOUNT (goi khi HELLO / vao Live). */
+  /**
+   * Lam moi so du + don bay + tradeMode tu GET_ACCOUNT (goi khi HELLO /
+   * vao Live). GET_ACCOUNT la nguon that lien tuc cho is_demo (§5.1):
+   * tradeMode tu ACCOUNT thang khi xung dot HELLO.
+   */
   async refreshAccount(): Promise<void> {
     try {
       const acc = await this.deps.transport.getAccount();
       this.accountEquity = acc.equity;
       this.accountLeverage = acc.leverage;
+      const row = this.liveAccountRow;
+      if (row !== null && acc.login === row.login) {
+        const accountId = mt5AccountId(row.login, row.server);
+        const applied = this.applyAccountTradeMode(accountId, acc.tradeMode);
+        if (applied.isDemo !== row.isDemo || applied.tradeMode !== row.tradeMode) {
+          this.liveAccountRow = this.deps.store.upsertAccount(
+            { ...row, isDemo: applied.isDemo, tradeMode: applied.tradeMode },
+            this.nowMs(),
+          );
+          this.deps.onSnapshot?.();
+        }
+      }
     } catch {
       this.accountEquity = null;
       this.accountLeverage = null;
     }
+  }
+
+  /**
+   * Ap dung tradeMode moi cho 1 account (tu HELLO hoac GET_ACCOUNT).
+   * Tra { isDemo, tradeMode } de ghi vao row.
+   * - tradeMode moi = null (EA cu / doc loi) -> GIU gia tri cu neu co
+   *   (khong xoa thong tin da biet vi 1 lan doc loi).
+   * - tradeMode da biet truoc do va DOI (cung accountId) -> thu hoi
+   *   mo khoa + diagnostic mt5-trade-mode-changed + journal note;
+   *   neu dang LIVE thi ve Paper (giong duong tat toggle — MT5-11:
+   *   vi the khong tu dong dong). Phat hien theo accountId
+   *   (login@server) — cung mo hinh dinh danh nhu unlock.
+   */
+  private applyAccountTradeMode(
+    accountId: string,
+    tradeModeRaw: number | null | undefined,
+  ): { isDemo: boolean | null; tradeMode: number | null } {
+    const prev = this.deps.store.getAccount(accountId);
+    const incoming = parseMt5TradeMode(tradeModeRaw);
+    if (incoming === null) {
+      if (prev === null) return { isDemo: null, tradeMode: null };
+      return { isDemo: prev.isDemo, tradeMode: prev.tradeMode };
+    }
+    const prevMode = prev === null ? null : parseMt5TradeMode(prev.tradeMode);
+    if (prevMode !== null && prevMode !== incoming) {
+      const now = this.nowMs();
+      const row = this.deps.store.getUnlock(accountId);
+      if (row !== null && row.revokedAt === null) {
+        this.deps.store.revokeUnlock(accountId, now, "trade mode changed");
+      }
+      if (this.getMode() === "LIVE") {
+        this.deps.store.setSetting(MT5_SETTING_MODE, "PAPER");
+      }
+      this.deps.logDiagnostic?.("mt5-trade-mode-changed", {
+        accountId,
+        fromTradeMode: prevMode,
+        toTradeMode: incoming,
+        atMs: now,
+      });
+      this.deps.executionStore.logRiskEvent(
+        "MT5_TRADE_MODE_CHANGED",
+        JSON.stringify({ accountId, fromTradeMode: prevMode, toTradeMode: incoming, atMs: now }),
+        "system",
+      );
+    }
+    return { isDemo: tradeModeToIsDemo(incoming), tradeMode: incoming };
   }
 
   /**
@@ -513,6 +592,7 @@ export class Mt5LiveService {
       accountLogin?: unknown;
       terminalBuild?: unknown;
       port?: unknown;
+      tradeMode?: unknown;
     };
     const login =
       typeof payload.accountLogin === "number"
@@ -525,7 +605,9 @@ export class Mt5LiveService {
     this.lastHelloAtMs = now;
     this.eaConnected = true;
     const eaVersion = typeof payload.eaVersion === "string" ? payload.eaVersion : null;
-    void this.registerAccount(login, eaVersion);
+    // tradeMode tu HELLO (thieu -> null, chua biet) — registerAccount
+    // dung ngay, khong co cua so "chua biet" luc noi (§5.1).
+    void this.registerAccount(login, eaVersion, parseMt5TradeMode(payload.tradeMode));
   }
 
   /**
@@ -533,11 +615,18 @@ export class Mt5LiveService {
    * server that tu GET_ACCOUNT (tra login + server); neu GET_ACCOUNT
    * loi thi giu server cu (cung login) hoac placeholder "MT5".
    * Account van dang ky, equity null -> fail-closed o RiskGate.
+   * tradeMode: GET_ACCOUNT thang khi xung dot HELLO (§5.1); ca hai
+   * deu thieu -> NULL (chua biet, chan mo khoa).
    */
-  private async registerAccount(login: number, eaVersion: string | null): Promise<void> {
+  private async registerAccount(
+    login: number,
+    eaVersion: string | null,
+    helloTradeMode: number | null,
+  ): Promise<void> {
     const now = this.nowMs();
     const prev = this.liveAccountRow;
     let server = prev !== null && prev.login === login ? prev.server : "MT5";
+    let accountTradeMode: number | null = helloTradeMode;
     try {
       const acc = await this.deps.transport.getAccount();
       if (acc.login === login && acc.server.length > 0) {
@@ -545,17 +634,21 @@ export class Mt5LiveService {
       }
       this.accountEquity = acc.equity;
       this.accountLeverage = acc.leverage;
+      // GET_ACCOUNT thang khi xung dot; thieu -> dung tradeMode HELLO.
+      accountTradeMode = parseMt5TradeMode(acc.tradeMode) ?? helloTradeMode;
     } catch {
-      // Giu placeholder — equity null, fail-closed.
+      // Giu tradeMode tu HELLO — equity null, fail-closed.
     }
     const accountId = mt5AccountId(login, server);
+    const applied = this.applyAccountTradeMode(accountId, accountTradeMode);
     const account = this.deps.store.upsertAccount(
       {
         id: accountId,
         login,
         server,
         broker: null,
-        isDemo: true,
+        isDemo: applied.isDemo,
+        tradeMode: applied.tradeMode,
         eaPort: MT5_DEFAULT_PORT,
         eaVersionLastSeen: eaVersion,
       },

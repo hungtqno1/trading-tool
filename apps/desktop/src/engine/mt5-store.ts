@@ -31,7 +31,18 @@ export interface Mt5AccountRow {
   login: number;
   server: string;
   broker: string | null;
-  isDemo: boolean;
+  /**
+   * Demo/contest (true) hay tien that (false) — NULL = chua biet.
+   * Fail-closed (delta is_demo, R3 07/12, ADR-0052 §5.1): chi
+   * isDemo === true moi mo khoa; NULL chan mo khoa. Nguon duy nhat
+   * la tradeMode tho tu EA (HELLO + GET_ACCOUNT).
+   */
+  isDemo: boolean | null;
+  /**
+   * So nguyen tho ACCOUNT_TRADE_MODE (0 DEMO / 1 CONTEST / 2 REAL),
+   * NULL = chua biet (EA cu khong tra tradeMode). Nguon cho isDemo.
+   */
+  tradeMode: number | null;
   eaPort: number;
   eaVersionLastSeen: string | null;
   createdAt: number;
@@ -95,7 +106,8 @@ CREATE TABLE IF NOT EXISTS mt5_accounts (
   login INTEGER NOT NULL,
   server TEXT NOT NULL,
   broker TEXT,
-  is_demo INTEGER NOT NULL DEFAULT 1,
+  is_demo INTEGER,
+  trade_mode INTEGER,
   ea_port INTEGER NOT NULL DEFAULT 17342,
   ea_version_last_seen TEXT,
   created_at INTEGER NOT NULL,
@@ -133,9 +145,24 @@ CREATE TABLE IF NOT EXISTS mt5_settings (
 );
 `;
 
-/** Tao schema MT5 neu chua co (GD8 pattern — chay lai an toan). */
+/**
+ * Tao schema MT5 neu chua co (GD8 pattern — chay lai an toan).
+ * Delta is_demo (R3 07/12): DB cu (tao boi PR C truoc delta) chua
+ * co cot trade_mode -> them bang ALTER co kiem PRAGMA (tien le
+ * Q-02). Luu y: doi constraint is_demo (bo NOT NULL DEFAULT 1)
+ * chi ap dung cho DB tao moi (CREATE TABLE) — SQLite khong ALTER
+ * duoc constraint cot cu; PR C chua merge nen chua co DB production
+ * nao mang schema cu (DB dev cu co the xoa/tai tao).
+ */
 export function ensureMt5Schema(db: SqlJsDb): void {
   db.exec(MT5_SCHEMA);
+  const cols = db.all("PRAGMA table_info(mt5_accounts)");
+  const hasTradeMode = cols.some(
+    (c) => typeof c["name"] === "string" && c["name"] === "trade_mode",
+  );
+  if (!hasTradeMode) {
+    db.exec("ALTER TABLE mt5_accounts ADD COLUMN trade_mode INTEGER");
+  }
 }
 
 function asStr(value: SqlValue | undefined, fallback = ""): string {
@@ -151,12 +178,15 @@ function asNumOrNull(value: SqlValue | undefined): number | null {
 }
 
 function accountFromRow(row: SqlRow): Mt5AccountRow {
+  // is_demo NULL = chua biet (fail-closed) — KHONG default 1 nhu cu.
+  const isDemoRaw = row["is_demo"];
   return {
     id: asStr(row["id"]),
     login: asNum(row["login"], 0),
     server: asStr(row["server"]),
     broker: typeof row["broker"] === "string" ? row["broker"] : null,
-    isDemo: asNum(row["is_demo"], 1) !== 0,
+    isDemo: isDemoRaw === null || isDemoRaw === undefined ? null : asNum(isDemoRaw, 0) !== 0,
+    tradeMode: asNumOrNull(row["trade_mode"]),
     eaPort: asNum(row["ea_port"], 17342),
     eaVersionLastSeen:
       typeof row["ea_version_last_seen"] === "string" ? row["ea_version_last_seen"] : null,
@@ -214,17 +244,20 @@ export class SqlJsMt5Store implements Mt5Store {
     nowMs: number = Date.now(),
   ): Mt5AccountRow {
     const existing = this.getAccount(account.id);
+    // isDemo null -> ghi NULL (chua biet, chan mo khoa); khong default demo.
+    const isDemoDb = account.isDemo === null ? null : account.isDemo ? 1 : 0;
     if (existing === null) {
       this.db.run(
         `INSERT INTO mt5_accounts
-         (id, login, server, broker, is_demo, ea_port, ea_version_last_seen, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, login, server, broker, is_demo, trade_mode, ea_port, ea_version_last_seen, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           account.id,
           account.login,
           account.server,
           account.broker,
-          account.isDemo ? 1 : 0,
+          isDemoDb,
+          account.tradeMode,
           account.eaPort,
           account.eaVersionLastSeen,
           nowMs,
@@ -234,13 +267,14 @@ export class SqlJsMt5Store implements Mt5Store {
       return { ...account, createdAt: nowMs, updatedAt: nowMs };
     }
     this.db.run(
-      `UPDATE mt5_accounts SET login = ?, server = ?, broker = ?, is_demo = ?,
+      `UPDATE mt5_accounts SET login = ?, server = ?, broker = ?, is_demo = ?, trade_mode = ?,
        ea_port = ?, ea_version_last_seen = ?, updated_at = ? WHERE id = ?`,
       [
         account.login,
         account.server,
         account.broker,
-        account.isDemo ? 1 : 0,
+        isDemoDb,
+        account.tradeMode,
         account.eaPort,
         account.eaVersionLastSeen,
         nowMs,

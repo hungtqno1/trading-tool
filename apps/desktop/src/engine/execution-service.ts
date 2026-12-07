@@ -1624,6 +1624,9 @@ export class ExecutionService {
         );
         // Gate intent moi (mo hop xac nhan moi neu RiskGate pass) —
         // khong doi ket qua REJECTED cua lenh goc ben duoi.
+        // O-a (delta is_demo tren PR C): .catch de khong unhandled
+        // rejection neu gate throw ben trong (intent retry khi do ket
+        // o PENDING_RISK, khong mo dialog — khong crash app).
         void this.gateAndPresent(
           pending,
           opts.barTs ?? now,
@@ -1633,7 +1636,7 @@ export class ExecutionService {
             ? { stopLoss: retryIntent.stopLoss, takeProfit: retryIntent.takeProfit }
             : null,
           now,
-        );
+        ).catch(() => undefined);
       }
     }
     return { ok: false, reason: rejected.rejectReason ?? "Lệnh bị từ chối" };

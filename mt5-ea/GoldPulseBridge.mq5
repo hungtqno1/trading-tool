@@ -41,6 +41,11 @@
 //| Comment MT5 gioi han 31 ky tu: cat GIU DAU "gp-<uuid>..." (§6.4).|
 //| Magic 20261130 tren moi lenh. Deviation mac dinh 10 (3-50).      |
 //| EA version 1.0.0 (lech version -> VERSION_MISMATCH).              |
+//|                                                                  |
+//| Delta is_demo (R3 07/12, ADR-0052 §5.1, PR C): HELLO + GET_ACCOUNT|
+//| tra them tradeMode tho = AccountInfoInteger(ACCOUNT_TRADE_MODE)   |
+//| (0 DEMO / 1 CONTEST / 2 REAL) — app map DEMO/CONTEST -> demo o TS;|
+//| EA khong biet demo/that (chi tra so tho).                        |
 //+------------------------------------------------------------------+
 #property version   "1.0.0"
 #property description "GoldPulse Bridge — executes orders sent by GoldPulse Desktop (S3, ADR-0052)"
@@ -260,10 +265,14 @@ void SendHello()
 {
    long login = AccountInfoInteger(ACCOUNT_LOGIN);
    long build = TerminalInfoInteger(TERMINAL_BUILD);
-   string payload = StringFormat("{\"eaVersion\":\"%s\",\"accountLogin\":%I64d,\"terminalBuild\":%I64d,\"port\":%d}",
-                                 EA_VERSION, login, build, InpEaPort);
+   // Delta is_demo (R3 07/12, ADR-0052 §5.1): HELLO mang tradeMode tho
+   // (ACCOUNT_TRADE_MODE: 0 DEMO / 1 CONTEST / 2 REAL) — app dung ngay
+   // luc noi de biet loai tai khoan, khong co cua so "chua biet".
+   long tradeMode = AccountInfoInteger(ACCOUNT_TRADE_MODE);
+   string payload = StringFormat("{\"eaVersion\":\"%s\",\"accountLogin\":%I64d,\"terminalBuild\":%I64d,\"port\":%d,\"tradeMode\":%I64d}",
+                                 EA_VERSION, login, build, InpEaPort, tradeMode);
    SendLine(Envelope(NewId("hello"), "HELLO", payload));
-   PrintFormat("GoldPulseBridge: HELLO sent (login %I64d, build %I64d)", login, build);
+   PrintFormat("GoldPulseBridge: HELLO sent (login %I64d, build %I64d, tradeMode %I64d)", login, build, tradeMode);
 }
 
 void SendPing()
@@ -642,8 +651,13 @@ void HandleGetAccount(const string &id, const string &line)
 {
    long login = AccountInfoInteger(ACCOUNT_LOGIN);
    string server = AccountInfoString(ACCOUNT_SERVER);
+   // Delta is_demo (R3 07/12, ADR-0052 §5.1): ACCOUNT mang tradeMode
+   // tho (ACCOUNT_TRADE_MODE: 0 DEMO / 1 CONTEST / 2 REAL) — nguon
+   // that lien tuc cho is_demo; GET_ACCOUNT thang khi xung dot HELLO.
+   // EA chi tra so tho — map DEMO/CONTEST -> demo o TS (app).
+   long tradeMode = AccountInfoInteger(ACCOUNT_TRADE_MODE);
    string payload = StringFormat(
-      "{\"login\":%I64d,\"server\":\"%s\",\"balance\":%s,\"equity\":%s,\"margin\":%s,\"freeMargin\":%s,\"profit\":%s,\"currency\":\"%s\",\"leverage\":%I64d}",
+      "{\"login\":%I64d,\"server\":\"%s\",\"balance\":%s,\"equity\":%s,\"margin\":%s,\"freeMargin\":%s,\"profit\":%s,\"currency\":\"%s\",\"leverage\":%I64d,\"tradeMode\":%I64d}",
       login,
       JsonEscape(server),
       Num(AccountInfoDouble(ACCOUNT_BALANCE)),
@@ -652,7 +666,8 @@ void HandleGetAccount(const string &id, const string &line)
       Num(AccountInfoDouble(ACCOUNT_MARGIN_FREE)),
       Num(AccountInfoDouble(ACCOUNT_PROFIT)),
       JsonEscape(AccountInfoString(ACCOUNT_CURRENCY)),
-      AccountInfoInteger(ACCOUNT_LEVERAGE));
+      AccountInfoInteger(ACCOUNT_LEVERAGE),
+      tradeMode);
    SendLine(Envelope(id, "ACCOUNT", payload));
 }
 

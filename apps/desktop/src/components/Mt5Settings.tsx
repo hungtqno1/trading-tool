@@ -11,6 +11,7 @@ import { useT } from "../i18n.js";
 import { useMt5LiveStore, getMt5LiveService } from "../engine/mt5LiveStore.js";
 import { MT5_MAPPABLE_SYMBOLS } from "../engine/mt5-symbol-map.js";
 import { mt5AccountId } from "../engine/mt5-store.js";
+import { mt5AccountTypeKey } from "@goldpulse/providers/src/mt5/trade-mode.js";
 
 function tx(t: (key: string) => string, key: string, fallback: string): string {
   const v = t(key);
@@ -24,6 +25,14 @@ const CHECKLIST_LABEL_KEYS: Record<string, string> = {
   "live-unlock": "mt5.checklistUnlock",
   "risk-saved": "mt5.checklistRiskSaved",
   "tcp-port": "mt5.checklistServer",
+};
+
+/** Khoa i18n cho loai tai khoan (delta is_demo, R3 07/12 — §5.1). */
+const ACCOUNT_TYPE_KEYS: Record<string, string> = {
+  demo: "mt5.accountTypeDemo",
+  contest: "mt5.accountTypeContest",
+  real: "mt5.accountTypeReal",
+  unknown: "mt5.accountTypeUnknown",
 };
 
 export function Mt5SettingsSection() {
@@ -142,7 +151,12 @@ export function Mt5SettingsSection() {
         {account !== null && (
           <>
             {" "}
-            • {account.login} ({account.server})
+            • {account.login} ({account.server}) •{" "}
+            {tx(
+              t,
+              ACCOUNT_TYPE_KEYS[mt5AccountTypeKey(account.tradeMode)] ?? "mt5.accountTypeUnknown",
+              "Chưa xác định",
+            )}
             {status.lastStatus?.eaVersion !== null &&
               status.lastStatus?.eaVersion !== undefined && (
                 <>
@@ -284,8 +298,13 @@ export function Mt5SettingsSection() {
               {tx(t, "mt5.unlockStep4", "Bật cho phép giao dịch live")}
             </li>
             <li>
-              {unlock.isDemo ? "✅" : "❌"} {tx(t, "mt5.unlockStep5", "Tài khoản demo")} (
-              {tx(t, "mt5.demoOnly", "S3 chỉ hỗ trợ tài khoản demo")})
+              {unlock.isDemo ? "✅" : "❌"} {tx(t, "mt5.unlockStep5", "Tài khoản demo")}:{" "}
+              {tx(
+                t,
+                ACCOUNT_TYPE_KEYS[mt5AccountTypeKey(unlock.tradeMode)] ?? "mt5.accountTypeUnknown",
+                "Chưa xác định",
+              )}{" "}
+              ({tx(t, "mt5.demoOnly", "S3 chỉ hỗ trợ tài khoản demo")})
             </li>
           </ul>
           <div className="gp-mt5-disclaimer">

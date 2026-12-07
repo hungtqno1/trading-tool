@@ -1499,6 +1499,52 @@ describe("S3 PR C — mode Live + live context + REQUOTE retry + L-02 (ADR-0052 
     expect(live.sends).toBe(2);
   });
 
+  it("O-a: REQUOTE retry gate throw -> khong unhandled rejection, khong mo dialog", async () => {
+    const requote: OrderResult = {
+      status: "REJECTED",
+      ticket: null,
+      fillPrice: null,
+      volume: 0,
+      retcode: 10004,
+      retcodeText: "TRADE_RETCODE_REQUOTE",
+      reason: "Giá đã thay đổi, cần báo giá lại",
+      bid: 3650.1,
+      ask: 3650.3,
+    };
+    const live = new FakeTransport([requote, filledResult()]);
+    // getSpec goi 2 lan o luong goc (gate luc tao intent + resolve lai
+    // luc confirm); lan 3 la gate cua intent retry — chi lan 3 throw.
+    // Neu thieu .catch o void gateAndPresent, rejection khong xu ly se
+    // lam fail suite (vitest bat unhandled rejection).
+    let specCalls = 0;
+    const h = makeService({
+      mode: "LIVE",
+      liveCtx: liveCtxFixture({
+        getSpec: () => {
+          specCalls += 1;
+          if (specCalls >= 3) throw new Error("spec boom (retry gate)");
+          return { ...LIVE_SPEC };
+        },
+      }),
+      liveTransport: live,
+    });
+    const out = await h.service.onAlertConfirm(
+      confirmPayload({ price: 3650 }),
+      xauRule(),
+      "evt-live-oa",
+      NOW,
+    );
+    expect(out.kind).toBe("pending-confirm");
+    if (out.kind !== "pending-confirm") return;
+    const res = await h.service.confirmIntent(out.intentId, undefined, NOW + 1000);
+    expect(res.ok).toBe(false);
+    expect(h.store.getIntent(out.intentId)?.state).toBe("REJECTED");
+    expect(specCalls).toBe(3);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.service.getSnapshot().pendingConfirm).toBeNull();
+    expect(live.sends).toBe(1);
+  });
+
   it("L-02: buildRiskContext throw giua confirm -> lock duoc tra, confirm lan 2 khong bao 'dang gui'", async () => {
     const live = new FakeTransport([filledResult()]);
     const h = makeService({

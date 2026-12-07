@@ -36,6 +36,7 @@ import {
   type SymbolsPayload,
 } from "./protocol.js";
 import { orderResultFromOrderResultPayload } from "./retcodes.js";
+import { parseMt5TradeMode } from "./trade-mode.js";
 
 /** Do lech gia mac dinh khi gui lenh market (lat cat §2.4). */
 export const MT5_DEFAULT_DEVIATION = 10;
@@ -266,9 +267,14 @@ export class LocalTransport implements IOrderTransport {
     return [...payload.positions];
   }
 
+  /**
+   * GET_ACCOUNT — tra tradeMode tho da chuan hoa (0/1/2 hoac null).
+   * Transport chi tra so tho, KHONG map thanh isDemo — service map
+   * khi ghi account (delta is_demo, R3 07/12: 1 ham map dung chung).
+   */
   async getAccount(): Promise<BrokerAccount> {
     const payload = await this.request<BrokerAccountPayload>("GET_ACCOUNT", {});
-    return { ...payload };
+    return { ...payload, tradeMode: parseMt5TradeMode(payload.tradeMode) };
   }
 
   async closePosition(ticket: string, volume?: number): Promise<ClosePositionResult> {

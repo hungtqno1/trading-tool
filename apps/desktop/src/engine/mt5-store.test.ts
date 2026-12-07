@@ -30,6 +30,7 @@ function account(overrides: Partial<{ login: number; server: string }> = {}) {
     server,
     broker: "MetaQuotes",
     isDemo: true,
+    tradeMode: 0,
     eaPort: 17342,
     eaVersionLastSeen: "1.0.0",
   };
@@ -119,6 +120,25 @@ function checkCommonBehaviors(makeStore: () => Mt5Store): void {
     expect(store.getSetting("mode")).toBe("LIVE");
     expect(store.getSetting("live_account")).toBe(mt5AccountId(123456, "MetaQuotes-Demo"));
   });
+
+  it("tradeMode/isDemo (delta is_demo, §5.1): null round-trip, 2 -> false", () => {
+    const store = makeStore();
+    // Chua biet: isDemo null + tradeMode null luu/doc dung NULL.
+    const unknown = store.upsertAccount({ ...account(), isDemo: null, tradeMode: null }, 1000);
+    expect(unknown.isDemo).toBeNull();
+    expect(unknown.tradeMode).toBeNull();
+    expect(store.getAccount(account().id)?.isDemo).toBeNull();
+    expect(store.getAccount(account().id)?.tradeMode).toBeNull();
+    // Tien that: tradeMode 2 -> isDemo false.
+    const real = store.upsertAccount({ ...account(), isDemo: false, tradeMode: 2 }, 2000);
+    expect(real.isDemo).toBe(false);
+    expect(real.tradeMode).toBe(2);
+    expect(store.getAccount(account().id)?.isDemo).toBe(false);
+    // Contest: tradeMode 1 -> isDemo true.
+    const contest = store.upsertAccount({ ...account(), isDemo: true, tradeMode: 1 }, 3000);
+    expect(contest.isDemo).toBe(true);
+    expect(contest.tradeMode).toBe(1);
+  });
 }
 
 describe("SqlJsMt5Store", () => {
@@ -144,6 +164,35 @@ describe("SqlJsMt5Store", () => {
     expect(store2.getUnlock(account().id)?.disclaimerVersion).toBe("1.0");
     expect(store2.getSetting("mode")).toBe("PAPER");
   });
+
+  it("DB cu (PR C truoc delta): ensureSchema them cot trade_mode (ALTER co PRAGMA)", async () => {
+    const db = await openDb();
+    // Tao bang theo schema CU: is_demo NOT NULL DEFAULT 1, chua co trade_mode.
+    db.exec(`
+      CREATE TABLE mt5_accounts (
+        id TEXT PRIMARY KEY,
+        login INTEGER NOT NULL,
+        server TEXT NOT NULL,
+        broker TEXT,
+        is_demo INTEGER NOT NULL DEFAULT 1,
+        ea_port INTEGER NOT NULL DEFAULT 17342,
+        ea_version_last_seen TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+    `);
+    db.run(
+      "INSERT INTO mt5_accounts (id, login, server, broker, is_demo, ea_port, ea_version_last_seen, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [account().id, 123456, "MetaQuotes-Demo", "MetaQuotes", 1, 17342, "1.0.0", 1000, 1000],
+    );
+    const store = new SqlJsMt5Store(db);
+    const cols = db.all("PRAGMA table_info(mt5_accounts)");
+    expect(cols.some((c) => c["name"] === "trade_mode")).toBe(true);
+    // Dong cu doc duoc: tradeMode null (chua biet), isDemo true (gia tri cu giu nguyen).
+    const row = store.getAccount(account().id);
+    expect(row?.tradeMode).toBeNull();
+    expect(row?.isDemo).toBe(true);
+  });
 });
 
 describe("SqlJsMt5Store — hanh vi chung (async setup)", () => {
@@ -168,6 +217,15 @@ describe("SqlJsMt5Store — hanh vi chung (async setup)", () => {
     );
     store.setSetting("mode", "LIVE");
     expect(store.getSetting("mode")).toBe("LIVE");
+  });
+
+  it("tradeMode/isDemo null luu duoc NULL tren SqlJs (delta is_demo, §5.1)", async () => {
+    const store = new SqlJsMt5Store(await openDb());
+    const row = store.upsertAccount({ ...account(), isDemo: null, tradeMode: null }, 1000);
+    expect(row.isDemo).toBeNull();
+    expect(row.tradeMode).toBeNull();
+    expect(store.getAccount(account().id)?.isDemo).toBeNull();
+    expect(store.getAccount(account().id)?.tradeMode).toBeNull();
   });
 });
 

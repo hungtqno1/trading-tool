@@ -199,6 +199,13 @@ export interface BrokerAccountPayload {
   profit: number;
   currency: string;
   leverage: number;
+  /**
+   * So nguyen tho ACCOUNT_TRADE_MODE (0 DEMO / 1 CONTEST / 2 REAL) —
+   * nguon that lien tuc cho is_demo (§5.1, quyet R3 07/12, delta
+   * is_demo tren PR C). Thieu / khong hop le -> parser coi la null
+   * (chua biet, chan mo khoa) — khong bao gio mac dinh demo.
+   */
+  tradeMode?: number | null;
 }
 
 export interface ClosePositionRequestPayload {
@@ -257,6 +264,12 @@ export interface HelloPayload {
   accountLogin: number;
   terminalBuild: number;
   port: number;
+  /**
+   * So nguyen tho ACCOUNT_TRADE_MODE (0 DEMO / 1 CONTEST / 2 REAL) —
+   * registerAccount dung ngay luc noi (§5.1, quyet R3 07/12, delta
+   * is_demo tren PR C). Thieu -> null (chua biet, chan mo khoa).
+   */
+  tradeMode?: number | null;
 }
 
 /** ERROR — Rust/EA bao loi khung (AUTH_FAILED / VERSION_MISMATCH / ALREADY_CONNECTED). */

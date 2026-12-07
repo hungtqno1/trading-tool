@@ -64,4 +64,34 @@ describe("protocol v1", () => {
     expect(isMt5Envelope(null)).toBe(false);
     expect(isMt5Envelope("x")).toBe(false);
   });
+
+  it("parseMt5Line: HELLO + ACCOUNT giu tradeMode tho (delta is_demo, §5.1)", () => {
+    const hello = parseMt5Line(
+      JSON.stringify({
+        protocol: 1,
+        id: "ea-hello-1",
+        type: "HELLO",
+        auth: "tok",
+        payload: {
+          eaVersion: "1.0.0",
+          accountLogin: 123456,
+          terminalBuild: 5420,
+          port: 17342,
+          tradeMode: 1,
+        },
+      }),
+    );
+    expect(hello?.type).toBe("HELLO");
+    expect((hello?.payload as { tradeMode: number }).tradeMode).toBe(1);
+    const account = parseMt5Line(
+      JSON.stringify({
+        protocol: 1,
+        id: "req-1",
+        type: "ACCOUNT",
+        auth: "tok",
+        payload: { login: 123456, server: "Demo", tradeMode: 2 },
+      }),
+    );
+    expect((account?.payload as { tradeMode: number }).tradeMode).toBe(2);
+  });
 });

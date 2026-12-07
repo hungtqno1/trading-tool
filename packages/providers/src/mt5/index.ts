@@ -7,4 +7,5 @@
  */
 export * from "./protocol.js";
 export * from "./retcodes.js";
+export * from "./trade-mode.js";
 export * from "./local-transport.js";

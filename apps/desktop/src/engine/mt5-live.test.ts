@@ -18,18 +18,24 @@ import { MT5_DISCLAIMER_VERSION, Mt5LiveService, type Mt5LiveServiceDeps } from 
 const NOW = 1_769_000_000_000;
 const ACCOUNT_ID = mt5AccountId(123456, "MetaQuotes-Demo");
 
-function helloLine(login = 123456): string {
+function helloLine(login = 123456, tradeMode: number | null = 0): string {
   const env: Mt5Envelope = {
     protocol: 1,
     id: "ea-hello-1",
     type: "HELLO",
     auth: "token",
-    payload: { eaVersion: "1.0.0", accountLogin: login, terminalBuild: 5420, port: 17342 },
+    payload: {
+      eaVersion: "1.0.0",
+      accountLogin: login,
+      terminalBuild: 5420,
+      port: 17342,
+      tradeMode,
+    },
   };
   return JSON.stringify(env);
 }
 
-function accountPayload(): Record<string, unknown> {
+function accountPayload(tradeMode: number | null = 0): Record<string, unknown> {
   return {
     login: 123456,
     server: "MetaQuotes-Demo",
@@ -40,6 +46,23 @@ function accountPayload(): Record<string, unknown> {
     profit: 0,
     currency: "USD",
     leverage: 100,
+    tradeMode,
+  };
+}
+
+/** Responder ACCOUNT voi tradeMode tuy chon (null = EA cu / field thieu — parser coi la null). */
+function accountResponder(tradeMode: number | null): (req: Mt5Envelope) => Mt5Envelope | null {
+  return (req) => {
+    if (req.type === "GET_ACCOUNT") {
+      return {
+        protocol: 1,
+        id: req.id,
+        type: "ACCOUNT",
+        auth: "",
+        payload: accountPayload(tradeMode),
+      };
+    }
+    return autoRespond(req);
   };
 }
 
@@ -100,9 +123,14 @@ interface Harness {
   killRef: { on: boolean };
 }
 
-function makeService(opts: Partial<Mt5LiveServiceDeps> & { port?: FakePort } = {}): Harness {
+function makeService(
+  opts: Partial<Mt5LiveServiceDeps> & {
+    port?: FakePort;
+    autoRespond?: (req: Mt5Envelope) => Mt5Envelope | null;
+  } = {},
+): Harness {
   const port = opts.port ?? new FakePort();
-  port.autoRespond = autoRespond;
+  port.autoRespond = opts.autoRespond ?? autoRespond;
   const transport = new LocalTransport(port, { timeoutMs: 100 });
   const store = new InMemoryMt5Store();
   const execStore = new MemoryExecutionLog();
@@ -133,8 +161,8 @@ function makeService(opts: Partial<Mt5LiveServiceDeps> & { port?: FakePort } = {
 }
 
 /** Dua HELLO vao + cho registerAccount (GET_ACCOUNT) chay xong. */
-async function connectEa(h: Harness, login = 123456): Promise<void> {
-  h.port.emitLine(helloLine(login));
+async function connectEa(h: Harness, login = 123456, tradeMode: number | null = 0): Promise<void> {
+  h.port.emitLine(helloLine(login, tradeMode));
   await new Promise((r) => setTimeout(r, 10));
 }
 
@@ -179,11 +207,16 @@ describe("Mt5LiveService — HELLO + account", () => {
     const h = makeService();
     await connectEa(h);
     expect(h.service.getStatus().eaConnected).toBe(true);
-    expect(h.service.getLiveAccount()).toEqual({ login: 123456, server: "MetaQuotes-Demo" });
+    expect(h.service.getLiveAccount()).toEqual({
+      login: 123456,
+      server: "MetaQuotes-Demo",
+      tradeMode: 0,
+    });
     const row = h.store.getAccount(ACCOUNT_ID);
     expect(row?.login).toBe(123456);
     expect(row?.eaVersionLastSeen).toBe("1.0.0");
     expect(row?.isDemo).toBe(true);
+    expect(row?.tradeMode).toBe(0);
     const ctx = h.service.getLiveOrderContext();
     expect(ctx?.accountLogin).toBe(123456);
     expect(ctx?.equity).toBe(10000);
@@ -244,7 +277,7 @@ describe("Mt5LiveService — unlock 5 buoc (§5)", () => {
     await mapSymbol(h);
     seedPaperFilled(h);
     h.service.acceptDisclaimer(ACCOUNT_ID);
-    // Doi account thanh live that (isDemo false).
+    // Doi account thanh live that (isDemo false, tradeMode 2).
     h.store.upsertAccount(
       {
         id: ACCOUNT_ID,
@@ -252,6 +285,7 @@ describe("Mt5LiveService — unlock 5 buoc (§5)", () => {
         server: "MetaQuotes-Demo",
         broker: null,
         isDemo: false,
+        tradeMode: 2,
         eaPort: 17342,
         eaVersionLastSeen: "1.0.0",
       },
@@ -300,7 +334,11 @@ describe("Mt5LiveService — mode switch (§5.2)", () => {
     res = await h.service.setMode("LIVE", { confirmedRealMoney: true });
     expect(res.ok).toBe(true);
     expect(h.service.getMode()).toBe("LIVE");
-    expect(h.service.getStatus().liveAccount).toEqual({ login: 123456, server: "MetaQuotes-Demo" });
+    expect(h.service.getStatus().liveAccount).toEqual({
+      login: 123456,
+      server: "MetaQuotes-Demo",
+      tradeMode: 0,
+    });
   });
 
   it("Paper -> Live khong tick checkbox -> chan", async () => {
@@ -394,5 +432,111 @@ describe("Mt5LiveService — server + checklist + disconnect", () => {
     expect(h.diagnostics[0]?.kind).toBe("mt5-ea-disconnect");
     expect(h.diagnostics[0]?.detail.reason).toBe("HEARTBEAT_TIMEOUT");
     expect(h.service.getStatus().eaConnected).toBe(false);
+  });
+});
+
+describe("Mt5LiveService — tradeMode / is_demo (delta is_demo, R3 07/12, §5.1)", () => {
+  it("HELLO tradeMode 1 (contest) -> isDemo true, tradeMode 1, mo khoa duoc", async () => {
+    const h = makeService({ autoRespond: accountResponder(1) });
+    await connectEa(h, 123456, 1);
+    await mapSymbol(h);
+    seedPaperFilled(h);
+    h.service.acceptDisclaimer(ACCOUNT_ID);
+    const state = h.service.getUnlockState(ACCOUNT_ID);
+    expect(state.isDemo).toBe(true);
+    expect(state.tradeMode).toBe(1);
+    expect(h.store.getAccount(ACCOUNT_ID)?.tradeMode).toBe(1);
+    expect(h.service.setLiveToggle(ACCOUNT_ID, true).ok).toBe(true);
+    expect(h.service.getUnlockState(ACCOUNT_ID).unlocked).toBe(true);
+  });
+
+  it("HELLO tradeMode 2 (REAL) -> isDemo false, toggle chan tien that", async () => {
+    const h = makeService({ autoRespond: accountResponder(2) });
+    await connectEa(h, 123456, 2);
+    await mapSymbol(h);
+    seedPaperFilled(h);
+    h.service.acceptDisclaimer(ACCOUNT_ID);
+    const state = h.service.getUnlockState(ACCOUNT_ID);
+    expect(state.isDemo).toBe(false);
+    expect(state.tradeMode).toBe(2);
+    expect(state.unlocked).toBe(false);
+    const res = h.service.setLiveToggle(ACCOUNT_ID, true);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.reason).toContain("tiền thật");
+  });
+
+  it("HELLO + ACCOUNT tradeMode null -> NULL, toggle chan 'Chua xac dinh'", async () => {
+    // null o day tuong duong field vang (EA cu): parser coi ca hai la null
+    // (xem trade-mode.test.ts + local-transport.test.ts cho truong hop field vang that).
+    const h = makeService({ autoRespond: accountResponder(null) });
+    await connectEa(h, 123456, null);
+    await mapSymbol(h);
+    seedPaperFilled(h);
+    h.service.acceptDisclaimer(ACCOUNT_ID);
+    const row = h.store.getAccount(ACCOUNT_ID);
+    expect(row?.isDemo).toBeNull();
+    expect(row?.tradeMode).toBeNull();
+    const state = h.service.getUnlockState(ACCOUNT_ID);
+    expect(state.isDemo).toBe(false);
+    expect(state.tradeMode).toBeNull();
+    expect(state.unlocked).toBe(false);
+    const res = h.service.setLiveToggle(ACCOUNT_ID, true);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.reason).toContain("Chưa xác định được loại tài khoản");
+  });
+
+  it("GET_ACCOUNT thang khi xung dot HELLO (HELLO 0, ACCOUNT 2 -> isDemo false)", async () => {
+    const h = makeService({ autoRespond: accountResponder(2) });
+    await connectEa(h, 123456, 0);
+    const row = h.store.getAccount(ACCOUNT_ID);
+    expect(row?.isDemo).toBe(false);
+    expect(row?.tradeMode).toBe(2);
+  });
+
+  it("HELLO tradeMode 2 thang khi GET_ACCOUNT null (HELLO 2, ACCOUNT null -> false)", async () => {
+    const h = makeService({ autoRespond: accountResponder(null) });
+    await connectEa(h, 123456, 2);
+    const row = h.store.getAccount(ACCOUNT_ID);
+    expect(row?.isDemo).toBe(false);
+    expect(row?.tradeMode).toBe(2);
+  });
+
+  it("tradeMode doi cung login (0 -> 2) -> thu hoi unlock + diagnostic + journal + ve Paper", async () => {
+    const h = makeService();
+    await connectEa(h, 123456, 0);
+    await mapSymbol(h);
+    seedPaperFilled(h);
+    h.service.acceptDisclaimer(ACCOUNT_ID);
+    expect(h.service.setLiveToggle(ACCOUNT_ID, true).ok).toBe(true);
+    h.execStore.saveRiskPolicy({ ...DEFAULT_RISK_POLICY_LIVE, userSavedAt: NOW });
+    expect((await h.service.setMode("LIVE", { confirmedRealMoney: true })).ok).toBe(true);
+    expect(h.service.getMode()).toBe("LIVE");
+    // EA noi lai, cung login, tradeMode doi 0 -> 2 (GET_ACCOUNT cung 2).
+    h.port.autoRespond = accountResponder(2);
+    await connectEa(h, 123456, 2);
+    const row = h.store.getAccount(ACCOUNT_ID);
+    expect(row?.isDemo).toBe(false);
+    expect(row?.tradeMode).toBe(2);
+    expect(h.service.getUnlockState(ACCOUNT_ID).unlocked).toBe(false);
+    expect(h.store.getUnlock(ACCOUNT_ID)?.revokedAt).toBe(NOW);
+    expect(h.store.getUnlock(ACCOUNT_ID)?.revokeReason).toBe("trade mode changed");
+    expect(h.service.getMode()).toBe("PAPER");
+    const diag = h.diagnostics.find((d) => d.kind === "mt5-trade-mode-changed");
+    expect(diag).toBeDefined();
+    expect(diag?.detail["fromTradeMode"]).toBe(0);
+    expect(diag?.detail["toTradeMode"]).toBe(2);
+    const events = h.execStore.listRiskEvents();
+    expect(events.some((e) => e.kind === "MT5_TRADE_MODE_CHANGED")).toBe(true);
+  });
+
+  it("tradeMode doi nhung chua mo khoa -> van ghi diagnostic (khong crash)", async () => {
+    const h = makeService();
+    await connectEa(h, 123456, 0);
+    expect(h.service.getUnlockState(ACCOUNT_ID).unlocked).toBe(false);
+    h.port.autoRespond = accountResponder(2);
+    await connectEa(h, 123456, 2);
+    expect(h.store.getAccount(ACCOUNT_ID)?.tradeMode).toBe(2);
+    expect(h.diagnostics.some((d) => d.kind === "mt5-trade-mode-changed")).toBe(true);
+    expect(h.service.getMode()).toBe("PAPER");
   });
 });

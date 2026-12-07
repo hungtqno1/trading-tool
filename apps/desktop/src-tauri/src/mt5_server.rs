@@ -1138,6 +1138,21 @@ mod tests {
             "tok-test-32byte-session",
             "{\"eaVersion\":\"1.0.0\",\"accountLogin\":1,\"terminalBuild\":1,\"port\":17342}",
         ));
+        // Dong bo (G8 — chi sua TEST, khong doi code lock production):
+        // cho server accept + xu ly xong 1 dong truoc khi spawn sender.
+        // PONG chi tra ve sau khi on_accept da set writer, nen moi
+        // send() sau diem nay deu thay writer. Khong co diem nay,
+        // sender co the goi send() truoc khi accept xong -> panic
+        // EA_NOT_CONNECTED (CI do — race, khong phai loi lock).
+        client.send_line(&envelope("ping-sync", "PING", "tok-test-32byte-session", "{}"));
+        let pong = client.read_line().expect("PONG line (sync point)");
+        let pong_value: serde_json::Value =
+            serde_json::from_str(&pong).expect("PONG is JSON");
+        assert_eq!(
+            pong_value.get("type").and_then(|v| v.as_str()),
+            Some("PONG"),
+            "sync point must be PONG, got {pong}"
+        );
         let mut handles = Vec::new();
         for t in 0..8 {
             let s = Arc::clone(&server);
