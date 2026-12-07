@@ -212,6 +212,9 @@ importers:
       '@goldpulse/core':
         specifier: workspace:*
         version: link:../core
+      '@goldpulse/execution':
+        specifier: workspace:*
+        version: link:../execution
 
   packages/regime: {}
 

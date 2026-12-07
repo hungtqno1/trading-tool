@@ -130,13 +130,27 @@ export interface JournalTrade {
   createdAt: number;
 }
 
-/** Ket qua gui lenh qua 1 transport (PaperBroker / FakeTransport / EA sau nay). */
+/**
+ * Ket qua gui lenh qua 1 transport (PaperBroker / FakeTransport / EA sau nay).
+ *
+ * S3 (ADR-0052, §4.1): mo rong them 2 trang thai + retcode. PaperBroker /
+ * FakeTransport tiep tuc tra FILLED / REJECTED voi retcode null (khong
+ * phai ma broker that); service gan RETCODE_DONE (10009) cho FILLED
+ * Paper o confirmIntent nhu cu. Live: retcode/retcodeText la ma that
+ * tu broker (LocalTransport map theo bang §2.4).
+ */
 export interface OrderResult {
-  status: "FILLED" | "REJECTED";
+  status: "FILLED" | "PARTIALLY_FILLED" | "REJECTED" | "UNKNOWN";
   ticket: string | null;
   fillPrice: number | null;
+  /** Volume da khop (PARTIALLY_FILLED: phan da khop; REJECTED/UNKNOWN: 0). */
   volume: number;
+  /** Ly do tu choi / dien giai (live: dien giai tieng Viet + comment broker). */
   reason: string | null;
+  /** Ma MQL5 (10009...) — null khi khong phai ma broker that (Paper). */
+  retcode: number | null;
+  /** Ten ma + comment broker (vd. "TRADE_RETCODE_REQUOTE — ...") — null khi khong co. */
+  retcodeText: string | null;
 }
 
 /** Thong ke nhat ky — LUON tinh rieng Paper/Live, khong tron (R3 §6.4). */

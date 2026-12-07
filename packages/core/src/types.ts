@@ -62,8 +62,9 @@ export interface CircuitState {
   cooldownMs: number;
 }
 
-/** Loai su kien chan doan luu ben (hotfix WS, ADR-0050, migration v4). */
-export type DiagnosticEventKind = "ws-close" | "chart-refill" | "chart-cleared";
+/** Loai su kien chan doan luu ben (hotfix WS, ADR-0050, migration v4). S3 (ADR-0052): them "mt5-late-response" — response EA ve sau khi request da timeout (LocalTransport bo qua + ghi log, khong doi trang thai intent). */
+export type DiagnosticEventKind =
+  "ws-close" | "chart-refill" | "chart-cleared" | "mt5-late-response";
 
 /** 1 dong trong bang diagnostic_events (detail la JSON). */
 export interface DiagnosticEvent {
