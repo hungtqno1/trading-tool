@@ -90,6 +90,8 @@ export interface WarmupStatus {
   ready: boolean;
   /** true khi lan tai gan nhat cua khung nay loi (§2.4). */
   failed: boolean;
+  /** Slice H1/D1 §10 (b): ly do loi tai gan nhat (null khi khong loi). */
+  lastError: string | null;
 }
 
 export interface SourceState {
@@ -161,6 +163,26 @@ export const GAP_RETRY_COOLDOWN_MS = 60_000;
  * la bat thuong that (vuot do tre feed 18,8s ghi nhan o v0.2.1).
  */
 export const WS_SILENCE_THRESHOLD_MS = 30_000;
+/** Slice H1/D1 §10 (c): retry tu dong toi da 2 lan/khung/phien start() (T1+T2 chung). */
+export const HTF_RETRY_MAX_AUTO = 2;
+/** Slice H1/D1 §10 (c) T1: lan retry tu dong 1 sau 60s ke tu luc fail. */
+export const HTF_RETRY_DELAY_1_MS = 60_000;
+/** Slice H1/D1 §10 (c) T1: lan retry tu dong 2 sau 180s ke tu luc fail. */
+export const HTF_RETRY_DELAY_2_MS = 180_000;
+/** Slice H1/D1 §10 (b): do dai toi da ly do loi (cat nhu D-55, khong kem URL/key). */
+export const HTF_LAST_ERROR_MAX_CHARS = 300;
+/**
+ * Slice H1/D1 §10.2: symbol co lich su nhieu nam — load HTF tra ve
+ * 0 nen da dong thi coi nhu fail (loi parser kieu D1 khong duoc im
+ * lang). Khong ap cho symbol that su khong co lich su (khong co
+ * trong 4 symbol nay).
+ */
+export const HTF_ZERO_CANDLES_FAIL_SYMBOLS: readonly string[] = [
+  "XAUUSD",
+  "XAGUSD",
+  "BTCUSDT",
+  "ETHUSDT",
+];
 
 interface SymbolState {
   provider: IMarketDataProvider;
@@ -192,6 +214,16 @@ interface SymbolState {
   htf: Partial<Record<HtfTimeframe, Candle[]>>;
   /** V11-1b: khung HTF nao lan tai gan nhat loi (start khong throw). */
   htfFailed: Set<HtfTimeframe>;
+  /** Slice H1/D1 §10 (b): ly do loi tai HTF gan nhat theo khung. */
+  htfLastError: Partial<Record<HtfTimeframe, string>>;
+  /** Slice H1/D1 §10 (c): so lan retry TU DONG da dung theo khung trong phien start() nay (T1+T2 chung, toi da 2). */
+  htfRetryUsed: Partial<Record<HtfTimeframe, number>>;
+  /** Slice H1/D1 §10 (c): moc fail (clock.now()) cua dot fail hien tai theo khung — tinh delay T1 (60s/180s ke tu luc fail). */
+  htfRetryFailAtMs: Partial<Record<HtfTimeframe, number>>;
+  /** Slice H1/D1 §10 (c): timer T1 dang cho theo khung. */
+  htfRetryTimers: Partial<Record<HtfTimeframe, ReturnType<typeof setTimeout>>>;
+  /** Slice H1/D1 §10 (c): khung dang retry (chong chay trung — auto + thu cong + reconnect). */
+  htfRetryInFlight: Set<HtfTimeframe>;
   /** V11-1b: khoang HTF thieu trong vung seed — va khi reconnect (§2.4). */
   htfGaps: Partial<Record<HtfTimeframe, Gap[]>>;
   /** Hotfix WS (ADR-0050): thong tin dong socket gan nhat (de panel hien). */
@@ -350,6 +382,11 @@ export class MarketDataHub {
       staleDown: false,
       htf: {},
       htfFailed: new Set(),
+      htfLastError: {},
+      htfRetryUsed: {},
+      htfRetryFailAtMs: {},
+      htfRetryTimers: {},
+      htfRetryInFlight: new Set(),
       htfGaps: {},
       lastWsClose: null,
       receivedWsTick: false,
@@ -389,6 +426,11 @@ export class MarketDataHub {
         opts?.seededM1,
       );
       await this.loadHtf(symbol, state, provider, now, opts?.seededHtf);
+      // Slice H1/D1 §10 (c) T1: khung nao fail luc start thi len lich
+      // retry tu dong (lan 1 sau 60s, lan 2 sau 180s ke tu luc fail).
+      for (const tf of HTF_TIMEFRAMES) {
+        if (state.htfFailed.has(tf)) this.scheduleAutoHtfRetry(symbol, state, tf);
+      }
     }
     state.unsubscribeTick = provider.subscribe([symbol], (t) => {
       // Hotfix watchdog im lang WS (§10): chi tick TU WS moi danh
@@ -405,6 +447,9 @@ export class MarketDataHub {
   stop(symbol: string): void {
     const state = this.symbols.get(symbol);
     if (!state) return;
+    // Slice H1/D1 §10 (c): huy timer retry T1 dang cho — khong retry
+    // vao state da huy.
+    for (const tf of HTF_TIMEFRAMES) this.clearHtfRetryTimer(state, tf);
     state.unsubscribeTick?.();
     state.unsubscribeStatus?.();
     this.symbols.delete(symbol);
@@ -428,7 +473,31 @@ export class MarketDataHub {
       required: HTF_WARMUP_MIN_CLOSED,
       ready: closedCount >= HTF_WARMUP_MIN_CLOSED,
       failed: state.htfFailed.has(tf),
+      lastError: state.htfLastError[tf] ?? null,
     };
+  }
+
+  /**
+   * Slice H1/D1 §10 (c): true khi co khung HTF cua symbol dang retry
+   * (de UI disable nut "Tai lai"). False khi symbol chua start().
+   */
+  htfRetryInFlight(symbol: string): boolean {
+    const state = this.symbols.get(symbol);
+    return state !== undefined && state.htfRetryInFlight.size > 0;
+  }
+
+  /**
+   * Slice H1/D1 §10 (c) T3: retry thu cong tat ca khung HTF dang fail
+   * cua symbol — VUOT ngan sach tu dong (nguoi dung chu dong yeu cau).
+   * Tuan tu theo thu tu H1 -> H4 -> D1. Khong throw, khong fail start.
+   */
+  async retryFailedHtf(symbol: string): Promise<void> {
+    const state = this.symbols.get(symbol);
+    if (!state) return;
+    for (const tf of HTF_TIMEFRAMES) {
+      if (!state.htfFailed.has(tf)) continue;
+      await this.attemptHtfRetry(symbol, state, tf, true);
+    }
   }
 
   /**
@@ -796,54 +865,210 @@ export class MarketDataHub {
     now: number,
     seededHtf?: Partial<Record<HtfTimeframe, Candle[]>>,
   ): Promise<void> {
-    const vk = providerVolumeKind(provider);
     for (const tf of HTF_TIMEFRAMES) {
-      const bucketMs = htfTimeframeMs(tf);
-      const seed = seededHtf?.[tf];
-      const validated = seed !== undefined && seed.length > 0 ? this.validateSeed(seed) : null;
-      if (validated !== null) {
-        state.htf[tf] = validated.candles;
-        state.htfGaps[tf] = this.findSeedGaps(validated.candles, bucketMs);
-        const lastTs = validated.candles[validated.candles.length - 1]?.ts ?? 0;
-        try {
-          const tail = await provider.history(
-            symbol,
-            htfToHistoryTimeframe(tf),
-            lastTs + bucketMs,
-            now,
-          );
-          this.recordCredit(provider.id, "history", symbol);
-          const fresh = this.prepareHtfCandles(symbol, tf, tail, vk);
-          const byTs = new Map(state.htf[tf]?.map((c) => [c.ts, c] as const) ?? []);
-          for (const c of fresh) {
-            if (c.ts > lastTs) byTs.set(c.ts, c);
-          }
-          state.htf[tf] = [...byTs.values()].sort((a, b) => a.ts - b.ts);
-          state.htfFailed.delete(tf);
-          this.checkHtfDivergence(symbol, state, tf, fresh);
-        } catch {
-          state.htfFailed.add(tf);
-        }
-        continue;
-      }
+      await this.loadHtfFrame(symbol, state, provider, now, tf, seededHtf?.[tf]);
+    }
+  }
+
+  /**
+   * Tai 1 khung HTF (tach tu loadHtf de retry theo khung — slice
+   * H1/D1 §10 (c)): seed (neu co) + va duoi, hoac tai toan bo 600 nen.
+   * Khong throw. Thanh cong: xoa failed/lastError + don trang thai
+   * retry cua khung. That bai (throw hoac 0 nen dong — §10.2): ghi
+   * htfFailed + htfLastError + diagnostic "htf-load-failed".
+   */
+  private async loadHtfFrame(
+    symbol: string,
+    state: SymbolState,
+    provider: IMarketDataProvider,
+    now: number,
+    tf: HtfTimeframe,
+    seed?: Candle[],
+  ): Promise<void> {
+    const vk = providerVolumeKind(provider);
+    const bucketMs = htfTimeframeMs(tf);
+    const validated = seed !== undefined && seed.length > 0 ? this.validateSeed(seed) : null;
+    if (validated !== null) {
+      state.htf[tf] = validated.candles;
+      state.htfGaps[tf] = this.findSeedGaps(validated.candles, bucketMs);
+      const lastTs = validated.candles[validated.candles.length - 1]?.ts ?? 0;
       try {
-        const fetched = await provider.history(
+        const tail = await provider.history(
           symbol,
           htfToHistoryTimeframe(tf),
-          now - HTF_LOAD_COUNT * bucketMs,
+          lastTs + bucketMs,
           now,
         );
         this.recordCredit(provider.id, "history", symbol);
-        const candles = this.prepareHtfCandles(symbol, tf, fetched, vk);
-        state.htf[tf] = candles;
-        state.htfGaps[tf] = [];
-        state.htfFailed.delete(tf);
-        this.checkHtfDivergence(symbol, state, tf, candles);
-      } catch {
-        state.htf[tf] = [];
-        state.htfGaps[tf] = [];
-        state.htfFailed.add(tf);
+        const fresh = this.prepareHtfCandles(symbol, tf, tail, vk);
+        const byTs = new Map(state.htf[tf]?.map((c) => [c.ts, c] as const) ?? []);
+        for (const c of fresh) {
+          if (c.ts > lastTs) byTs.set(c.ts, c);
+        }
+        state.htf[tf] = [...byTs.values()].sort((a, b) => a.ts - b.ts);
+        if (this.isHtfZeroCandlesFail(symbol, state.htf[tf] ?? [])) {
+          this.recordHtfFailure(symbol, state, tf, new Error("không có nến nào trả về"));
+          return;
+        }
+        this.clearHtfFailure(state, tf);
+        this.checkHtfDivergence(symbol, state, tf, fresh);
+      } catch (err) {
+        this.recordHtfFailure(symbol, state, tf, err);
       }
+      return;
+    }
+    try {
+      const fetched = await provider.history(
+        symbol,
+        htfToHistoryTimeframe(tf),
+        now - HTF_LOAD_COUNT * bucketMs,
+        now,
+      );
+      this.recordCredit(provider.id, "history", symbol);
+      const candles = this.prepareHtfCandles(symbol, tf, fetched, vk);
+      state.htf[tf] = candles;
+      state.htfGaps[tf] = [];
+      if (this.isHtfZeroCandlesFail(symbol, candles)) {
+        this.recordHtfFailure(symbol, state, tf, new Error("không có nến nào trả về"));
+        return;
+      }
+      this.clearHtfFailure(state, tf);
+      this.checkHtfDivergence(symbol, state, tf, candles);
+    } catch (err) {
+      state.htf[tf] = [];
+      state.htfGaps[tf] = [];
+      this.recordHtfFailure(symbol, state, tf, err);
+    }
+  }
+
+  /**
+   * Slice H1/D1 §10.2: load HTF tra ve 0 nen da dong cho 1 trong 4
+   * symbol GoldPulse (deu co lich su nhieu nam) thi coi nhu fail —
+   * loi parser kieu D1 khong duoc im lang.
+   */
+  private isHtfZeroCandlesFail(symbol: string, candles: readonly Candle[]): boolean {
+    if (!HTF_ZERO_CANDLES_FAIL_SYMBOLS.includes(symbol)) return false;
+    return candles.filter((c) => c.closed === true).length === 0;
+  }
+
+  /**
+   * Slice H1/D1 §10 (b): ghi 1 khung HTF fail — htfFailed +
+   * htfLastError (cat 300 ky tu nhu D-55, khong kem URL/key — thong
+   * diep loi tu fetchJson da cat san, khong chua URL) + diagnostic
+   * "htf-load-failed" {tf, error} de engine ghi ben. Moc fail
+   * (failAtMs) chi dat khi khung CHUYEN sang fail (dot fail hien
+   * tai) — retry that bai giu nguyen moc de tinh delay T1 60s/180s
+   * ke tu luc fail dau.
+   */
+  private recordHtfFailure(
+    symbol: string,
+    state: SymbolState,
+    tf: HtfTimeframe,
+    err: unknown,
+  ): void {
+    const message = (err instanceof Error ? err.message : String(err)).slice(
+      0,
+      HTF_LAST_ERROR_MAX_CHARS,
+    );
+    if (!state.htfFailed.has(tf)) {
+      state.htfRetryFailAtMs[tf] = this.clock.now();
+    }
+    state.htfFailed.add(tf);
+    state.htfLastError[tf] = message;
+    this.bus.emit("diagnostic", {
+      kind: "htf-load-failed",
+      symbol,
+      detail: { tf, error: message },
+    });
+  }
+
+  /**
+   * Slice H1/D1 §10 (b)/(c): khung tai thanh cong — xoa failed +
+   * lastError + don sach trang thai retry cua khung (ngan sach, moc
+   * fail, timer cho).
+   */
+  private clearHtfFailure(state: SymbolState, tf: HtfTimeframe): void {
+    state.htfFailed.delete(tf);
+    delete state.htfLastError[tf];
+    delete state.htfRetryUsed[tf];
+    delete state.htfRetryFailAtMs[tf];
+    this.clearHtfRetryTimer(state, tf);
+  }
+
+  /** Slice H1/D1 §10 (c): huy timer T1 dang cho cua 1 khung (neu co). */
+  private clearHtfRetryTimer(state: SymbolState, tf: HtfTimeframe): void {
+    const timer = state.htfRetryTimers[tf];
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      delete state.htfRetryTimers[tf];
+    }
+  }
+
+  /**
+   * Slice H1/D1 §10 (c): 1 lan retry khung HTF — dung chung cho
+   * T1 (timer), T2 (reconnect) va T3 (thu cong). `manual=true`
+   * (T3) vuot ngan sach tu dong; `manual=false` tieu 1 luot tu dong
+   * (T1+T2 chung, toi da 2/khung/phien start()). Khung dang retry
+   * thi bo qua (chong chay trung). That bai van fail → len lich lan
+   * tu dong ke tiep neu con ngan sach. Khong throw.
+   */
+  private async attemptHtfRetry(
+    symbol: string,
+    state: SymbolState,
+    tf: HtfTimeframe,
+    manual: boolean,
+  ): Promise<void> {
+    // Lan retry nay thay the timer T1 dang cho (neu co) — lich moi
+    // duoc tinh lai sau lan thu nay (neu van fail + con ngan sach).
+    this.clearHtfRetryTimer(state, tf);
+    if (state.htfRetryInFlight.has(tf)) return;
+    if (!manual) {
+      const used = state.htfRetryUsed[tf] ?? 0;
+      if (used >= HTF_RETRY_MAX_AUTO) return;
+      state.htfRetryUsed[tf] = used + 1;
+    }
+    state.htfRetryInFlight.add(tf);
+    try {
+      const seed = (state.htf[tf] ?? []).length > 0 ? state.htf[tf] : undefined;
+      await this.loadHtfFrame(symbol, state, state.provider, this.clock.now(), tf, seed);
+    } finally {
+      state.htfRetryInFlight.delete(tf);
+    }
+    if (state.htfFailed.has(tf)) this.scheduleAutoHtfRetry(symbol, state, tf);
+  }
+
+  /**
+   * Slice H1/D1 §10 (c) T1: len lich lan retry tu dong ke tiep cho
+   * 1 khung. Lan 1 sau 60s ke tu luc fail, lan 2 sau 180s ke tu luc
+   * fail (tinh tu moc failAtMs — T2 tieu som 1 luot thi lan sau van
+   * dung moc goc). Het ngan sach thi khong len lich nua.
+   */
+  private scheduleAutoHtfRetry(symbol: string, state: SymbolState, tf: HtfTimeframe): void {
+    const used = state.htfRetryUsed[tf] ?? 0;
+    if (used >= HTF_RETRY_MAX_AUTO) return;
+    const failAtMs = state.htfRetryFailAtMs[tf] ?? this.clock.now();
+    const targetDelay = used + 1 === 1 ? HTF_RETRY_DELAY_1_MS : HTF_RETRY_DELAY_2_MS;
+    const delay = Math.max(0, failAtMs + targetDelay - this.clock.now());
+    this.clearHtfRetryTimer(state, tf);
+    state.htfRetryTimers[tf] = setTimeout(() => {
+      delete state.htfRetryTimers[tf];
+      // State co the da bi thay (start() moi) hoac stop() — chi chay
+      // khi state nay van la state hien tai cua symbol.
+      if (this.symbols.get(symbol) !== state) return;
+      void this.attemptHtfRetry(symbol, state, tf, false);
+    }, delay);
+  }
+
+  /**
+   * Slice H1/D1 §10 (c) T2: retry tu dong cac khung HTF con fail
+   * (tieu ngan sach nhu T1 — goi sau khi reconnect thanh cong).
+   */
+  private async retryFailedHtfAuto(symbol: string): Promise<void> {
+    const state = this.symbols.get(symbol);
+    if (!state) return;
+    for (const tf of HTF_TIMEFRAMES) {
+      if (!state.htfFailed.has(tf)) continue;
+      await this.attemptHtfRetry(symbol, state, tf, false);
     }
   }
 
@@ -1380,6 +1605,13 @@ export class MarketDataHub {
       if (state.gaps.length > 0) await this.patchGaps(symbol, state);
       // V11-1b (§2.4): va gap HTF bang history(tf) dung khung.
       await this.patchHtfGaps(symbol, state);
+      // Slice H1/D1 §10 (c) T2: reconnect THANH CONG (tu reconnecting
+      // / circuit-open — khong phai connect dau, luc do prevStatus la
+      // "down" va loadHtf vua chay o start()) → retry ngay khung HTF
+      // con fail neu con ngan sach tu dong. Khong thay the T1.
+      if (prevStatus === "reconnecting" || prevStatus === "circuit-open") {
+        await this.retryFailedHtfAuto(symbol);
+      }
     }
   }
 

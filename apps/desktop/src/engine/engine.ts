@@ -258,6 +258,12 @@ export interface EngineHandle {
    * §5.2) — ChartCell log "chart-refill"/"chart-cleared". Khong throw.
    */
   logDiagnostic(kind: DiagnosticEventKind, detail: Record<string, unknown>): void;
+  /**
+   * Slice H1/D1 §10 (c) T3: retry thu cong cac khung HTF dang fail
+   * cua 1 ma (nut "Tai lai lich su" o Decision Panel) — vuot ngan
+   * sach tu dong. Khong throw. Xong thi refresh Decision Panel ngay.
+   */
+  retryFailedHtf(symbol: string): Promise<void>;
   /** Kho luu tru dang dung: ben (SQLite) hay tam (bo nho) + ghi chu. */
   storageInfo(): { durable: boolean; note: string };
   /** Kho lich su backtest (V11-5 §4.4, buoc 9) — null truoc khi storage mo xong. */
@@ -1190,8 +1196,10 @@ class Engine implements EngineHandle {
         required: w?.required ?? 600,
         ready: w?.ready ?? false,
         failed: w?.failed ?? false,
+        lastError: w?.lastError ?? null,
       };
     });
+    const warmupRetrying = running ? this.hub.htfRetryInFlight(symbol) : false;
     const usage = this.hub.creditUsage(now);
     const execState = useExecutionStore.getState();
     const paperPolicy = execState.policies?.PAPER ?? null;
@@ -1322,6 +1330,7 @@ class Engine implements EngineHandle {
               }
             })(),
       warmup,
+      warmupRetrying,
       volume: running ? this.buildPanelVolume(symbol, m1, quality) : null,
       credit: {
         hasKey: this.hasTwelveDataKey,
@@ -3362,7 +3371,7 @@ class Engine implements EngineHandle {
   /**
    * Ghi 1 su kien chan doan vao diagnostic_events (hotfix WS, ADR-0050
    * §5.2) — ChartCell goi de log "chart-refill"/"chart-cleared";
-   * event bus "diagnostic" cua Hub (ws-close) di qua persistDiagnostic.
+   * event bus "diagnostic" cua Hub (ws-close/ws-silence/htf-load-failed) di qua persistDiagnostic.
    * KHONG bao gio throw: chan doan khong duoc lam hong luong chinh
    * (render chart / xu ly tick). detail khong chua key/secret/token.
    */
@@ -3374,9 +3383,20 @@ class Engine implements EngineHandle {
     }
   }
 
-  /** Ghi event "diagnostic" tu Hub (ws-close) vao kho ben (kem symbol). */
+  /** Ghi event "diagnostic" tu Hub (ws-close/ws-silence/htf-load-failed) vao kho ben (kem symbol). */
   private persistDiagnostic(p: DiagnosticEventPayload): void {
     this.logDiagnostic(p.kind, { ...p.detail, symbol: p.symbol });
+  }
+
+  /**
+   * Slice H1/D1 §10 (c) T3: retry thu cong cac khung HTF dang fail
+   * cua 1 ma (nut "Tai lai lich su" o Decision Panel). Hub retry
+   * khong throw; refresh panel ngay de nut + ly do cap nhat ma khong
+   * cho timer 1s.
+   */
+  async retryFailedHtf(symbol: string): Promise<void> {
+    await this.hub.retryFailedHtf(symbol);
+    this.refreshDecisionPanels();
   }
 
   private refreshSourceState(symbol: string): void {

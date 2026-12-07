@@ -73,20 +73,33 @@ function fromApiSymbol(apiSymbol: string): string {
   return apiSymbol.replace("/", "").toUpperCase();
 }
 
-/** "YYYY-MM-DD HH:MM:SS" (UTC) -> epoch ms. */
+/**
+ * "YYYY-MM-DD HH:MM:SS" (UTC) -> epoch ms; "YYYY-MM-DD" (nen ngay
+ * 1day) -> 00:00:00 UTC ngay do (slice H1/D1 §10 (a): Twelve Data
+ * tra datetime chi ngay cho interval=1day — regex cu bat buoc co
+ * gio nen moi nen D1 parse ra NaN -> loc bo het -> D1 0/600 vinh
+ * vien). Dang khac -> NaN.
+ */
 function parseTwelveDataDatetime(datetime: string): number {
-  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(datetime);
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}):(\d{2}))?/.exec(datetime);
   if (!m) return Number.NaN;
   const [, y, mo, d, h, mi, s] = m as unknown as [
     string,
     string,
     string,
     string,
-    string,
-    string,
-    string,
+    string | undefined,
+    string | undefined,
+    string | undefined,
   ];
-  return Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s));
+  return Date.UTC(
+    Number(y),
+    Number(mo) - 1,
+    Number(d),
+    Number(h ?? 0),
+    Number(mi ?? 0),
+    Number(s ?? 0),
+  );
 }
 
 /** epoch ms -> "YYYY-MM-DD HH:MM:SS" (UTC) cho start_date/end_date (D-26). */

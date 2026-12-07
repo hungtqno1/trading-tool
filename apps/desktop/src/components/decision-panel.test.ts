@@ -81,10 +81,11 @@ function fullView(): DecisionPanelView {
       candleCount: 1440,
     },
     warmup: [
-      { tf: "H1", closedCount: 600, required: 600, ready: true, failed: false },
-      { tf: "H4", closedCount: 600, required: 600, ready: true, failed: false },
-      { tf: "D1", closedCount: 120, required: 600, ready: false, failed: false },
+      { tf: "H1", closedCount: 600, required: 600, ready: true, failed: false, lastError: null },
+      { tf: "H4", closedCount: 600, required: 600, ready: true, failed: false, lastError: null },
+      { tf: "D1", closedCount: 120, required: 600, ready: false, failed: false, lastError: null },
     ],
+    warmupRetrying: false,
     volume: {
       kind: "tick",
       lastVolume: 1234,
@@ -157,10 +158,11 @@ function emptyView(): DecisionPanelView {
     dataQuality: null,
     fingerprint: null,
     warmup: [
-      { tf: "H1", closedCount: 0, required: 600, ready: false, failed: false },
-      { tf: "H4", closedCount: 0, required: 600, ready: false, failed: false },
-      { tf: "D1", closedCount: 0, required: 600, ready: false, failed: false },
+      { tf: "H1", closedCount: 0, required: 600, ready: false, failed: false, lastError: null },
+      { tf: "H4", closedCount: 0, required: 600, ready: false, failed: false, lastError: null },
+      { tf: "D1", closedCount: 0, required: 600, ready: false, failed: false, lastError: null },
     ],
+    warmupRetrying: false,
     volume: null,
     credit: {
       hasKey: false,
@@ -244,6 +246,8 @@ const DECISION_KEYS = [
   "circuitOpen",
   "warmup",
   "warmupFailed",
+  "retryHtf",
+  "retryingHtf",
   "volume",
   "tickVolumeTip",
   "obvUnavailable",
@@ -334,6 +338,39 @@ describe("DecisionPanel render V11-3", () => {
     expect(html).toContain("Chưa có cảnh báo điều kiện cho mã này");
     expect(html).not.toContain("Khung M1 chỉ báo trước tối đa 30 giây"); // khung M9
     expectNoForbidden(html);
+  });
+
+  it("slice H1/D1 §10 (c) T3: khung fail -> nut 'Tai lai lich su' + ly do; dang retry -> disabled", () => {
+    // Khong co khung fail: khong co nut.
+    const htmlOk = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(htmlOk).not.toContain("Tải lại lịch sử");
+    const failedView: DecisionPanelView = {
+      ...fullView(),
+      warmup: [
+        {
+          tf: "H1",
+          closedCount: 0,
+          required: 600,
+          ready: false,
+          failed: true,
+          lastError: "fake history 1h loi",
+        },
+        { tf: "H4", closedCount: 600, required: 600, ready: true, failed: false, lastError: null },
+        { tf: "D1", closedCount: 600, required: 600, ready: true, failed: false, lastError: null },
+      ],
+      warmupRetrying: false,
+    };
+    primeInitial({ view: failedView });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain("chưa tải được lịch sử H1");
+    expect(html).toContain("H1: fake history 1h loi");
+    expect(html).toContain("Tải lại lịch sử");
+    expect(html).not.toContain("đang tải lại...");
+    // Dang retry: nut doi nhan + disabled (SSR render "disabled").
+    primeInitial({ view: { ...failedView, warmupRetrying: true } });
+    const htmlRetrying = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(htmlRetrying).toContain("đang tải lại...");
+    expect(htmlRetrying).toContain("disabled");
   });
 
   it("i18n: moi key decision.* dung trong component deu co du vi+en, khong lech tap", () => {

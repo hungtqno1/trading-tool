@@ -137,7 +137,11 @@ export interface DecisionPanelView {
     ready: boolean;
     /** true khi lan tai gan nhat cua khung nay loi (htfFailed, V11-1b). */
     failed: boolean;
+    /** Slice H1/D1 §10 (b): ly do loi tai gan nhat (null khi khong loi). */
+    lastError: string | null;
   }[];
+  /** Slice H1/D1 §10 (c): true khi co khung HTF cua ma nay dang retry (de disable nut "Tai lai"). */
+  warmupRetrying: boolean;
 
   /** Volume (V11-2); null khi ma chua chay. */
   volume: {
