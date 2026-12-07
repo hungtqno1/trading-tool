@@ -487,6 +487,41 @@
   min-width: 520px;
 }
 
+/* Dialog Tao canh bao: chia thanh tieu de / body cuon / footer co dinh
+ * (tien le ADR-0029, modal Cai dat). `.modal` trong chart.css co
+ * `overflow: hidden` + `max-height: 84vh` — neu khong co vung cuon rieng,
+ * noi dung dai hon 84vh se bi cat va nut Tao canh bao/Huy nam ngoai man hinh. */
+.gp-alert-dialog > h2 {
+  flex: none;
+}
+
+.gp-alert-dialog .gp-alert-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #4a5064 transparent;
+}
+
+.gp-alert-dialog .gp-alert-body::-webkit-scrollbar {
+  width: 10px;
+}
+
+.gp-alert-dialog .gp-alert-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.gp-alert-dialog .gp-alert-body::-webkit-scrollbar-thumb {
+  background: #4a5064;
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.gp-alert-dialog > .gp-alert-actions {
+  flex: none;
+}
+
 .gp-alert-dialog select,
 .gp-alert-dialog input[type="number"] {
   width: 100%;
