@@ -40,6 +40,13 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
+      # M-01 (R7 QC PR #42): chay test Rust cua mt5_server.rs tren CI.
+      # Truoc day workflow khong co buoc cargo test nao — 11 test Rust
+      # chua tung chay tren CI; chi chay o day moi biet Rust dung hay sai.
+      - name: Rust tests (cargo test)
+        working-directory: apps/desktop/src-tauri
+        run: cargo test
+
       - name: Typecheck
         run: pnpm typecheck
 
