@@ -329,7 +329,15 @@ impl Mt5Server {
     /// status. No-op when already disconnected — callers can invoke it
     /// from any thread/reader path without double-emitting.
     fn mark_disconnected(&self, reason: &str) {
-        let (sink, last_ping) = {
+        // Take the writer + capture the sink first (no-op when already
+        // disconnected). Emit the status BEFORE shutting the socket
+        // down: an observer that sees the socket close must already
+        // find the status recorded. The old order (shutdown first,
+        // emit after) let a fast observer see EOF before the
+        // HEARTBEAT_TIMEOUT status landed in the sink — the
+        // heartbeat-timeout test asserts exactly this (CI run
+        // #47745308881: socket closed, no HEARTBEAT_TIMEOUT status).
+        let (writer, sink, last_ping) = {
             let mut st = match self.state.lock() {
                 Ok(st) => st,
                 Err(_) => return,
@@ -337,16 +345,17 @@ impl Mt5Server {
             if st.writer.is_none() {
                 return;
             }
-            if let Some(w) = st.writer.take() {
-                let _ = w.shutdown(Shutdown::Both);
-            }
+            let writer = st.writer.take();
             st.ea_version = None;
             st.account_login = None;
             let last_ping = st.last_ping_at_ms;
-            (st.sink.clone(), last_ping)
+            (writer, st.sink.clone(), last_ping)
         };
         if let Some(sink) = sink {
             sink.emit_status(&Mt5StatusEvent::disconnected(reason, last_ping));
+        }
+        if let Some(w) = writer {
+            let _ = w.shutdown(Shutdown::Both);
         }
     }
 
@@ -422,6 +431,14 @@ fn accept_loop(server: Arc<Mt5Server>, listener: TcpListener, shutdown: Arc<Atom
 
 impl Mt5Server {
     fn on_accept(self: &Arc<Self>, stream: TcpStream) {
+        // The listener is nonblocking (accept polling); on Windows an
+        // accepted socket inherits that, which would make
+        // set_read_timeout ineffective and spin the reader thread
+        // (busy loop: read_line returns WouldBlock at once, so the
+        // 200ms test heartbeat timeout fires after ~200ms instead of
+        // after the 500ms read timeout — and the reader burns CPU in
+        // production while the EA is silent). Force blocking mode.
+        let _ = stream.set_nonblocking(false);
         let _ = stream.set_nodelay(true);
         let _ = stream.set_read_timeout(Some(Duration::from_millis(READ_TIMEOUT_MS)));
         let token = {
