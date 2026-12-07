@@ -38,6 +38,9 @@
 //! nay (khong co cargo) — CI Windows kiem chung, xem ADR-0016.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// S3 (ADR-0052 §1): Rust TCP server noi EA MT5 local (127.0.0.1:17342).
+mod mt5_server;
+
 use keyring::{Entry, Error as KeyringError};
 use tauri::{
     menu::{MenuBuilder, MenuItemBuilder},
@@ -414,7 +417,12 @@ fn main() {
             set_tray_alert_count,
             db_read,
             db_write,
-            http_fetch
+            http_fetch,
+            // S3 (ADR-0052 §1.5): MT5 TCP server + export EA.
+            mt5_server::mt5_start_server,
+            mt5_server::mt5_stop_server,
+            mt5_server::mt5_send,
+            mt5_server::mt5_export_ea
         ])
         .setup(|app| {
             // Menu tray: Hien thi/An, so canh bao dang chay, Thoat.
