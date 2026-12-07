@@ -7,8 +7,11 @@
  * broker nguyen van tu EA). Moi response (ke ca loi) deu ghi log
  * (raw retcode + comment broker) o tang service.
  *
- * O-S3-5: so ma 10019 NO_MONEY se duoc R4 xac minh lai khi code EA
- * (PR B) — PR A chi map theo bang thiet ke.
+ * O-S3-5 — DA XAC MINH (2026-12-07, PR B, khi code EA): 10019 =
+ * TRADE_RETCODE_NO_MONEY ("There is not enough money to complete
+ * the request") — MQL5 Reference, "Return Codes of the Trade Server"
+ * (mql5.com/en/docs/constants/errorswarnings/enum_trade_return_codes).
+ * Ghi ca trong header mt5-ea/GoldPulseBridge.mq5.
  */
 
 import type { OrderResult } from "@goldpulse/execution";
