@@ -559,236 +559,238 @@ export function AlertDialog() {
             ? tx(t, "alert.editTitle", "Sửa cảnh báo")
             : tx(t, "alert.dialogTitle", "Tạo cảnh báo")}
         </h2>
-        {/* V11-4a §2.2: dong giai thich co dinh cua R5 — dat 1 lan o day
+        <div className="gp-alert-body">
+          {/* V11-4a §2.2: dong giai thich co dinh cua R5 — dat 1 lan o day
             (va 1 lan o dau tab Canh bao), khong lap trong tung thong bao.
             Dung lai key decision.conditionExplain (dung cau chu R5). */}
-        <p className="gp-alert-note">
-          {tx(
-            t,
-            "decision.conditionExplain",
-            "Đây là cảnh báo theo quy tắc bạn tự dựng. Nó không phải thiết lập MUA/BÁN đạt chuẩn, không có điểm số và không có kế hoạch giao dịch kèm theo.",
-          )}
-        </p>
-        <div className="gp-alert-row">
-          <span>
-            {tx(t, "alert.symbol", "Mã")}: <strong>{editSymbol}</strong>
-          </span>
-          <span>
-            {tx(t, "alert.timeframe", "Khung")}: <strong>{editTimeframe}</strong>
-          </span>
-        </div>
-
-        <label className="gp-alert-field">
-          {tx(t, "alert.preset", "Mẫu cảnh báo")}
-          <select
-            value={preset}
-            onChange={(e) => handlePresetChange(e.target.value as AlertPreset)}
-          >
-            <option value="trend-buy">
-              {tx(t, "alert.presetTrendBuy", "Xu hướng + Động lượng — Tăng")}
-            </option>
-            <option value="trend-sell">
-              {tx(t, "alert.presetTrendSell", "Xu hướng + Động lượng — Giảm")}
-            </option>
-            <option value="price">{tx(t, "alert.presetPrice", "Cảnh báo giá")}</option>
-            <option value="custom">{tx(t, "alert.presetCustom", "Tùy chỉnh")}</option>
-          </select>
-        </label>
-
-        {(preset === "trend-buy" || preset === "trend-sell") && (
-          <>
-            <p className="gp-alert-note">
-              EMA nhanh {preset === "trend-buy" ? ">" : "<"} EMA chậm + SuperTrend{" "}
-              {preset === "trend-buy" ? "tăng" : "giảm"} + RSI cắt{" "}
-              {preset === "trend-buy" ? "lên" : "xuống"} MA + ADX &gt; {adxDisplay} —{" "}
-              {tx(t, "alert.riskHint", "Gợi ý SL 1.5×ATR, TP 3×ATR — chỉ tham khảo")}
-            </p>
-            <div className="gp-alert-row">
-              <label className="gp-alert-field">
-                {tx(t, "alert.adxThreshold", "Ngưỡng ADX")}
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={1}
-                  max={100}
-                  value={adxInput}
-                  onChange={(e) => setAdxInput(e.target.value)}
-                />
-              </label>
-            </div>
-            <p className="gp-alert-note">
-              {tx(
-                t,
-                "alert.adxHint",
-                "ADX đo độ mạnh của xu hướng. Ngưỡng càng cao, xu hướng phải càng mạnh mới báo. Mặc định: 20.",
-              )}
-            </p>
-          </>
-        )}
-
-        {(preset === "price" || preset === "custom") && (
-          <div className="gp-alert-row">
-            <label className="gp-alert-field">
-              {tx(t, "alert.side", "Hướng")}
-              <select value={side} onChange={(e) => setSide(e.target.value as AlertSide)}>
-                <option value="BUY">{tx(t, "alert.buy", "Tăng")}</option>
-                <option value="SELL">{tx(t, "alert.sell", "Giảm")}</option>
-              </select>
-            </label>
-            {preset === "price" ? (
-              <label className="gp-alert-field">
-                {tx(t, "alert.targetPrice", "Giá mục tiêu")}
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  value={targetPrice}
-                  onChange={(e) => setTargetPrice(e.target.value)}
-                  placeholder="0.00"
-                />
-              </label>
-            ) : (
-              <>
-                <label className="gp-alert-field">
-                  {tx(t, "alert.conditionLeft", "Điều kiện")}
-                  <select value={customLeft} onChange={(e) => setCustomLeft(e.target.value)}>
-                    {CUSTOM_LEFTS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="gp-alert-field">
-                  {tx(t, "alert.conditionOp", "So sánh")}
-                  <select
-                    value={customOp}
-                    onChange={(e) => setCustomOp(e.target.value as AlertOperator)}
-                  >
-                    {CUSTOM_OPS.map((op) => (
-                      <option key={op} value={op}>
-                        {op}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="gp-alert-field">
-                  {tx(t, "alert.conditionRight", "Ngưỡng")}
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    value={customRight}
-                    onChange={(e) => setCustomRight(e.target.value)}
-                  />
-                </label>
-              </>
-            )}
-          </div>
-        )}
-        {sltpNote && <p className="gp-alert-note">{sltpNote}</p>}
-        {priceNoteKey && (
           <p className="gp-alert-note">
             {tx(
               t,
-              priceNoteKey,
-              pre?.priceSource === "crosshair"
-                ? "Giá từ vị trí con trỏ"
-                : pre?.priceSource === "tick"
-                  ? "Không lấy được giá con trỏ — dùng giá tick mới nhất"
-                  : "Chưa có giá — nhập giá mục tiêu",
+              "decision.conditionExplain",
+              "Đây là cảnh báo theo quy tắc bạn tự dựng. Nó không phải thiết lập MUA/BÁN đạt chuẩn, không có điểm số và không có kế hoạch giao dịch kèm theo.",
             )}
           </p>
-        )}
+          <div className="gp-alert-row">
+            <span>
+              {tx(t, "alert.symbol", "Mã")}: <strong>{editSymbol}</strong>
+            </span>
+            <span>
+              {tx(t, "alert.timeframe", "Khung")}: <strong>{editTimeframe}</strong>
+            </span>
+          </div>
 
-        <div className="gp-alert-row">
           <label className="gp-alert-field">
-            {tx(t, "alert.leadTime", "Báo trước (giây)")}
-            <input
-              type="number"
-              inputMode="numeric"
-              min={1}
-              value={leadTime}
-              onChange={(e) => setLeadTime(e.target.value)}
-            />
-          </label>
-          <label className="gp-alert-field">
-            {tx(t, "alert.cooldownBars", "Nghỉ sau mỗi lần báo (số nến)")}
-            <input
-              type="number"
-              inputMode="numeric"
-              min={0}
-              value={cooldown}
-              onChange={(e) => setCooldown(e.target.value)}
-            />
-          </label>
-          {/* V11-4a §3.1: che do bao som PRE — mac dinh "window". */}
-          <label className="gp-alert-field">
-            {tx(t, "alert.preModeLabel", "Chế độ báo sớm")}
-            <select value={preMode} onChange={(e) => setPreMode(e.target.value as PreMode)}>
-              <option value="window">{preModeWindowText(t, effectiveLead)}</option>
-              <option value="earliest">
-                {tx(t, "alert.preModeEarliest", "Báo ngay khi ổn định")}
+            {tx(t, "alert.preset", "Mẫu cảnh báo")}
+            <select
+              value={preset}
+              onChange={(e) => handlePresetChange(e.target.value as AlertPreset)}
+            >
+              <option value="trend-buy">
+                {tx(t, "alert.presetTrendBuy", "Xu hướng + Động lượng — Tăng")}
               </option>
+              <option value="trend-sell">
+                {tx(t, "alert.presetTrendSell", "Xu hướng + Động lượng — Giảm")}
+              </option>
+              <option value="price">{tx(t, "alert.presetPrice", "Cảnh báo giá")}</option>
+              <option value="custom">{tx(t, "alert.presetCustom", "Tùy chỉnh")}</option>
             </select>
           </label>
-        </div>
-        {leadReduced && (
-          <p className="gp-alert-note">{leadTimeCappedText(t, editTimeframe, effectiveLead)}</p>
-        )}
 
-        <fieldset className="gp-alert-channels">
-          <legend>{tx(t, "alert.channels", "Kênh gửi")}</legend>
-          <label>
-            <input
-              type="checkbox"
-              checked={chPopup}
-              onChange={(e) => setChPopup(e.target.checked)}
-            />
-            {tx(t, "alert.channelPopup", "Popup trong app")}
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={chSound}
-              onChange={(e) => setChSound(e.target.checked)}
-            />
-            {tx(t, "alert.channelSound", "Âm thanh")}
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={chToast}
-              onChange={(e) => setChToast(e.target.checked)}
-            />
-            {tx(t, "alert.channelToast", "Thông báo Windows (toast)")}
-          </label>
-          <label className={telegramConfigured ? undefined : "gp-alert-disabled"}>
-            <input
-              type="checkbox"
-              checked={chTelegram}
-              disabled={!telegramConfigured}
-              onChange={(e) => setChTelegram(e.target.checked)}
-            />
-            {telegramConfigured
-              ? tx(t, "alert.channelTelegram", "Telegram")
-              : tx(t, "alert.telegramOff", "Chưa cấu hình Telegram — nhập ở Cài đặt")}
-          </label>
-          {/* V11-4a §3.3 (F3): dang sua + rule cu co kenh telegram + key
-              da xoa o Cai dat -> giai thich (checkbox van ticked +
-              disabled, kenh duoc giu nguyen — hanh vi dung, truoc day
-              chi thieu giai thich). */}
-          {editing && editing.channels.includes("telegram") && !telegramConfigured && (
+          {(preset === "trend-buy" || preset === "trend-sell") && (
+            <>
+              <p className="gp-alert-note">
+                EMA nhanh {preset === "trend-buy" ? ">" : "<"} EMA chậm + SuperTrend{" "}
+                {preset === "trend-buy" ? "tăng" : "giảm"} + RSI cắt{" "}
+                {preset === "trend-buy" ? "lên" : "xuống"} MA + ADX &gt; {adxDisplay} —{" "}
+                {tx(t, "alert.riskHint", "Gợi ý SL 1.5×ATR, TP 3×ATR — chỉ tham khảo")}
+              </p>
+              <div className="gp-alert-row">
+                <label className="gp-alert-field">
+                  {tx(t, "alert.adxThreshold", "Ngưỡng ADX")}
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={1}
+                    max={100}
+                    value={adxInput}
+                    onChange={(e) => setAdxInput(e.target.value)}
+                  />
+                </label>
+              </div>
+              <p className="gp-alert-note">
+                {tx(
+                  t,
+                  "alert.adxHint",
+                  "ADX đo độ mạnh của xu hướng. Ngưỡng càng cao, xu hướng phải càng mạnh mới báo. Mặc định: 20.",
+                )}
+              </p>
+            </>
+          )}
+
+          {(preset === "price" || preset === "custom") && (
+            <div className="gp-alert-row">
+              <label className="gp-alert-field">
+                {tx(t, "alert.side", "Hướng")}
+                <select value={side} onChange={(e) => setSide(e.target.value as AlertSide)}>
+                  <option value="BUY">{tx(t, "alert.buy", "Tăng")}</option>
+                  <option value="SELL">{tx(t, "alert.sell", "Giảm")}</option>
+                </select>
+              </label>
+              {preset === "price" ? (
+                <label className="gp-alert-field">
+                  {tx(t, "alert.targetPrice", "Giá mục tiêu")}
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    value={targetPrice}
+                    onChange={(e) => setTargetPrice(e.target.value)}
+                    placeholder="0.00"
+                  />
+                </label>
+              ) : (
+                <>
+                  <label className="gp-alert-field">
+                    {tx(t, "alert.conditionLeft", "Điều kiện")}
+                    <select value={customLeft} onChange={(e) => setCustomLeft(e.target.value)}>
+                      {CUSTOM_LEFTS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="gp-alert-field">
+                    {tx(t, "alert.conditionOp", "So sánh")}
+                    <select
+                      value={customOp}
+                      onChange={(e) => setCustomOp(e.target.value as AlertOperator)}
+                    >
+                      {CUSTOM_OPS.map((op) => (
+                        <option key={op} value={op}>
+                          {op}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="gp-alert-field">
+                    {tx(t, "alert.conditionRight", "Ngưỡng")}
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      value={customRight}
+                      onChange={(e) => setCustomRight(e.target.value)}
+                    />
+                  </label>
+                </>
+              )}
+            </div>
+          )}
+          {sltpNote && <p className="gp-alert-note">{sltpNote}</p>}
+          {priceNoteKey && (
             <p className="gp-alert-note">
               {tx(
                 t,
-                "alert.telegramKeyRemovedHint",
-                "Đã xóa key Telegram ở Cài đặt — kênh giữ nguyên, nhập lại key để gửi được",
+                priceNoteKey,
+                pre?.priceSource === "crosshair"
+                  ? "Giá từ vị trí con trỏ"
+                  : pre?.priceSource === "tick"
+                    ? "Không lấy được giá con trỏ — dùng giá tick mới nhất"
+                    : "Chưa có giá — nhập giá mục tiêu",
               )}
             </p>
           )}
-        </fieldset>
 
-        {error && <p className="gp-alert-error">{error}</p>}
-        <p className="gp-disclaimer">{tx(t, "disclaimer", "Không phải khuyến nghị đầu tư.")}</p>
+          <div className="gp-alert-row">
+            <label className="gp-alert-field">
+              {tx(t, "alert.leadTime", "Báo trước (giây)")}
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                value={leadTime}
+                onChange={(e) => setLeadTime(e.target.value)}
+              />
+            </label>
+            <label className="gp-alert-field">
+              {tx(t, "alert.cooldownBars", "Nghỉ sau mỗi lần báo (số nến)")}
+              <input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                value={cooldown}
+                onChange={(e) => setCooldown(e.target.value)}
+              />
+            </label>
+            {/* V11-4a §3.1: che do bao som PRE — mac dinh "window". */}
+            <label className="gp-alert-field">
+              {tx(t, "alert.preModeLabel", "Chế độ báo sớm")}
+              <select value={preMode} onChange={(e) => setPreMode(e.target.value as PreMode)}>
+                <option value="window">{preModeWindowText(t, effectiveLead)}</option>
+                <option value="earliest">
+                  {tx(t, "alert.preModeEarliest", "Báo ngay khi ổn định")}
+                </option>
+              </select>
+            </label>
+          </div>
+          {leadReduced && (
+            <p className="gp-alert-note">{leadTimeCappedText(t, editTimeframe, effectiveLead)}</p>
+          )}
+
+          <fieldset className="gp-alert-channels">
+            <legend>{tx(t, "alert.channels", "Kênh gửi")}</legend>
+            <label>
+              <input
+                type="checkbox"
+                checked={chPopup}
+                onChange={(e) => setChPopup(e.target.checked)}
+              />
+              {tx(t, "alert.channelPopup", "Popup trong app")}
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={chSound}
+                onChange={(e) => setChSound(e.target.checked)}
+              />
+              {tx(t, "alert.channelSound", "Âm thanh")}
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={chToast}
+                onChange={(e) => setChToast(e.target.checked)}
+              />
+              {tx(t, "alert.channelToast", "Thông báo Windows (toast)")}
+            </label>
+            <label className={telegramConfigured ? undefined : "gp-alert-disabled"}>
+              <input
+                type="checkbox"
+                checked={chTelegram}
+                disabled={!telegramConfigured}
+                onChange={(e) => setChTelegram(e.target.checked)}
+              />
+              {telegramConfigured
+                ? tx(t, "alert.channelTelegram", "Telegram")
+                : tx(t, "alert.telegramOff", "Chưa cấu hình Telegram — nhập ở Cài đặt")}
+            </label>
+            {/* V11-4a §3.3 (F3): dang sua + rule cu co kenh telegram + key
+              da xoa o Cai dat -> giai thich (checkbox van ticked +
+              disabled, kenh duoc giu nguyen — hanh vi dung, truoc day
+              chi thieu giai thich). */}
+            {editing && editing.channels.includes("telegram") && !telegramConfigured && (
+              <p className="gp-alert-note">
+                {tx(
+                  t,
+                  "alert.telegramKeyRemovedHint",
+                  "Đã xóa key Telegram ở Cài đặt — kênh giữ nguyên, nhập lại key để gửi được",
+                )}
+              </p>
+            )}
+          </fieldset>
+
+          {error && <p className="gp-alert-error">{error}</p>}
+          <p className="gp-disclaimer">{tx(t, "disclaimer", "Không phải khuyến nghị đầu tư.")}</p>
+        </div>
         <div className="gp-alert-actions">
           <button onClick={handleCreate}>
             {editing ? tx(t, "alert.save", "Lưu") : tx(t, "alert.create", "Tạo cảnh báo")}
