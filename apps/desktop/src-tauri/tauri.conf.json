@@ -27,9 +27,7 @@
     "active": true,
     "targets": ["msi"],
     "category": "Finance",
-    "resources": [
-      "../../mt5-ea/GoldPulseBridge.mq5"
-    ],
+    "resources": ["../../mt5-ea/GoldPulseBridge.mq5"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

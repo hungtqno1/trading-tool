@@ -2,7 +2,7 @@
 
 - **Ngày:** 2026-12-07
 - **Người viết:** R4 (coder PR A)
-- **Trạng thái:** Chấp nhận — thiết kế G0 đã đạt (R3, 2026-12-04); PR A (bước 1–2) đã code, PR B (bước 3–4) và PR C (bước 5–6) tiếp sau
+- **Trạng thái:** Chấp nhận — thiết kế G0 đã đạt (R3, 2026-12-04); PR A (bước 1–2) đã merge (PR #41, 735b8f0); PR B (bước 3–4) đã code (xem mục "Quyết định của PR B" cuối file), PR C (bước 5–6) tiếp sau
 - **Liên quan:** Thiết kế `workspace/goals/goldpulse-desktop/files/Thiet-ke-S3-MT5-Live-R3.md` (582 dòng, nền main 7bf749a); PR A nhánh `s3-mt5-transport`
 - **Nền:** `origin/main` **0ecba74** (PR #39 + PR #40 đã merge). Baseline đo lại trên worktree trước khi code: **196 file, 1766/1766 passed**.
 
@@ -68,4 +68,42 @@ Package mới `packages/providers/src/mt5/` (providers thêm dep `@goldpulse/exe
 - Test mới: protocol (5), retcodes (13), fake-port (6), local-transport (18 — đủ bảng §2.4, idempotency, timeout 5s bằng fake timer, late response + diagnostic, EA_NOT_CONNECTED, 7 message còn lại, setAuthToken), mt5-port (4), execution-service S3 (8 — PARTIALLY_FILLED + journal note, UNKNOWN + ORDER_UNKNOWN, FILLED giữ retcode thật, REJECTED 10019, transport throw, MT5-09 paper không gọi liveTransport, MT5-28 double-confirm 1 send, confirm lần 2 sau FILLED).
 - Typecheck root (`tsc --noEmit -p tsconfig.json`) exit 0; typecheck apps/desktop exit 0; ESLint (file đổi) exit 0; Prettier `--check` (file đổi) exit 0 (sau 1 lần `--write` sửa format 8 file); Vite build từ trong apps/desktop exit 0 (built 7.9s; cảnh báo chunk >500kB có sẵn từ trước).
 - **Rust KHÔNG biên dịch được trên VM này (không có cargo — ADR-0016); CI Windows là cổng bắt buộc cho PR B.** PR A không có file Rust nào.
+- **D-check chưa làm (cần tài khoản MT5 demo Q5 — Founder):** kết nối EA thật, đặt lệnh live demo, đồng bộ vị thế/deals, mở khóa live. Code viết xong, D-check đợi Q5.
+
+## Quyết định của PR B (bước 3–4)
+
+### Bước 3 — Rust TCP server (§1)
+
+- `apps/desktop/src-tauri/src/mt5_server.rs` (mới, ~1090 dòng incl. test) + `main.rs` đăng ký 4 commands + `tauri.conf.json` `bundle.resources`: `["../../mt5-ea/GoldPulseBridge.mq5"]`.
+- Listener `127.0.0.1:17342` (chỉ loopback — `start()` không nhận host, chỉ nhận port; test assert `local_addr().is_loopback()`); 1 kết nối EA duy nhất (thứ 2 → `ERROR ALREADY_CONNECTED` + đóng, không thay thế kết nối cũ); `std::thread` + `std::net`, không thêm crate (`serde`/`serde_json` đã có).
+- Khung: JSON-lines, giới hạn 64 KB/dòng (dòng dài hơn → đóng + `LINE_TOO_LONG`); mỗi dòng EA gửi phải có `protocol: 1` + `auth` == token (sai → `ERROR AUTH_FAILED`/`VERSION_MISMATCH` + đóng, không forward). PING → PONG `{serverTime}` (không forward lên TS); mọi dòng hợp lệ đều cập nhật `lastPingAtMs`; im lặng >15 s → đóng + `mt5-status HEARTBEAT_TIMEOUT` (test dùng `cfg(test)` = 200 ms).
+- 4 commands đúng tên PR A đã gọi trong `TauriMt5ServerPort`: `mt5_start_server {token, port} → {port}` (đang chạy → no-op, trả cổng hiện tại), `mt5_stop_server` (gửi BYE nếu kịp + xóa session file), `mt5_send {message}` (chưa có EA → lỗi đúng chuỗi `"EA_NOT_CONNECTED"` mà TS match), `mt5_export_ea → {path}` (copy resource ra `%APPDATA%\GoldPulse\GoldPulseBridge.mq5`). 2 events: `mt5-message {line}`, `mt5-status {connected, eaVersion, accountLogin, lastPingAtMs, reason}` (`accountLogin` string theo `Mt5StatusPayload` của TS).
+- Token: frontend sinh (PR C nối), Rust chỉ lưu + so khớp + ghi file; token không bao giờ xuất hiện trong log/event.
+- `mt5_export_ea` thử 2 vị trí resource (`GoldPulseBridge.mq5` flat và `mt5-ea/GoldPulseBridge.mq5` nested) và lỗi rõ ràng nếu không tìm thấy — địa chỉ mối lo "resource path sai là lỗi im lặng" (§6.5).
+- Test Rust (chạy trên CI Linux, không cần Windows/MT5): bind loopback, session file, start 2 lần no-op, `send` khi chưa có EA, PING/PONG, HELLO forward + status, AUTH_FAILED/VERSION_MISMATCH, dòng >64 KB, ALREADY_CONNECTED, heartbeat timeout. Sink event trừu tượng (`Mt5EventSink`) để test không cần AppHandle.
+
+### Bước 4 — EA (§6)
+
+- `mt5-ea/GoldPulseBridge.mq5` (mới, ~900 dòng, v1.0.0): chỉ thực thi lệnh app gửi; magic 20261130; comment = clientOrderId cắt 31 ký tự giữ đầu; `OrderCheck` trước mọi `OrderSend` (PLACE/MODIFY/CLOSE); deviation mặc định 10 (input 3–50); filling mode theo symbol (IOC > FOK > RETURN); ticket trả về ưu tiên deal (`result.deal`, rồi mới `result.order`).
+- Đủ 8 message §2.2 + HELLO/PING/BYE; `GET_SYMBOL_SPEC` trả `found:false` khi symbol không tồn tại; `GET_SYMBOLS` từ Market Watch; `GET_DEALS` chỉ deal BUY/SELL, giới hạn 200 deal/response (giữ response dưới 64 KB); thời gian trả về đơn vị ms (`POSITION_TIME`/`DEAL_TIME` × 1000), `GET_DEALS` nhận `from`/`to` ms.
+- MQL5 không có JSON parser sẵn — EA dùng helper tối thiểu (`JsonGetString`/`JsonGetDouble`/`JsonGetLong`, escape khi ghep JSON).
+- **Q-01:** đọc lại session file trước MỖI lần reconnect; `AUTH_FAILED` → đọc lại 1 lần + thử lại ngay 1 lần, rồi về backoff 1 s/2 s/5 s/tối đa 30 s; không bao giờ gửi token rỗng/cũ; file không đọc được thì chờ trong backoff; HELLO gửi lại sau mỗi reconnect; không `Sleep()` dài trong `OnTimer` (poll socket 100 ms + timer 1 s).
+- **O-S3-5 ĐÃ XÁC MINH (2026-12-07):** 10019 = `TRADE_RETCODE_NO_MONEY` (MQL5 Reference, "Return Codes of the Trade Server") — ghi trong header EA + comment `retcodes.ts`.
+- Log EA chỉ ghi `clientOrderId` + retcode + ticket (không token, không giá chi tiết thừa).
+
+### Lệch so với thiết kế — PR B (ghi chú, có lý do)
+
+- **Đường dẫn session file (§1.3/§6.2):** thiết kế ghi `%APPDATA%\GoldPulse\mt5-session.json`. MQL5 `FileOpen` chỉ đọc được `MQL5\Files` hoặc Common Files (`FILE_COMMON`) — "Work with files from other directories is prohibited" (MQL5 Reference, "File Functions", đã kiểm chứng 2026-12-07). Đường dẫn thiết kế KHÔNG đọc được từ EA thuần MQL5 nếu không dùng DLL (bị cấm §6.1). Rust ghi file vào `%APPDATA%\MetaQuotes\Terminal\Common\Files\GoldPulse-mt5-session.json`, EA đọc bằng `FILE_COMMON`; cùng biên bảo mật `%APPDATA%` của user. EA kiểm tra `port` trong file khớp cổng đã cấu hình trước khi nối (bảo vệ multi-terminal). File export `.mq5` vẫn ở `%APPDATA%\GoldPulse\` theo thiết kế (người dùng copy tay — không liên quan EA đọc).
+- **Dạng dòng PING/HELLO (§1.4/§6.2):** thiết kế viết PING dạng rút gọn `{"type":"PING","auth":"…"}` (không có `protocol`), nhưng Rust kiểm `protocol == 1` trên MỌI dòng — EA gửi PING/HELLO/BYE dưới dạng envelope đầy đủ `{protocol:1, id, type, auth, payload}` (thống nhất khung; TS `parseMt5Line` cũng chấp nhận). Dòng điều khiển Rust → EA giữ đúng dạng thiết kế: PONG `{protocol:1,type:"PONG",serverTime}`, ERROR `{protocol:1,type:"ERROR",code,message}`.
+- **Ticket trong ORDER_RESULT (§2.2):** thiết kế không nói rõ ticket nào — EA trả `result.deal` khi có (vị thế thật trên broker), rồi mới `result.order`.
+- **Giới hạn GET_DEALS:** tối đa 200 deal/response (thiết kế không giới hạn) để response không vượt 64 KB/dòng.
+- **Đường dẫn resource:** `tauri.conf.json` khai đúng `../../mt5-ea/GoldPulseBridge.mq5` theo §6.5; code thử cả dạng flat và nested trong thư mục resource (hành vi bundler khác nhau theo phiên bản) thay vì đoán 1 dạng.
+
+## Kiểm chứng (PR B)
+
+- Baseline nền 735b8f0 (sau merge PR #41): **201 file, 1823/1823 passed**.
+- Sau PR B: full suite **201 file, 1823/1823 passed** (giữ nguyên nền 735b8f0 — PR B không thêm test TS; thay đổi TS duy nhất là comment O-S3-5 trong `retcodes.ts`; test Rust chạy trên CI).
+- Typecheck root + apps/desktop, ESLint (file đổi), Prettier, Vite build: (xem handover R4).
+- **Rust KHÔNG biên dịch được trên VM này (không có cargo — ADR-0016); CI Windows/Linux là cổng bắt buộc cho PR B** (biên dịch + chạy test Rust). Test Rust viết để chạy được trên CI Linux (không cần Windows/MT5).
+- **EA CHƯA biên dịch F7** (không có MetaEditor/Windows trên VM này); CI không có MQL5 — kiểm tay ở bước D (gắn EA lên chart demo → HELLO → app hiện EA connected + Q-01 restart app).
 - **D-check chưa làm (cần tài khoản MT5 demo Q5 — Founder):** kết nối EA thật, đặt lệnh live demo, đồng bộ vị thế/deals, mở khóa live. Code viết xong, D-check đợi Q5.
