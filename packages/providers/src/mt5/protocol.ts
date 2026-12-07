@@ -247,6 +247,8 @@ export interface DealsRequestPayload {
 
 export interface DealsPayload {
   deals: BrokerDealPayload[];
+  /** true khi cửa sổ còn deal BUY/SELL chưa trả (EA cắt ở 200 deal) — bước 7 phân trang khi true (thiết kế §2.2 hàng 8, §7.1; lệch PR B #4). */
+  truncated: boolean;
 }
 
 /** HELLO — EA gui khi noi (khong phai response cua request nao). */

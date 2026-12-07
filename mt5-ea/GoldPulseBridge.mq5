@@ -798,13 +798,20 @@ void HandleGetDeals(const string &id, const string &line)
    datetime to = (datetime)(toMs / 1000);
    if(!HistorySelect(from, to))
      {
-      SendLine(Envelope(id, "DEALS", "{\"deals\":[]}"));
+      SendLine(Envelope(id, "DEALS", "{\"deals\":[],\"truncated\":false}"));
       return;
      }
    int total = HistoryDealsTotal();
    string arr = "";
    int count = 0;
-   for(int i = 0; i < total && count < MAX_DEALS_PER_RESPONSE; i++)
+   // truncated = true khi cua so con deal BUY/SELL chua tra (lech PR B
+   // #4 — R3 chap nhan cap 200 co dieu kien: EA phai bao co cat bot.
+   // EA tra 200 deal CU nhat truoc (HistoryDealGetTicket duyet theo
+   // thoi gian tang dan); neu cat im lang se mat dung cac deal MOI
+   // nhat ma sync buoc 7 can doi soat (MT5-27). Sync thay truncated
+   // = true thi chia doi cua so from/to va goi lai toi khi false.)
+   bool truncated = false;
+   for(int i = 0; i < total; i++)
      {
       ulong deal = HistoryDealGetTicket(i);
       if(deal == 0)
@@ -813,6 +820,13 @@ void HandleGetDeals(const string &id, const string &line)
       // Chi deal mua/ban — bo qua balance/credit/correction.
       if(dtype != DEAL_TYPE_BUY && dtype != DEAL_TYPE_SELL)
          continue;
+      // Da du 200 deal: chi quet tiep de biet cua so con deal chua tra
+      // khong (khong append them vao response).
+      if(count >= MAX_DEALS_PER_RESPONSE)
+        {
+         truncated = true;
+         break;
+        }
       string symbol = HistoryDealGetString(deal, DEAL_SYMBOL);
       long magic = HistoryDealGetInteger(deal, DEAL_MAGIC);
       double volume = HistoryDealGetDouble(deal, DEAL_VOLUME);
@@ -830,7 +844,7 @@ void HandleGetDeals(const string &id, const string &line)
          (int)magic, JsonStringOrNull(comment), timeSec * 1000);
       count++;
      }
-   SendLine(Envelope(id, "DEALS", "{\"deals\":[" + arr + "]}"));
+   SendLine(Envelope(id, "DEALS", "{\"deals\":[" + arr + "],\"truncated\":" + (truncated ? "true" : "false") + "}"));
 }
 
 //+------------------------------------------------------------------+

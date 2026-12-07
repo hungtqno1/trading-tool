@@ -271,7 +271,7 @@ describe("LocalTransport — timeout / mat ket noi", () => {
 });
 
 describe("LocalTransport — cac message khac (§2.2)", () => {
-  function setup(): { port: FakePort; transport: LocalTransport } {
+  function setup(dealsTruncated = false): { port: FakePort; transport: LocalTransport } {
     const port = new FakePort();
     port.autoRespond = (req) => {
       const payload = req.payload as Record<string, unknown>;
@@ -373,6 +373,7 @@ describe("LocalTransport — cac message khac (§2.2)", () => {
             ...base,
             type: "DEALS",
             payload: {
+              truncated: dealsTruncated,
               deals: [
                 {
                   ticket: "888001",
@@ -429,9 +430,18 @@ describe("LocalTransport — cac message khac (§2.2)", () => {
     expect(closed.closedVolume).toBe(0.2);
     const modified = await transport.modifyOrder("777001", 3646, 3661);
     expect(modified.retcode).toBe(10009);
-    const deals = await transport.getDeals(1796600000000, 1796600002000);
+    const { deals, truncated } = await transport.getDeals(1796600000000, 1796600002000);
     expect(deals).toHaveLength(1);
     expect(deals[0]?.positionId).toBe("777001");
+    expect(truncated).toBe(false);
+    transport.dispose();
+  });
+
+  it("getDeals: truncated=true khi EA bao cua so con deal chua tra (lech PR B #4)", async () => {
+    const { transport } = setup(true);
+    const { deals, truncated } = await transport.getDeals(1796600000000, 1796600002000);
+    expect(deals).toHaveLength(1);
+    expect(truncated).toBe(true);
     transport.dispose();
   });
 

@@ -302,12 +302,15 @@ export class LocalTransport implements IOrderTransport {
     };
   }
 
-  async getDeals(fromMs: number, toMs: number): Promise<BrokerDeal[]> {
+  async getDeals(
+    fromMs: number,
+    toMs: number,
+  ): Promise<{ deals: BrokerDeal[]; truncated: boolean }> {
     const payload = await this.request<DealsPayload>("GET_DEALS", {
       from: fromMs,
       to: toMs,
     });
-    return [...payload.deals];
+    return { deals: [...payload.deals], truncated: payload.truncated };
   }
 
   private async placeOrder(order: TransportOrder): Promise<OrderResult> {
