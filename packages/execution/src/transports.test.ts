@@ -23,6 +23,8 @@ describe("FakeTransport", () => {
       fillPrice: 3650.1,
       volume: 0.2,
       reason: null,
+      retcode: null,
+      retcodeText: null,
     });
     const result = await transport.send(order());
     expect(result).toEqual({
@@ -31,6 +33,8 @@ describe("FakeTransport", () => {
       fillPrice: 3650.1,
       volume: 0.2,
       reason: null,
+      retcode: null,
+      retcodeText: null,
     });
     expect(transport.sentOrders).toHaveLength(1);
     expect(transport.sentOrders[0]?.clientOrderId).toBe("gp-1-1");
@@ -43,6 +47,8 @@ describe("FakeTransport", () => {
       fillPrice: o.entryPrice,
       volume: o.volume,
       reason: null,
+      retcode: null,
+      retcodeText: null,
     }));
     const result = await transport.send(order({ symbol: "BTCUSDT", entryPrice: 97000 }));
     expect(result.ticket).toBe("t-BTCUSDT");
@@ -53,7 +59,15 @@ describe("FakeTransport", () => {
     let calls = 0;
     const transport = new FakeTransport(() => {
       calls += 1;
-      return { status: "FILLED", ticket: "t-1", fillPrice: 3650, volume: 0.2, reason: null };
+      return {
+        status: "FILLED",
+        ticket: "t-1",
+        fillPrice: 3650,
+        volume: 0.2,
+        reason: null,
+        retcode: null,
+        retcodeText: null,
+      };
     });
     const first = await transport.send(order());
     const second = await transport.send(order({ entryPrice: 3700 }));
@@ -69,6 +83,8 @@ describe("FakeTransport", () => {
       fillPrice: null,
       volume: 0,
       reason: "Nope",
+      retcode: null,
+      retcodeText: null,
     });
     await transport.send(order({ clientOrderId: "gp-a-1" }));
     await transport.send(order({ clientOrderId: "gp-b-1" }));

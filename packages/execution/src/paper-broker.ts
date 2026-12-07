@@ -42,6 +42,9 @@ export class PaperBroker implements IOrderTransport {
         fillPrice: null,
         volume: 0,
         reason: "Không có giá live cho symbol",
+        // Paper khong phai ma broker that (S3 §4.1).
+        retcode: null,
+        retcodeText: null,
       };
       this.results.set(order.clientOrderId, { ...rejected });
       return { ...rejected };
@@ -55,6 +58,8 @@ export class PaperBroker implements IOrderTransport {
       fillPrice,
       volume: order.volume,
       reason: null,
+      retcode: null,
+      retcodeText: null,
     };
     this.results.set(order.clientOrderId, { ...filled });
     return { ...filled };

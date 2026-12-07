@@ -6,7 +6,13 @@
  */
 import { describe, expect, it } from "vitest";
 import { DEFAULT_RISK_POLICY_PAPER, MemoryKillSwitchStore } from "@goldpulse/risk";
-import { MemoryExecutionLog, type ExecutionStore } from "@goldpulse/execution";
+import {
+  MemoryExecutionLog,
+  type ExecutionStore,
+  type IOrderTransport,
+  type OrderResult,
+  type TransportOrder,
+} from "@goldpulse/execution";
 import {
   ADMIN_SESSION,
   NO_LICENSE,
@@ -104,6 +110,8 @@ function makeService(
     getTradePlanByDecisionId?: (
       decisionId: string,
     ) => import("@goldpulse/execution").TradePlanLike | null;
+    /** Transport live gia (S3) — tiem FakeTransport; khong co = hanh vi GD8. */
+    liveTransport?: IOrderTransport;
   } = {},
 ): Harness {
   const store = opts.store ?? new MemoryExecutionLog();
@@ -145,6 +153,7 @@ function makeService(
     paperSlippage: opts.paperSlippage,
     paperFeePerTrade: opts.paperFeePerTrade,
     getTradePlanByDecisionId: opts.getTradePlanByDecisionId,
+    liveTransport: opts.liveTransport,
   };
   const service = new ExecutionService(deps);
   service.init(NOW);
@@ -919,5 +928,211 @@ describe("V11-5 §8 — TC-20 paper broker + cost model + fee at close + net-of-
     expect(jt.followedPlan).toBe(true);
     expect(jt.note).toBeNull();
     expect(jt.fees).toBeCloseTo(5.6, 9);
+  });
+});
+
+describe("S3 — confirmIntent live (PR A, ADR-0052 §4.3)", () => {
+  /** Transport gia: tra ket qua cau hinh san, dem so lan send. */
+  class FakeTransport implements IOrderTransport {
+    sends = 0;
+    lastOrder: TransportOrder | null = null;
+    constructor(private readonly result: OrderResult | Error) {}
+    async send(order: TransportOrder): Promise<OrderResult> {
+      this.sends++;
+      this.lastOrder = order;
+      if (this.result instanceof Error) throw this.result;
+      return { ...this.result };
+    }
+  }
+
+  /** Chen truc tiep 1 intent LIVE dang AWAITING_CONFIRM (production PR A
+   * chua tao duoc intent LIVE — createIntent van ep PAPER; buoc 6 moi mo). */
+  function insertLiveIntent(
+    h: Harness,
+    id = "gp-live-1",
+    overrides: Partial<import("@goldpulse/execution").ExecutionIntent> = {},
+  ): string {
+    h.store.saveIntent({
+      id,
+      ruleId: "rule-1",
+      alertEventId: null,
+      symbol: "XAUUSD",
+      side: "BUY",
+      mode: "LIVE",
+      state: "AWAITING_CONFIRM",
+      entryPrice: 3650,
+      stopLoss: 3645,
+      takeProfit: 3660,
+      lot: 0.2,
+      riskAmount: 100,
+      riskPct: 0.01,
+      retcode: null,
+      brokerTicket: null,
+      fillPrice: null,
+      rejectCode: null,
+      rejectReason: null,
+      decisionId: null,
+      isPaper: false,
+      isAdminTest: false,
+      createdAt: NOW,
+      updatedAt: NOW,
+      ...overrides,
+    });
+    return id;
+  }
+
+  function filledResult(overrides: Partial<OrderResult> = {}): OrderResult {
+    return {
+      status: "FILLED",
+      ticket: "777001",
+      fillPrice: 3650.2,
+      volume: 0.2,
+      retcode: 10009,
+      retcodeText: "TRADE_RETCODE_DONE",
+      reason: null,
+      ...overrides,
+    };
+  }
+
+  it("PARTIALLY_FILLED -> intent PARTIALLY_FILLED, vi the mo voi volume DA KHOP, journal ghi note", async () => {
+    const live = new FakeTransport({
+      status: "PARTIALLY_FILLED",
+      ticket: "777001",
+      fillPrice: 3650.2,
+      volume: 0.1,
+      retcode: 10010,
+      retcodeText: "TRADE_RETCODE_DONE_PARTIAL",
+      reason: null,
+    });
+    const h = makeService({ liveTransport: live });
+    const id = insertLiveIntent(h);
+    const res = await h.service.confirmIntent(id, undefined, NOW + 1000);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.intent.state).toBe("PARTIALLY_FILLED");
+    expect(res.intent.brokerTicket).toBe("777001");
+    expect(res.intent.fillPrice).toBe(3650.2);
+    expect(res.intent.retcode).toBe(10010);
+    // Intent giu lot yeu cau ban dau (0.2); vi the chi mo 0.1 da khop.
+    expect(res.intent.lot).toBe(0.2);
+    expect(live.sends).toBe(1);
+    const positions = h.store.listOpenPositions(false);
+    expect(positions).toHaveLength(1);
+    expect(positions[0]?.volume).toBe(0.1);
+    expect(positions[0]?.ticket).toBe("777001");
+    // Cham TP -> dong vi the; journal ghi volume da khop + note khop 1 phan.
+    const closed = h.service.onTick("XAUUSD", 3660, NOW + 2000);
+    expect(closed).toHaveLength(1);
+    expect(closed[0]?.volume).toBe(0.1);
+    expect(closed[0]?.note).toContain("Khớp 1 phần, phần còn lại không tự gửi thêm");
+    expect(h.store.getIntent(id)?.state).toBe("CLOSED");
+  });
+
+  it("UNKNOWN (retcode 10011) -> intent UNKNOWN + log ORDER_UNKNOWN, khong gui lai", async () => {
+    const live = new FakeTransport({
+      status: "UNKNOWN",
+      ticket: null,
+      fillPrice: null,
+      volume: 0,
+      retcode: 10011,
+      retcodeText: "TRADE_RETCODE_ERROR",
+      reason: "Lỗi không xác định từ server giao dịch",
+    });
+    const h = makeService({ liveTransport: live });
+    const id = insertLiveIntent(h);
+    const res = await h.service.confirmIntent(id, undefined, NOW + 1000);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.reason).toContain("Không rõ trạng thái");
+    expect(h.store.getIntent(id)?.state).toBe("UNKNOWN");
+    expect(live.sends).toBe(1);
+    const events = h.store.listRiskEvents();
+    expect(events.some((e) => e.kind === "ORDER_UNKNOWN")).toBe(true);
+    expect(h.notifies.join(" ")).toContain("KHÔNG RÕ trạng thái");
+  });
+
+  it("FILLED live giu retcode that tu transport (10008 PLACED), khong ep ve 10009", async () => {
+    const live = new FakeTransport(
+      filledResult({ retcode: 10008, retcodeText: "TRADE_RETCODE_PLACED" }),
+    );
+    const h = makeService({ liveTransport: live });
+    const id = insertLiveIntent(h);
+    const res = await h.service.confirmIntent(id, undefined, NOW + 1000);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.intent.state).toBe("FILLED");
+    expect(res.intent.retcode).toBe(10008);
+    expect(live.sends).toBe(1);
+  });
+
+  it("REJECTED live (10019) -> rejectCode = ten ma + rejectReason = dien giai vi", async () => {
+    const live = new FakeTransport({
+      status: "REJECTED",
+      ticket: null,
+      fillPrice: null,
+      volume: 0,
+      retcode: 10019,
+      retcodeText: "TRADE_RETCODE_NO_MONEY",
+      reason: "Không đủ tiền để thực hiện giao dịch",
+    });
+    const h = makeService({ liveTransport: live });
+    const id = insertLiveIntent(h);
+    const res = await h.service.confirmIntent(id, undefined, NOW + 1000);
+    expect(res.ok).toBe(false);
+    const intent = h.store.getIntent(id);
+    expect(intent?.state).toBe("REJECTED");
+    expect(intent?.rejectCode).toBe("NO_MONEY");
+    expect(intent?.rejectReason).toBe("Không đủ tiền để thực hiện giao dịch");
+    expect(live.sends).toBe(1);
+  });
+
+  it("transport throw (EA_NOT_CONNECTED) -> UNKNOWN, khong gui lai (GD8)", async () => {
+    const live = new FakeTransport(new Error("EA_NOT_CONNECTED"));
+    const h = makeService({ liveTransport: live });
+    const id = insertLiveIntent(h);
+    const res = await h.service.confirmIntent(id, undefined, NOW + 1000);
+    expect(res.ok).toBe(false);
+    expect(h.store.getIntent(id)?.state).toBe("UNKNOWN");
+    expect(live.sends).toBe(1);
+    expect(h.store.listRiskEvents().some((e) => e.kind === "ORDER_UNKNOWN")).toBe(true);
+  });
+
+  it("MT5-09 (S): confirm Paper KHONG BAO GIO goi liveTransport", async () => {
+    const live = new FakeTransport(filledResult());
+    const h = makeService({ liveTransport: live });
+    const filled = await fillOne(h);
+    expect(filled.state).toBe("FILLED");
+    expect(filled.retcode).toBe(10009);
+    expect(live.sends).toBe(0);
+  });
+
+  it("MT5-28 (N): 2 confirm dong thoi (SL tay) cung intent -> chi 1 send", async () => {
+    const live = new FakeTransport(filledResult());
+    const h = makeService({ liveTransport: live });
+    const id = insertLiveIntent(h);
+    const [a, b] = await Promise.all([
+      h.service.confirmIntent(id, { stopLoss: 3645 }, NOW + 1000),
+      h.service.confirmIntent(id, { stopLoss: 3645 }, NOW + 1000),
+    ]);
+    expect(live.sends).toBe(1);
+    const oks = [a, b].filter(
+      (r): r is { ok: true; intent: import("@goldpulse/execution").ExecutionIntent } => r.ok,
+    );
+    const fails = [a, b].filter((r): r is { ok: false; reason: string } => !r.ok);
+    expect(oks).toHaveLength(1);
+    expect(fails).toHaveLength(1);
+    expect(fails[0]?.reason).toBe("Lệnh đang gửi, không gửi lại");
+    expect(h.store.getIntent(id)?.state).toBe("FILLED");
+  });
+
+  it("MT5-28: confirm lan 2 SAU khi gui xong (intent da FILLED) -> tu choi vi het cho xac nhan", async () => {
+    const live = new FakeTransport(filledResult());
+    const h = makeService({ liveTransport: live });
+    const id = insertLiveIntent(h);
+    const first = await h.service.confirmIntent(id, undefined, NOW + 1000);
+    expect(first.ok).toBe(true);
+    const second = await h.service.confirmIntent(id, undefined, NOW + 2000);
+    expect(second.ok).toBe(false);
+    expect(live.sends).toBe(1);
   });
 });

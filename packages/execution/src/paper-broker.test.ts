@@ -43,6 +43,8 @@ describe("PaperBroker", () => {
       ticket: null,
       fillPrice: null,
       volume: 0,
+      retcode: null,
+      retcodeText: null,
       reason: "Không có giá live cho symbol",
     });
   });

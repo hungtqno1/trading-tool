@@ -55,12 +55,14 @@ import {
   transition,
   type ExecutionIntent,
   type ExecutionStore,
+  type IOrderTransport,
   type JournalStats,
   type JournalTrade,
   type OrderResult,
   type Position,
   type TradePlanLike,
 } from "@goldpulse/execution";
+import { MT5_RETCODE_DONE_PARTIAL, retcodeCode } from "@goldpulse/providers/src/mt5/retcodes.js";
 import { suggestSlTpForRule, type AlertRule } from "@goldpulse/alerts";
 import { DEFAULT_COST_MODEL, type ContractSpec, type CostModel } from "@goldpulse/core";
 import type { AlertBusPayload } from "@goldpulse/core";
@@ -344,6 +346,12 @@ export interface ExecutionServiceDeps {
   getSession: () => Session;
   /** Gia tick cuoi cua GoldPulse (PaperBroker khop tai gia nay). */
   getLastPrice: (symbol: string) => number | null;
+  /**
+   * Transport live (LocalTransport -> EA) — S3 (ADR-0052 §4.2). Tuy
+   * chon: khong co = hanh vi GD8 (LIVE -> REJECTED o router). Production
+   * chua truyen (PR B/C moi noi day du); test tiem FakeTransport.
+   */
+  liveTransport?: IOrderTransport;
   /** ATR(14) hien tai cho symbol/khung (qua engine.indicatorSnapshot). */
   getAtr14: (symbol: string, timeframeMinutes: number) => number | null;
   /** Gate isReliable() cua AlertEngine cho candle cua alert. */
@@ -437,6 +445,13 @@ export class ExecutionService {
   private readonly auditLog: RiskEventAuditLog;
   private dailyLossTracker: DailyLossTracker;
   private readonly pendingBarTs = new Map<string, number>();
+  /**
+   * Khoa gui trung MT5-28 (S3 §4.3): clientOrderId dang trong cua so
+   * SENDING (tu luc qua xac nhan toi khi co ket qua cuoi). Gui 2 lan
+   * cung intent -> lan 2 tra "dang gui". Chi chong CUNG 1 intent gui
+   * 2 lan; 2 intent khac id van la 2 lenh khac nhau.
+   */
+  private readonly sendingIntents = new Set<string>();
   /** rule name/timeframe cua Intent dang cho (de retry sau news pause can hien lai dung ten rule). */
   private readonly pendingRules = new Map<string, { name: string; timeframe: string }>();
   private readonly deferredTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -464,6 +479,7 @@ export class ExecutionService {
         getLastPrice: deps.getLastPrice,
         slippage: deps.paperSlippage ?? 0,
       }),
+      liveTransport: deps.liveTransport,
     });
   }
 
@@ -998,9 +1014,19 @@ export class ExecutionService {
       this.expireIntent(intent, now, "Hết 30 giây xác nhận");
       return { ok: false, reason: "Đã hết 30 giây xác nhận, lệnh tự hủy" };
     }
+    // Khoa gui trung MT5-28 (S3 §4.3): lay khoa TRUOC khi await
+    // buildRiskContext (nhanh manual) — neu khong, 2 lan confirm dong
+    // thoi deu vuot qua check state (van AWAITING_CONFIRM trong store)
+    // roi gui trung 1 intent. Khoa duoc tra o moi duong return sau day
+    // (return som xoa tay; nhap gui xong xoa o finally cua settleSend).
+    if (this.sendingIntents.has(intentId)) {
+      return { ok: false, reason: "Lệnh đang gửi, không gửi lại" };
+    }
+    this.sendingIntents.add(intentId);
     let toSend = intent;
     if (manual !== undefined) {
       if (!Number.isFinite(manual.stopLoss) || manual.stopLoss <= 0) {
+        this.sendingIntents.delete(intentId);
         return { ok: false, reason: "Stop loss nhập tay không hợp lệ" };
       }
       const withSl: ExecutionIntent = {
@@ -1032,6 +1058,7 @@ export class ExecutionService {
           reason: result.reason,
           at: "confirm",
         });
+        this.sendingIntents.delete(intentId);
         return { ok: false, reason: result.reason };
       }
       if (result.outcome === "deferred") {
@@ -1052,9 +1079,11 @@ export class ExecutionService {
         this.deps.notify(
           `Lệnh Paper ${withSl.symbol} hoãn vì tin high-impact — hết hiệu lực, chờ tín hiệu mới.`,
         );
+        this.sendingIntents.delete(intentId);
         return { ok: false, reason: result.reason };
       }
       if (result.outcome === "needs-sl") {
+        this.sendingIntents.delete(intentId);
         return { ok: false, reason: "Chưa có stop loss hợp lệ" };
       }
       toSend = {
@@ -1064,53 +1093,68 @@ export class ExecutionService {
         riskPct: this.store.getRiskPolicy("PAPER").riskPct,
       };
     } else if (intent.stopLoss === null) {
+      this.sendingIntents.delete(intentId);
       return { ok: false, reason: "Chưa nhập stop loss — nhập SL tay hoặc hủy lệnh" };
     }
     // Chi co 1 duong duy nhat tu AWAITING_CONFIRM -> SENDING -> send().
     const sending = transition(toSend, "SENDING", now);
     this.store.saveIntent(sending);
-    this.logEvent(sending, "AWAITING_CONFIRM", "Người dùng xác nhận đặt lệnh Paper");
+    this.logEvent(
+      sending,
+      "AWAITING_CONFIRM",
+      `Người dùng xác nhận đặt lệnh ${sending.mode === "LIVE" ? "Live" : "Paper"}`,
+    );
     this.clearPendingConfirm(intentId);
     await this.flushStorage();
+    try {
+      return await this.settleSend(sending, now);
+    } finally {
+      this.sendingIntents.delete(intentId);
+    }
+  }
+
+  /**
+   * Gui lenh qua router + map ket qua ve Intent (S3 §4.3). Chi goi sau
+   * khi Intent da SENDING (confirmIntent giu khoa sendingIntents).
+   * - Transport throw -> SENT -> UNKNOWN, KHONG gui lai tu dong (GD8).
+   * - FILLED: retcode that tu transport (live) hoac RETCODE_DONE (paper).
+   * - PARTIALLY_FILLED (chi live): mo vi the voi volume DA KHOP (intent
+   *   giu lot yeu cau ban dau); journal ghi volume da khop + note o luc
+   *   dong lenh (xem onTick — intent goc PARTIALLY_FILLED). Khong tu
+   *   gui them phan con lai.
+   * - UNKNOWN (transport tra ve, vd retcode 10011/10012): giong nhanh throw.
+   * - REJECTED: ghi rejectCode (ten ma retcode) + rejectReason (dien giai vi).
+   */
+  private async settleSend(sending: ExecutionIntent, now: number): Promise<ConfirmOutcome> {
+    const modeLabel = sending.mode === "LIVE" ? "Live" : "Paper";
     let result: OrderResult;
     try {
       result = await this.router.send(sending);
     } catch (error) {
       // Transport loi khong ro ket qua: SENT (da gui) -> UNKNOWN, KHONG gui lai.
-      const sent = transition(sending, "SENT", now);
-      this.store.saveIntent(sent);
-      this.logEvent(sent, "SENDING", "Đã gửi, chưa rõ kết quả (transport lỗi)");
-      const unknown = transition(sent, "UNKNOWN", now);
-      this.store.saveIntent(unknown);
-      this.logEvent(
-        unknown,
-        "SENT",
+      return this.markUnknown(
+        sending,
+        now,
+        "Đã gửi, chưa rõ kết quả (transport lỗi)",
         error instanceof Error ? error.message : "Lỗi transport không xác định",
       );
-      this.logRisk("ORDER_UNKNOWN", {
-        intentId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      await this.flushStorage();
-      this.deps.notify(
-        `Lệnh Paper ${sending.symbol} KHÔNG RÕ trạng thái — không gửi lại tự động, kiểm tra Orders.`,
-      );
-      this.pushSnapshot();
-      return { ok: false, reason: "Không rõ trạng thái lệnh — không gửi lại tự động" };
     }
-    // OrderResult chi co FILLED | REJECTED (PaperBroker khop toan bo hoac
-    // tu choi). PARTIALLY_FILLED chi xay ra o live S3, khong co o GD8.
     if (result.status === "FILLED") {
       const sent = transition(sending, "SENT", now);
-      this.logEvent(sent, "SENDING", "Đã gửi tới PaperBroker");
+      this.logEvent(
+        sent,
+        "SENDING",
+        `Đã gửi tới ${sending.mode === "LIVE" ? "broker" : "PaperBroker"}`,
+      );
       const filled: ExecutionIntent = {
         ...transition(sent, "FILLED", now),
         brokerTicket: result.ticket,
         fillPrice: result.fillPrice,
-        retcode: RETCODE_DONE,
+        // Live: retcode that tu transport; Paper: gan RETCODE_DONE nhu cu.
+        retcode: result.retcode ?? RETCODE_DONE,
       };
       this.store.saveIntent(filled);
-      this.logEvent(filled, "SENT", `Khớp Paper @ ${result.fillPrice}`);
+      this.logEvent(filled, "SENT", `Khớp ${modeLabel} @ ${result.fillPrice}`);
       if (result.ticket !== null && result.fillPrice !== null && filled.lot !== null) {
         // V11-5 §8.3: truyen plan cua CONFIRM (neu co) de tracker tinh
         // followedPlan luc dong lenh; khong co plan -> null (lenh canh bao/tay).
@@ -1127,22 +1171,97 @@ export class ExecutionService {
       }
       await this.flushStorage();
       this.deps.notify(
-        `Đã khớp lệnh Paper ${filled.symbol} ${filled.side} ${filled.lot} lot @ ${result.fillPrice}`,
+        `Đã khớp lệnh ${modeLabel} ${filled.symbol} ${filled.side} ${filled.lot} lot @ ${result.fillPrice}`,
       );
       this.pushSnapshot();
       return { ok: true, intent: filled };
     }
-    // REJECTED (bao gom live-reject — khong xay ra o GD8 vi mode luon PAPER).
+    if (result.status === "PARTIALLY_FILLED") {
+      const sent = transition(sending, "SENT", now);
+      this.logEvent(sent, "SENDING", "Đã gửi tới broker");
+      const matchedVolume = result.volume;
+      const partial: ExecutionIntent = {
+        ...transition(sent, "PARTIALLY_FILLED", now),
+        brokerTicket: result.ticket,
+        fillPrice: result.fillPrice,
+        retcode: result.retcode ?? MT5_RETCODE_DONE_PARTIAL,
+      };
+      this.store.saveIntent(partial);
+      this.logEvent(
+        partial,
+        "SENT",
+        `Khớp 1 phần ${matchedVolume} lot @ ${result.fillPrice} — phần còn lại không tự gửi thêm`,
+      );
+      if (result.ticket !== null && result.fillPrice !== null && matchedVolume > 0) {
+        // Vi the mo voi volume DA KHOP (lot yeu cau ban dau van giu tren intent).
+        const position = this.tracker.openFromFill(
+          { ...partial, lot: matchedVolume },
+          {
+            ticket: result.ticket,
+            fillPrice: result.fillPrice,
+            filledAtMs: now,
+          },
+          this.planForDecisionId(partial.decisionId),
+        );
+        this.store.savePosition(position);
+      }
+      await this.flushStorage();
+      this.deps.notify(
+        `Lệnh ${modeLabel} ${partial.symbol} ${partial.side} khớp 1 phần ${matchedVolume} lot @ ${result.fillPrice} — phần còn lại không tự gửi thêm.`,
+      );
+      this.pushSnapshot();
+      return { ok: true, intent: partial };
+    }
+    if (result.status === "UNKNOWN") {
+      return this.markUnknown(
+        sending,
+        now,
+        "Đã gửi, chưa rõ kết quả (broker trả UNKNOWN)",
+        `Broker trả UNKNOWN (retcode ${result.retcode ?? "?"}) — đồng bộ vị thế để xác định`,
+      );
+    }
+    // REJECTED (Paper: ly do PaperBroker; Live: dien giai vi + comment broker).
     const rejected: ExecutionIntent = {
       ...transition(sending, "REJECTED", now),
-      rejectReason: result.reason ?? "PaperBroker từ chối lệnh",
+      rejectCode: result.retcode === null ? null : retcodeCode(result.retcode),
+      rejectReason:
+        result.reason ??
+        (sending.mode === "LIVE" ? "Broker từ chối lệnh" : "PaperBroker từ chối lệnh"),
     };
     this.store.saveIntent(rejected);
     this.logEvent(rejected, "SENDING", rejected.rejectReason);
     await this.flushStorage();
-    this.deps.notify(`Lệnh Paper ${sending.symbol} bị từ chối: ${rejected.rejectReason}`);
+    this.deps.notify(`Lệnh ${modeLabel} ${sending.symbol} bị từ chối: ${rejected.rejectReason}`);
     this.pushSnapshot();
     return { ok: false, reason: rejected.rejectReason ?? "Lệnh bị từ chối" };
+  }
+
+  /**
+   * Dua Intent ve UNKNOWN (SENT -> UNKNOWN) + log ORDER_UNKNOWN + bao
+   * nguoi dung — dung chung cho ca 2 duong: transport throw va transport
+   * tra ve UNKNOWN. KHONG gui lai tu dong; dong bo vi the (buoc 7) moi
+   * duoc xac dinh lai trang thai.
+   */
+  private async markUnknown(
+    sending: ExecutionIntent,
+    now: number,
+    sentLog: string,
+    unknownDetail: string,
+  ): Promise<ConfirmOutcome> {
+    const modeLabel = sending.mode === "LIVE" ? "Live" : "Paper";
+    const sent = transition(sending, "SENT", now);
+    this.store.saveIntent(sent);
+    this.logEvent(sent, "SENDING", sentLog);
+    const unknown = transition(sent, "UNKNOWN", now);
+    this.store.saveIntent(unknown);
+    this.logEvent(unknown, "SENT", unknownDetail);
+    this.logRisk("ORDER_UNKNOWN", { intentId: sending.id, error: unknownDetail });
+    await this.flushStorage();
+    this.deps.notify(
+      `Lệnh ${modeLabel} ${sending.symbol} KHÔNG RÕ trạng thái — không gửi lại tự động, kiểm tra Orders.`,
+    );
+    this.pushSnapshot();
+    return { ok: false, reason: "Không rõ trạng thái lệnh — không gửi lại tự động" };
   }
 
   /** Nguoi dung bam "Huy" trong hop xac nhan. */
@@ -1225,6 +1344,15 @@ export class ExecutionService {
         result.journalTrade.note =
           result.journalTrade.note === null ? "DEMO" : `${result.journalTrade.note} — DEMO`;
       }
+      // S3 §4.3: lenh goc chi khop 1 phan -> journal ghi ro phan con lai
+      // KHONG tu gui them (volume trong journal la volume DA KHOP cua vi the).
+      const originIntent = this.store.getIntent(pos.clientOrderId);
+      if (originIntent?.state === "PARTIALLY_FILLED") {
+        result.journalTrade.note =
+          result.journalTrade.note === null
+            ? "Khớp 1 phần, phần còn lại không tự gửi thêm"
+            : `${result.journalTrade.note} — Khớp 1 phần, phần còn lại không tự gửi thêm`;
+      }
       this.store.savePosition(result.position);
       this.store.saveJournalTrade(result.journalTrade);
       // pnl cua trade do tracker dong luon la number; null chi xay ra voi
@@ -1240,7 +1368,7 @@ export class ExecutionService {
         pnl: result.journalTrade.pnl,
       });
       // Intent goc -> CLOSED (FILLED -> CLOSED hop le theo state machine).
-      const intent = this.store.getIntent(pos.clientOrderId);
+      const intent = originIntent;
       if (intent !== null && (intent.state === "FILLED" || intent.state === "PARTIALLY_FILLED")) {
         const closedIntent = transition(intent, "CLOSED", now);
         this.store.saveIntent(closedIntent);

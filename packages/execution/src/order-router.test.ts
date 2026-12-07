@@ -39,6 +39,8 @@ describe("OrderRouter", () => {
       fillPrice: 3650.1,
       volume: 0.2,
       reason: null,
+      retcode: null,
+      retcodeText: null,
     });
     const router = new OrderRouter({ paperTransport: transport });
     const result = await router.send(intent());
@@ -61,6 +63,8 @@ describe("OrderRouter", () => {
       fillPrice: 3650,
       volume: 0.2,
       reason: null,
+      retcode: null,
+      retcodeText: null,
     });
     const router = new OrderRouter({ paperTransport: transport });
     const result = await router.send(intent({ mode: "LIVE", isPaper: false }));
@@ -70,6 +74,8 @@ describe("OrderRouter", () => {
       fillPrice: null,
       volume: 0,
       reason: "Chưa hỗ trợ đặt lệnh Live ở GD8 — chỉ Paper.",
+      retcode: null,
+      retcodeText: null,
     });
     expect(transport.sentOrders).toHaveLength(0);
   });
@@ -82,6 +88,8 @@ describe("OrderRouter", () => {
         fillPrice: 1,
         volume: 0.2,
         reason: null,
+        retcode: null,
+        retcodeText: null,
       }),
     });
     await expect(router.send(intent({ state: "AWAITING_CONFIRM" }))).rejects.toThrow("SENDING");
@@ -96,8 +104,97 @@ describe("OrderRouter", () => {
         fillPrice: 1,
         volume: 0,
         reason: null,
+        retcode: null,
+        retcodeText: null,
       }),
     });
     await expect(router.send(intent({ lot: null }))).rejects.toThrow("lot chưa có");
+  });
+
+  it("LIVE + liveTransport -> goi liveTransport (khong goi paperTransport)", async () => {
+    const paper = new FakeTransport({
+      status: "FILLED",
+      ticket: "paper-x",
+      fillPrice: 3650,
+      volume: 0.2,
+      reason: null,
+      retcode: null,
+      retcodeText: null,
+    });
+    const live = new FakeTransport({
+      status: "FILLED",
+      ticket: "broker-123",
+      fillPrice: 3650.2,
+      volume: 0.2,
+      reason: null,
+      retcode: 10009,
+      retcodeText: "TRADE_RETCODE_DONE",
+    });
+    const router = new OrderRouter({ paperTransport: paper, liveTransport: live });
+    const result = await router.send(intent({ mode: "LIVE", isPaper: false }));
+    expect(result.status).toBe("FILLED");
+    expect(result.ticket).toBe("broker-123");
+    expect(result.retcode).toBe(10009);
+    expect(live.sentOrders).toHaveLength(1);
+    expect(live.sentOrders[0]).toMatchObject({
+      clientOrderId: "gp-1-1",
+      symbol: "XAUUSD",
+      magic: 20261130,
+    });
+    expect(paper.sentOrders).toHaveLength(0);
+  });
+
+  it("MT5-09: PAPER khong bao gio goi liveTransport (spy 0 lan)", async () => {
+    const paper = new FakeTransport({
+      status: "FILLED",
+      ticket: "paper-x",
+      fillPrice: 3650,
+      volume: 0.2,
+      reason: null,
+      retcode: null,
+      retcodeText: null,
+    });
+    const live = new FakeTransport({
+      status: "FILLED",
+      ticket: "broker-123",
+      fillPrice: 3650,
+      volume: 0.2,
+      reason: null,
+      retcode: 10009,
+      retcodeText: "TRADE_RETCODE_DONE",
+    });
+    const router = new OrderRouter({ paperTransport: paper, liveTransport: live });
+    await router.send(intent());
+    await router.send(intent({ id: "gp-2-2" }));
+    expect(paper.sentOrders).toHaveLength(2);
+    expect(live.sentOrders).toHaveLength(0);
+  });
+
+  it("LIVE + liveTransport: lot null -> throw truoc khi goi liveTransport", async () => {
+    const live = new FakeTransport({
+      status: "FILLED",
+      ticket: "broker-123",
+      fillPrice: 3650,
+      volume: 0.2,
+      reason: null,
+      retcode: 10009,
+      retcodeText: "TRADE_RETCODE_DONE",
+    });
+    const router = new OrderRouter({
+      paperTransport: new FakeTransport({
+        status: "FILLED",
+        ticket: "t",
+        fillPrice: 1,
+        volume: 0.2,
+        reason: null,
+        retcode: null,
+        retcodeText: null,
+      }),
+      liveTransport: live,
+    });
+    await expect(router.send(intent({ mode: "LIVE", isPaper: false, lot: null }))).rejects.toThrow(
+      "lot chưa có",
+    );
+    expect(live.sentOrders).toHaveLength(0);
   });
 });
