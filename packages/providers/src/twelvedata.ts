@@ -173,6 +173,18 @@ export class TwelveDataProvider implements IMarketDataProvider {
   private stableTimer: ReturnType<typeof setTimeout> | null = null;
   /** Hotfix WS (ADR-0050): thong tin dong socket gan nhat. */
   private lastCloseValue: WsCloseInfo | null = null;
+  /**
+   * Hotfix watchdog im lang WS (§10): reason cho xu ly khi Hub ep
+   * dong socket (forceClose luu, handleSocketDown dung lam reason +
+   * danh dau silence). Chi xoa khi mo socket moi (openSocket).
+   */
+  private pendingCloseReason: string | null = null;
+  /**
+   * Hotfix watchdog im lang WS (§10, Bo sung 2): true khi socket
+   * hien tai da nhan >= 1 price event — tham do chi "dau" khi co
+   * du lieu, khong chi song du 30s. Reset false moi lan mo socket.
+   */
+  private receivedPriceThisConnection = false;
   private unsubscribed = false;
   private currentSymbols: string[] = [];
   private currentOnTick: ((t: Tick) => void) | null = null;
@@ -464,6 +476,10 @@ export class TwelveDataProvider implements IMarketDataProvider {
   private openSocket(): void {
     const key = this.cachedKey;
     if (key === null) throw new Error(MISSING_KEY_MESSAGE);
+    // Hotfix watchdog im lang WS (§10): socket moi = lan rot moi —
+    // xoa reason cho xu ly + reset co nhan price cua ket noi nay.
+    this.pendingCloseReason = null;
+    this.receivedPriceThisConnection = false;
     const url = `${this.wsBase}?apikey=${encodeURIComponent(key)}`;
     const ws = this.webSocketFactory(url);
     this.socket = ws;
@@ -496,6 +512,9 @@ export class TwelveDataProvider implements IMarketDataProvider {
         if (data.event !== "price") return;
         const ts = Number(data.timestamp) * 1000;
         if (!Number.isFinite(ts)) return;
+        // Hotfix watchdog im lang WS (§10, Bo sung 2): socket nay da
+        // dua du lieu — tham do chi "dau" khi co >= 1 price event.
+        this.receivedPriceThisConnection = true;
         this.lastTickAtValue = ts;
         this.lastLatencyMsValue = Math.max(0, Date.now() - ts);
         const tick: Tick = {
@@ -521,6 +540,26 @@ export class TwelveDataProvider implements IMarketDataProvider {
     };
     // Error event khong mang code — ghi nhan la "error" (code null).
     ws.onerror = () => this.handleSocketDown({ code: null, reason: "error" });
+  }
+
+  /**
+   * Hotfix watchdog im lang WS (§10): Hub ep dong socket khi phat
+   * hien im lang > 30s luc thi truong mo + status connected. Chi
+   * luu reason cho xu ly roi dong thuong (ma 1000, app chu dong
+   * dong) — onclose/onerror chay handleSocketDown nhu rot that
+   * (backoff / breaker / diagnostic). KHONG goi handleSocketDown
+   * truc tiep. Dong that bai thi bo qua, watchdog thu lai lan sau.
+   */
+  forceClose(reason: string): void {
+    if (this.unsubscribed) return;
+    const ws = this.socket;
+    if (ws === null) return;
+    this.pendingCloseReason = reason;
+    try {
+      ws.close();
+    } catch {
+      // Dong that bai: bo qua, watchdog thu lai o lan kiem tra sau.
+    }
   }
 
   private startHeartbeat(ws: WebSocket): void {
@@ -551,29 +590,48 @@ export class TwelveDataProvider implements IMarketDataProvider {
    * truoc (chi "error"). Guard reconnectTimer chan dem trung khi ca
    * 2 event cung chay cho 1 lan rot. Dong co chu y (unsubscribe)
    * khong ghi — unsubscribed da true truoc khi socket dong.
+   * Hotfix watchdog im lang WS (§10): reason cho xu ly (do
+   * forceClose luu) KHONG xoa o day (onerror thuong chay truoc
+   * onclose — ca 2 lan ghi deu phai mang silence=true); reason chi
+   * xoa khi mo socket moi (openSocket). Lan dong do watchdog cưỡng
+   * bức PHẢI tính là rớt nhanh (Bổ sung 1 §10.2) — bỏ qua nhánh
+   * reset ổn định bất kể lifetime.
    */
   private handleSocketDown(close?: { code: number | null; reason: string }): void {
     this.stopHeartbeat();
     this.clearStableTimer();
     if (this.unsubscribed) return;
-    this.lastCloseValue = {
+    const closeInfo: WsCloseInfo = {
       code: close?.code ?? null,
-      reason: close?.reason ?? "",
+      // Hotfix watchdog im lang WS (§10): lan dong do watchdog ep
+      // dong thi dung reason cho xu ly ("ws-silence") thay vi reason
+      // rong cua CloseEvent; lan rot thuong giu reason goc.
+      reason: this.pendingCloseReason ?? close?.reason ?? "",
       atMs: Date.now(),
       attempt: this.reconnectAttempt,
     };
+    if (this.pendingCloseReason !== null) closeInfo.silence = true;
+    this.lastCloseValue = closeInfo;
     // 1 dong moi lan dong (devtools; khong chua key — code/reason
     // khong mang credential; reason cat 200 ky tu de log khong dai).
     console.warn(
       `[twelvedata] Socket dong: code=${this.lastCloseValue.code ?? "null"} ` +
-        `reason="${this.lastCloseValue.reason.slice(0, 200)}" attempt=${this.reconnectAttempt}`,
+        `reason="${this.lastCloseValue.reason.slice(0, 200)}" attempt=${this.reconnectAttempt}` +
+        (this.lastCloseValue.silence === true ? " silence" : ""),
     );
     if (this.reconnectTimer !== null) return;
     // Dang nghi breaker (chua mo tham do): dong nay chi co the la
     // onclose muon cua socket cu — khong dem, khong hen lai.
     if (this.breakerOpenedAtMs !== null && this.breakerTimer !== null) return;
+    // Hotfix watchdog im lang WS (§10, Bo sung 1): lan dong do
+    // watchdog cưỡng bức PHẢI tính là rớt nhanh — bỏ qua nhánh reset
+    // ổn định bất kể lifetime (neu khong, endpoint im lặng dai dẳng
+    // khong bao giờ mở breaker vi lifetime dài -> stable -> reset).
+    const watchdogForced = this.pendingCloseReason !== null;
     const stable =
-      this.connectedAtMs !== null && Date.now() - this.connectedAtMs >= STABLE_CONNECTION_MS;
+      !watchdogForced &&
+      this.connectedAtMs !== null &&
+      Date.now() - this.connectedAtMs >= STABLE_CONNECTION_MS;
     if (stable) {
       // Ket noi song > 30s chung minh endpoint dung duoc — lan rot
       // nay la su co moi, reset ca backoff lan bo dem rot nhanh.
@@ -633,12 +691,27 @@ export class TwelveDataProvider implements IMarketDataProvider {
    * (fastDropCount = 0, reconnectAttempt = 0). Chi hen khi breaker
    * dang mo; ket noi thuong khong can timer nay (reset xay ra o
    * handleSocketDown khi rot sau on dinh).
+   *
+   * Hotfix watchdog im lang WS (§10, Bo sung 2): "on dinh" cua tham
+   * do = song > 30s VA da nhan >= 1 price event. Tham do im lang
+   * (0 price) tinh la rot nhanh — mo lai breaker 60s thay vi dong.
+   * Callback chi chay khi socket van mo + breaker van mo
+   * (handleSocketDown da clear timer khi socket dong, nen lan dong
+   * — ke ca qua watchdog + Bo sung 1 — da duoc xu ly o do).
    */
   private scheduleStableTimer(): void {
     this.clearStableTimer();
     if (this.breakerOpenedAtMs === null) return;
     this.stableTimer = setTimeout(() => {
       this.stableTimer = null;
+      if (this.socket === null || this.breakerOpenedAtMs === null) return;
+      if (!this.receivedPriceThisConnection) {
+        // Tham do im lang: khong dua du lieu thi khong dung duoc —
+        // tinh la rot nhanh, mo lai breaker 60s.
+        this.fastDropCount += 1;
+        this.openBreaker();
+        return;
+      }
       this.breakerOpenedAtMs = null;
       this.fastDropCount = 0;
       this.reconnectAttempt = 0;

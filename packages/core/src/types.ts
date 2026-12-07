@@ -48,6 +48,13 @@ export interface WsCloseInfo {
   reason: string;
   atMs: number;
   attempt: number;
+  /**
+   * Hotfix watchdog im lang WS: true khi lan dong nay do watchdog
+   * ep dong (socket mo nhung qua 30s khong co price luc thi truong
+   * mo). Hub dung de phat diagnostic kind "ws-silence" thay vi
+   * "ws-close". Khong co = dong thuong.
+   */
+  silence?: boolean;
 }
 
 /**
@@ -62,9 +69,9 @@ export interface CircuitState {
   cooldownMs: number;
 }
 
-/** Loai su kien chan doan luu ben (hotfix WS, ADR-0050, migration v4). S3 (ADR-0052): them "mt5-late-response" — response EA ve sau khi request da timeout (LocalTransport bo qua + ghi log, khong doi trang thai intent). */
+/** Loai su kien chan doan luu ben (hotfix WS, ADR-0050, migration v4). S3 (ADR-0052): them "mt5-late-response" — response EA ve sau khi request da timeout (LocalTransport bo qua + ghi log, khong doi trang thai intent). Hotfix watchdog im lang WS: them "ws-silence" — socket bi watchdog ep dong (qua 30s khong co price luc thi truong mo). */
 export type DiagnosticEventKind =
-  "ws-close" | "chart-refill" | "chart-cleared" | "mt5-late-response";
+  "ws-close" | "ws-silence" | "chart-refill" | "chart-cleared" | "mt5-late-response";
 
 /** 1 dong trong bang diagnostic_events (detail la JSON). */
 export interface DiagnosticEvent {
@@ -103,6 +110,16 @@ export interface IMarketDataProvider {
   symbols(): Promise<string[]>;
   connect(): Promise<void>;
   subscribe(symbols: string[], onTick: (t: Tick) => void): () => void;
+  /**
+   * Hotfix watchdog im lang WS (§10): ep dong socket (app chu dong
+   * dong thuong, ma 1000). TUY CHON: chi provider nao can moi cai
+   * dat (hien chi Twelve Data). Hub goi khi phat hien im lang > 30s
+   * luc thi truong mo + status connected; provider luu `reason`
+   * cho xu ly de handleSocketDown dung lam reason + danh dau
+   * silence trong lastClose. Provider khong cai dat thi Hub bo qua
+   * (khong ep dong duoc).
+   */
+  forceClose?(reason: string): void;
   history(symbol: string, tf: HistoryTimeframe, from: number, to: number): Promise<Candle[]>;
   /** Gio server — dung de dong bo dong ho dem nguoc (NFR-07, lech <= 1s). */
   serverTime(): Promise<number>;

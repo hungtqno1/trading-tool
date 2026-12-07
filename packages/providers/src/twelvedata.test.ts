@@ -448,7 +448,7 @@ describe("TwelveDataProvider", () => {
     off();
   });
 
-  it("hotfix WS: tham do song > 30s -> dong breaker, counter ve 0; rot sau on dinh delay lai 1s", async () => {
+  it("hotfix WS: tham do CO price + song > 30s -> dong breaker, counter ve 0; rot sau on dinh delay lai 1s", async () => {
     vi.useFakeTimers();
     const p = makeProvider();
     await p.connect();
@@ -459,7 +459,10 @@ describe("TwelveDataProvider", () => {
     const probe = FakeWebSocket.instances[FakeWebSocket.instances.length - 1]!;
     probe.open();
     expect(p.circuitState().open).toBe(true); // van mo trong luc tham do
-    vi.advanceTimersByTime(31_000); // tham do song > 30s -> breaker dong
+    // Watchdog §10 Bo sung 2: tham do chi "dau" khi co >= 1 price
+    // event — gui 1 price roi moi cho 30s.
+    probe.receive({ event: "price", symbol: "XAU/USD", timestamp: 1795737600, price: 3777.29 });
+    vi.advanceTimersByTime(31_000); // tham do song > 30s + co price -> breaker dong
     expect(p.circuitState().open).toBe(false);
     const count = FakeWebSocket.instances.length;
     probe.triggerClose(1006, "");
@@ -554,6 +557,115 @@ describe("TwelveDataProvider", () => {
     vi.advanceTimersByTime(1000);
     expect(FakeWebSocket.instances).toHaveLength(count + 1);
     off2();
+  });
+
+  // ---- Hotfix watchdog im lang WS (§10) ----
+  // Kiem tra im lang (30s, thi truong mo, connected) song o Hub
+  // (checkSilence trong refreshStale) — o day chi kiem provider:
+  // forceClose + Bo sung 1 (dong watchdog = rot nhanh) + Bo sung 2
+  // (tham do phai co du lieu). Kiem tra Hub o market-data-hub.test.ts.
+
+  it('watchdog §10: forceClose("ws-silence") -> dong socket, lastClose reason "ws-silence" + silence, backoff nhu rot that', async () => {
+    vi.useFakeTimers();
+    const p = makeProvider();
+    await p.connect();
+    const states: string[] = [];
+    p.status$.subscribe((s) => states.push(s));
+    const off = p.subscribe(["XAUUSD"], () => undefined);
+    const ws = FakeWebSocket.instances[0]!;
+    ws.open();
+    // FakeSocket khong mang ma dong (close() -> onclose({})): chi
+    // kiem reason + co silence; ma 1000 chi quan sat duoc o WS that.
+    p.forceClose("ws-silence");
+    expect(ws.closed).toBe(true);
+    expect(states).toContain("reconnecting");
+    expect(p.lastClose?.reason).toBe("ws-silence");
+    expect(p.lastClose?.silence).toBe(true);
+    // Di qua handleSocketDown nhu rot that: sau backoff 1s mo socket moi.
+    vi.advanceTimersByTime(1000);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    const ws2 = FakeWebSocket.instances[1]!;
+    ws2.open();
+    // Reason cho xu ly chi xoa khi mo socket moi: rot thuong sau
+    // do khong mang silence, reason ve "" (CloseEvent).
+    ws2.triggerClose(1006, "");
+    expect(p.lastClose?.reason).toBe("");
+    expect(p.lastClose?.silence).toBeUndefined();
+    off();
+  });
+
+  it("watchdog §10 Bo sung 1: 5 lan im lang lien tiep -> circuit-open, khong mo socket trong 60s", async () => {
+    vi.useFakeTimers();
+    const p = makeProvider();
+    await p.connect();
+    const states: string[] = [];
+    p.status$.subscribe((s) => states.push(s));
+    const off = p.subscribe(["XAUUSD"], () => undefined);
+    // Moi chu ky: socket song 40s (> 30s on dinh) nhung 0 price —
+    // Hub goi forceClose (mo phong o day). Lan dong PHAI tinh la
+    // rot nhanh (Bo sung 1) chu khong reset bo dem vi "on dinh".
+    // Backoff tang: 1s, 2s, 4s, 8s; lan thu 5 mo breaker.
+    const backoffs = [1000, 2000, 4000, 8000];
+    for (let i = 0; i < 5; i++) {
+      const ws = FakeWebSocket.instances[FakeWebSocket.instances.length - 1]!;
+      ws.open();
+      vi.advanceTimersByTime(40_000);
+      p.forceClose("ws-silence");
+      expect(ws.closed).toBe(true);
+      expect(p.lastClose?.silence).toBe(true);
+      if (i < 4) {
+        vi.advanceTimersByTime(backoffs[i]!);
+        expect(FakeWebSocket.instances).toHaveLength(i + 2);
+      }
+    }
+    expect(p.circuitState().open).toBe(true);
+    expect(states).toContain("circuit-open");
+    const count = FakeWebSocket.instances.length;
+    vi.advanceTimersByTime(59_000);
+    expect(FakeWebSocket.instances).toHaveLength(count);
+    vi.advanceTimersByTime(1000);
+    expect(FakeWebSocket.instances).toHaveLength(count + 1);
+    off();
+  });
+
+  it("watchdog §10 Bo sung 2: tham do im lang 30s -> mo lai breaker 60s", async () => {
+    vi.useFakeTimers();
+    const p = makeProvider();
+    await p.connect();
+    const off = p.subscribe(["XAUUSD"], () => undefined);
+    driveFiveFastDrops();
+    expect(p.circuitState().open).toBe(true);
+    vi.advanceTimersByTime(60_000);
+    const probe = FakeWebSocket.instances[FakeWebSocket.instances.length - 1]!;
+    probe.open();
+    expect(p.circuitState().open).toBe(true); // van mo trong luc tham do
+    vi.advanceTimersByTime(31_000); // tham do 0 price trong 30s -> mo lai breaker
+    expect(p.circuitState().open).toBe(true);
+    // Breaker mo lai 60s (tu luc tham do het 30s): chua mo socket
+    // moi trong 59s ke tu do; het 60s thi mo tham do tiep theo.
+    const count = FakeWebSocket.instances.length;
+    vi.advanceTimersByTime(58_000);
+    expect(FakeWebSocket.instances).toHaveLength(count);
+    vi.advanceTimersByTime(1000);
+    expect(FakeWebSocket.instances).toHaveLength(count + 1);
+    off();
+  });
+
+  it("watchdog §10: forceClose khi chua co socket / sau unsubscribe -> khong lam gi, khong crash", async () => {
+    vi.useFakeTimers();
+    const p = makeProvider();
+    await p.connect();
+    // Chua subscribe: khong co socket — forceClose la no-op.
+    expect(() => p.forceClose("ws-silence")).not.toThrow();
+    const off = p.subscribe(["XAUUSD"], () => undefined);
+    const ws = FakeWebSocket.instances[0]!;
+    ws.open();
+    off(); // unsubscribe dong socket + danh dau unsubscribed
+    expect(ws.closed).toBe(true);
+    expect(() => p.forceClose("ws-silence")).not.toThrow();
+    expect(p.lastClose).toBeNull(); // dong co chu y khong ghi
+    vi.advanceTimersByTime(120_000);
+    expect(FakeWebSocket.instances).toHaveLength(1);
   });
 });
 

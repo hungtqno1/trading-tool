@@ -71,6 +71,8 @@ class FakeProvider implements IMarketDataProvider {
   serverTimeThrows = false;
   /** Hotfix WS (ADR-0050): thong tin dong socket gan nhat (test gan nhan). */
   lastClose?: WsCloseInfo | null;
+  /** Hotfix watchdog im lang WS (§10): reason cua lan forceClose gan nhat (test kiem tra). */
+  forceCloseReason: string | null = null;
 
   get status$(): ObservableLike<ProviderStatus> {
     return {
@@ -89,6 +91,11 @@ class FakeProvider implements IMarketDataProvider {
 
   emitTick(t: Tick): void {
     this.tickHandler?.(t);
+  }
+
+  /** Hotfix watchdog im lang WS (§10): chi ghi nhan reason (test kiem tra Hub co goi). */
+  forceClose(reason: string): void {
+    this.forceCloseReason = reason;
   }
 
   async symbols(): Promise<string[]> {
@@ -1510,6 +1517,137 @@ describe("Hotfix WS — gap cooldown + diagnostic + circuit-open (ADR-0050)", ()
     expect(diagnostics).toHaveLength(2);
     expect(diagnostics[1]?.detail["code"]).toBe(1011);
     await hub.stop("XAUUSD");
+  });
+
+  describe("Hotfix watchdog im lang WS (§10)", () => {
+    // Moc thoi gian: MONDAY (thu Hai 30/11/2026 12:00 UTC) thi truong
+    // mo; thu Bay 28/11/2026 12:00 UTC thi truong dong. Hub dung
+    // ServerClock (= Date.now() + offset) nen mock Date.now() bang
+    // spyOn de dieu khien "now" cua refreshStale (duong timer 1s cua
+    // engine di qua getSourceState -> refreshStale).
+    const SATURDAY = Date.UTC(2026, 10, 28, 12, 0, 0);
+
+    it('thi truong mo + connected + im lang 31s -> forceClose("ws-silence") + diagnostic ws-silence {silenceMs, atMs}', async () => {
+      const { bus, hub } = makeHub();
+      const provider = new FakeProvider();
+      const diagnostics: DiagnosticEventPayload[] = [];
+      bus.on("diagnostic", (p) => diagnostics.push(p));
+      await hub.start("XAUUSD", provider);
+      provider.emitStatus("connected");
+      const nowSpy = vi.spyOn(Date, "now").mockReturnValue(MONDAY);
+      try {
+        // Tick WS ve luc MONDAY (qua callback subscribe -> receivedWsTick).
+        provider.emitTick({ symbol: "XAUUSD", ts: MONDAY, last: 3777.29 });
+        // 31s sau, khong tick moi: getSourceState -> refreshStale -> watchdog.
+        nowSpy.mockReturnValue(MONDAY + 31_000);
+        hub.getSourceState("XAUUSD");
+        expect(provider.forceCloseReason).toBe("ws-silence");
+        // Mo phong provider dong socket sau forceClose: lastClose mang
+        // silence + status reconnecting -> diagnostic ws-silence.
+        const atMs = MONDAY + 31_000;
+        provider.lastClose = { code: 1000, reason: "ws-silence", atMs, attempt: 0, silence: true };
+        provider.emitStatus("reconnecting");
+        expect(diagnostics).toHaveLength(1);
+        expect(diagnostics[0]).toEqual({
+          kind: "ws-silence",
+          symbol: "XAUUSD",
+          detail: { silenceMs: 31_000, atMs },
+        });
+      } finally {
+        nowSpy.mockRestore();
+      }
+      await hub.stop("XAUUSD");
+    });
+
+    it("thi truong dong -> khong kich hoat du im lang > 30s", async () => {
+      const { hub } = makeHub();
+      const provider = new FakeProvider();
+      await hub.start("XAUUSD", provider);
+      provider.emitStatus("connected");
+      const nowSpy = vi.spyOn(Date, "now").mockReturnValue(SATURDAY);
+      try {
+        provider.emitTick({ symbol: "XAUUSD", ts: SATURDAY, last: 3777.29 });
+        nowSpy.mockReturnValue(SATURDAY + 60_000);
+        hub.getSourceState("XAUUSD");
+        expect(provider.forceCloseReason).toBeNull();
+      } finally {
+        nowSpy.mockRestore();
+      }
+      await hub.stop("XAUUSD");
+    });
+
+    it("status reconnecting / circuit-open -> khong kich hoat", async () => {
+      const { hub } = makeHub();
+      const provider = new FakeProvider();
+      await hub.start("XAUUSD", provider);
+      provider.emitStatus("connected");
+      const nowSpy = vi.spyOn(Date, "now").mockReturnValue(MONDAY);
+      try {
+        provider.emitTick({ symbol: "XAUUSD", ts: MONDAY, last: 3777.29 });
+        nowSpy.mockReturnValue(MONDAY + 31_000);
+        provider.emitStatus("reconnecting");
+        hub.getSourceState("XAUUSD");
+        expect(provider.forceCloseReason).toBeNull();
+        provider.emitStatus("circuit-open");
+        hub.getSourceState("XAUUSD");
+        expect(provider.forceCloseReason).toBeNull();
+      } finally {
+        nowSpy.mockRestore();
+      }
+      await hub.stop("XAUUSD");
+    });
+
+    it("socket moi: chua co tick nao -> khong ep dong trong 60s dau (cold start grace)", async () => {
+      const { hub } = makeHub();
+      const provider = new FakeProvider();
+      await hub.start("XAUUSD", provider);
+      provider.emitStatus("connected");
+      const nowSpy = vi.spyOn(Date, "now").mockReturnValue(MONDAY);
+      try {
+        nowSpy.mockReturnValue(MONDAY + 60_000);
+        hub.getSourceState("XAUUSD");
+        expect(provider.forceCloseReason).toBeNull();
+      } finally {
+        nowSpy.mockRestore();
+      }
+      await hub.stop("XAUUSD");
+    });
+
+    it("unsubscribe -> watchdog dung (khong goi forceClose nua)", async () => {
+      const { hub } = makeHub();
+      const provider = new FakeProvider();
+      await hub.start("XAUUSD", provider);
+      provider.emitStatus("connected");
+      const nowSpy = vi.spyOn(Date, "now").mockReturnValue(MONDAY);
+      try {
+        provider.emitTick({ symbol: "XAUUSD", ts: MONDAY, last: 3777.29 });
+        await hub.stop("XAUUSD");
+        nowSpy.mockReturnValue(MONDAY + 31_000);
+        // State da xoa: getSourceState tra mac dinh, khong chay watchdog.
+        hub.getSourceState("XAUUSD");
+        expect(provider.forceCloseReason).toBeNull();
+      } finally {
+        nowSpy.mockRestore();
+      }
+    });
+
+    it("tick REST (ingestTick, vd. poll bac XAGUSD) khong dem: WS chua bao gio dua du lieu -> khong ep dong", async () => {
+      const { hub } = makeHub();
+      const provider = new FakeProvider();
+      await hub.start("XAUUSD", provider);
+      provider.emitStatus("connected");
+      const nowSpy = vi.spyOn(Date, "now").mockReturnValue(MONDAY);
+      try {
+        // Tick REST ve qua ingestTick (khong qua callback subscribe).
+        hub.ingestTick("XAUUSD", { symbol: "XAUUSD", ts: MONDAY, last: 3777.29 });
+        nowSpy.mockReturnValue(MONDAY + 31_000);
+        hub.getSourceState("XAUUSD");
+        expect(provider.forceCloseReason).toBeNull();
+      } finally {
+        nowSpy.mockRestore();
+      }
+      await hub.stop("XAUUSD");
+    });
   });
 
   it("Hub khong phat diagnostic khi provider khong theo doi lastClose", async () => {
