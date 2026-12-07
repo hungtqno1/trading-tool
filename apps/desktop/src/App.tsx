@@ -36,9 +36,11 @@ export default function App() {
 
   // Cap nhat so canh bao tren menu tray theo thoi gian thuc (GD5, nhom D).
   // Tren web artifact thi syncTrayAlertCount la no-op; goi loi thi bo qua.
+  // Doi ngon ngu cung dong bo lai de menu tray doi theo (Bug 2).
+  const language = useAppStore((s) => s.language);
   useEffect(() => {
-    void syncTrayAlertCount(runningAlerts);
-  }, [runningAlerts]);
+    void syncTrayAlertCount(runningAlerts, language);
+  }, [runningAlerts, language]);
 
   // Tu kiem tra cap nhat mot lan khi mo app (FR-21, GĐ6 nhom B).
   // Lang, chi hien khi co ban moi (StatusBar + man Cai dat); khong

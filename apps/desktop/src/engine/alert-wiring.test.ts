@@ -219,18 +219,36 @@ describe("formatAlertPopup — 2 nhanh (V11-4a §2)", () => {
     );
   });
 
-  it("decision (event gia, D-52): 'Thiết lập MUA đạt chuẩn (Sớm)'", () => {
+  it("decision (event gia, D-52/D-51): 'Thiết lập tăng đạt chuẩn (Sớm)'", () => {
     const text = formatAlertPopup(
       event("PRE", { kind: "decision", payload: { buyScore: 78 } }),
       rule,
     );
     expect(text).toBe(
-      "Thiết lập MUA đạt chuẩn (Sớm): Test M1 — XAUUSD (M1) @ 3680 — Không phải khuyến nghị đầu tư.",
+      "Thiết lập tăng đạt chuẩn (Sớm): Test M1 — XAUUSD (M1) @ 3680 — Không phải khuyến nghị đầu tư.",
     );
     const sellRule: AlertRule = { ...rule, side: "SELL" };
     expect(formatAlertPopup(event("CONFIRM", { kind: "decision" }), sellRule)).toContain(
-      "Thiết lập BÁN đạt chuẩn (Xác nhận)",
+      "Thiết lập giảm đạt chuẩn (Xác nhận)",
     );
+  });
+
+  it("EN: popup 2 nhanh dich het, khong con tieng Viet", () => {
+    useAppStore.getState().setLanguage("en");
+    try {
+      expect(formatAlertPopup(event("PRE", { payload: { remainingSec: 37 } }), rule)).toBe(
+        "Condition alert (Pre): Test M1 — XAUUSD (M1) @ 3680 — 37s left — Not investment advice.",
+      );
+      expect(formatAlertPopup(event("PRE", { kind: "decision" }), rule)).toBe(
+        "Up qualified setup (Pre): Test M1 — XAUUSD (M1) @ 3680 — Not investment advice.",
+      );
+      const sellRule: AlertRule = { ...rule, side: "SELL" };
+      expect(formatAlertPopup(event("CONFIRM", { kind: "decision" }), sellRule)).toContain(
+        "Down qualified setup (Confirmed)",
+      );
+    } finally {
+      useAppStore.getState().setLanguage("vi");
+    }
   });
 
   it("thieu kind -> mac dinh condition", () => {

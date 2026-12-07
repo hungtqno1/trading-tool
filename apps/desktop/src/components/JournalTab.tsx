@@ -19,6 +19,15 @@ import {
   sideLabel,
 } from "./execution-format.js";
 
+/**
+ * Nhan qua useT(); key chua co trong dictionary cua nhom A thi dung
+ * tieng Viet truc tiep (fallback) — danh sach key xem bao cao nhom D.
+ */
+function tx(t: (key: string) => string, key: string, fallback: string): string {
+  const v = t(key);
+  return v === key ? fallback : v;
+}
+
 function fillTemplate(template: string, vars: Record<string, string>): string {
   let out = template;
   for (const [key, value] of Object.entries(vars)) {
@@ -77,13 +86,13 @@ export function JournalTab() {
   return (
     <div className="gp-alerts">
       <div className="gp-alert-head">
-        <strong>Nhật ký giao dịch</strong>
+        <strong>{tx(t, "journal.title", "Nhật ký giao dịch")}</strong>
         <label className="gp-alert-sound">
-          Chế độ
+          {tx(t, "journal.mode", "Chế độ")}
           <select
             value={filter}
             onChange={(e) => setFilter(e.target.value as ModeFilter)}
-            aria-label="Lọc nhật ký theo chế độ"
+            aria-label={tx(t, "journal.modeFilterAria", "Lọc nhật ký theo chế độ")}
           >
             <option value="PAPER">Paper</option>
             <option value="LIVE">Live</option>
@@ -92,18 +101,21 @@ export function JournalTab() {
       </div>
 
       <div className="gp-alert-section">
-        Thống kê — {filter === "PAPER" ? "Paper (giả lập)" : "Live (tiền thật)"}
+        {tx(t, "journal.statsTitle", "Thống kê")} —{" "}
+        {filter === "PAPER"
+          ? tx(t, "journal.statsPaper", "Paper (giả lập)")
+          : tx(t, "journal.statsLive", "Live (tiền thật)")}
       </div>
       <div className="gp-alert-row-card">
         <div className="gp-alert-row">
           <span>
-            Số lệnh: <strong>{stats.count}</strong>
+            {tx(t, "journal.statTrades", "Số lệnh:")} <strong>{stats.count}</strong>
           </span>
           <span>
-            Thắng: <strong>{stats.wins}</strong>
+            {tx(t, "journal.statWins", "Thắng:")} <strong>{stats.wins}</strong>
           </span>
           <span>
-            Thua: <strong>{stats.losses}</strong>
+            {tx(t, "journal.statLosses", "Thua:")} <strong>{stats.losses}</strong>
           </span>
           <span>
             Win rate: <strong>{formatPct(stats.winRate)}</strong>
@@ -114,24 +126,34 @@ export function JournalTab() {
             Profit factor: <strong>{formatProfitFactor(stats.profitFactor)}</strong>
           </span>
           <span>
-            Tổng PnL: <strong>{formatUsd(stats.totalPnl)}</strong>
+            {tx(t, "journal.statTotalPnl", "Tổng PnL:")}{" "}
+            <strong>{formatUsd(stats.totalPnl)}</strong>
           </span>
           <span>
-            Tổng PnL (R): <strong>{stats.totalPnlR.toFixed(2)} R</strong>
+            {tx(t, "journal.statTotalPnlR", "Tổng PnL (R):")}{" "}
+            <strong>{stats.totalPnlR.toFixed(2)} R</strong>
           </span>
         </div>
         <div className="gp-alert-row">
           <span>
-            Lệnh thắng TB: <strong>{formatUsd(stats.avgWin)}</strong>
+            {tx(t, "journal.statAvgWin", "Lệnh thắng TB:")}{" "}
+            <strong>{formatUsd(stats.avgWin)}</strong>
           </span>
           <span>
-            Lệnh thua TB: <strong>{formatUsd(stats.avgLoss)}</strong>
+            {tx(t, "journal.statAvgLoss", "Lệnh thua TB:")}{" "}
+            <strong>{formatUsd(stats.avgLoss)}</strong>
           </span>
         </div>
       </div>
       <p className="gp-alert-note">
-        Thống kê chỉ tính riêng chế độ {filter === "PAPER" ? "Paper" : "Live"} — không gộp PnL Paper
-        với Live.
+        {fillTemplate(
+          tx(
+            t,
+            "journal.statsNote",
+            "Thống kê chỉ tính riêng chế độ {mode} — không gộp PnL Paper với Live.",
+          ),
+          { mode: filter === "PAPER" ? "Paper" : "Live" },
+        )}
       </p>
       {filter === "PAPER" && latestLoss !== null && lossR !== null && (
         <p className="gp-alert-note">
@@ -150,28 +172,28 @@ export function JournalTab() {
       )}
 
       <div className="gp-alert-actions">
-        <button onClick={handleExportCsv}>Xuất CSV</button>
+        <button onClick={handleExportCsv}>{tx(t, "journal.exportCsv", "Xuất CSV")}</button>
       </div>
 
       {shownTrades.length === 0 ? (
-        <p>Chưa có giao dịch nào đã đóng ở chế độ này.</p>
+        <p>{tx(t, "journal.empty", "Chưa có giao dịch nào đã đóng ở chế độ này.")}</p>
       ) : (
         <table className="gp-stats-table">
           <thead>
             <tr>
-              <th>Ngày giờ đóng</th>
-              <th>Mã</th>
-              <th>Hướng</th>
-              <th>Giá vào</th>
-              <th>Giá ra</th>
-              <th>Khối lượng</th>
+              <th>{tx(t, "journal.colClosedAt", "Ngày giờ đóng")}</th>
+              <th>{tx(t, "journal.colSymbol", "Mã")}</th>
+              <th>{tx(t, "journal.colSide", "Hướng")}</th>
+              <th>{tx(t, "journal.colEntry", "Giá vào")}</th>
+              <th>{tx(t, "journal.colExit", "Giá ra")}</th>
+              <th>{tx(t, "journal.colVolume", "Khối lượng")}</th>
               <th>PnL</th>
               <th>PnL (R)</th>
               <th>SL / TP</th>
-              <th>Quy tắc</th>
-              <th>Phí</th>
-              <th>Theo plan</th>
-              <th>Quyết định</th>
+              <th>{tx(t, "journal.colRule", "Quy tắc")}</th>
+              <th>{tx(t, "journal.colFee", "Phí")}</th>
+              <th>{tx(t, "journal.colFollowedPlan", "Theo plan")}</th>
+              <th>{tx(t, "journal.colDecision", "Quyết định")}</th>
             </tr>
           </thead>
           <tbody>
@@ -184,7 +206,7 @@ export function JournalTab() {
                   {/* V11-3b (D-37): lenh Paper tren ma demo ghi nhan DEMO. */}
                   {trade.note === "DEMO" && <span className="gp-alert-state"> DEMO</span>}
                 </td>
-                <td>{sideLabel(trade.side)}</td>
+                <td>{sideLabel(trade.side, language)}</td>
                 <td>{formatPrice(trade.entryPrice)}</td>
                 <td>{formatPrice(trade.exitPrice)}</td>
                 <td>{trade.volume}</td>
@@ -206,7 +228,18 @@ export function JournalTab() {
                   title={
                     trade.costs === null || trade.costs === undefined
                       ? undefined
-                      : `Spread ${trade.costs.spread} · Trượt giá ${trade.costs.slippage} · Phí ${trade.costs.fee}`
+                      : fillTemplate(
+                          tx(
+                            t,
+                            "journal.costTooltip",
+                            "Spread {spread} · Trượt giá {slippage} · Phí {fee}",
+                          ),
+                          {
+                            spread: String(trade.costs.spread),
+                            slippage: String(trade.costs.slippage),
+                            fee: String(trade.costs.fee),
+                          },
+                        )
                   }
                 >
                   {formatUsd(trade.fees)}
@@ -215,8 +248,8 @@ export function JournalTab() {
                   {trade.followedPlan === null || trade.followedPlan === undefined
                     ? "—"
                     : trade.followedPlan
-                      ? "Có"
-                      : "Không"}
+                      ? tx(t, "journal.yes", "Có")
+                      : tx(t, "journal.no", "Không")}
                 </td>
                 <td title={trade.decisionId ?? undefined}>
                   {trade.decisionId === null || trade.decisionId === undefined
@@ -230,7 +263,7 @@ export function JournalTab() {
           </tbody>
         </table>
       )}
-      <p className="gp-disclaimer">Không phải khuyến nghị đầu tư.</p>
+      <p className="gp-disclaimer">{tx(t, "disclaimer", "Không phải khuyến nghị đầu tư.")}</p>
     </div>
   );
 }

@@ -5,6 +5,8 @@
 import { useMemo, useState } from "react";
 import type { ExecutionIntent } from "@goldpulse/execution";
 import { useExecutionStore } from "../engine/executionStore.js";
+import { useAppStore } from "../store.js";
+import { useT } from "../i18n.js";
 import {
   formatDateTime,
   formatPrice,
@@ -20,7 +22,18 @@ function intentMode(intent: ExecutionIntent): "PAPER" | "LIVE" {
   return intent.isPaper ? "PAPER" : "LIVE";
 }
 
+/**
+ * Nhan qua useT(); key chua co trong dictionary cua nhom A thi dung
+ * tieng Viet truc tiep (fallback) — danh sach key xem bao cao nhom D.
+ */
+function tx(t: (key: string) => string, key: string, fallback: string): string {
+  const v = t(key);
+  return v === key ? fallback : v;
+}
+
 export function OrdersTab() {
+  const t = useT();
+  const language = useAppStore((s) => s.language);
   const intents = useExecutionStore((s) => s.intents);
   const positions = useExecutionStore((s) => s.positions);
   const [filter, setFilter] = useState<ModeFilter>("PAPER");
@@ -87,14 +100,14 @@ export function OrdersTab() {
                   {intent.symbol} {intent.isPaper && <span className="gp-alert-state">PAPER</span>}
                   {intent.isAdminTest && <span className="gp-alert-state"> (admin test)</span>}
                 </td>
-                <td>{sideLabel(intent.side)}</td>
+                <td>{sideLabel(intent.side, language)}</td>
                 <td title={intent.id}>{intent.ruleId}</td>
                 <td>{formatPrice(intent.entryPrice)}</td>
                 <td>
                   {formatPrice(intent.stopLoss)} / {formatPrice(intent.takeProfit)}
                 </td>
                 <td>{intent.lot !== null ? intent.lot : "—"}</td>
-                <td>{stateLabel(intent.state)}</td>
+                <td>{stateLabel(intent.state, language)}</td>
                 <td>{formatPrice(intent.fillPrice)}</td>
                 <td>{intent.rejectReason ?? "—"}</td>
               </tr>
@@ -134,7 +147,7 @@ export function OrdersTab() {
                 <td>
                   {pos.symbol} {pos.isPaper && <span className="gp-alert-state">PAPER</span>}
                 </td>
-                <td>{sideLabel(pos.side)}</td>
+                <td>{sideLabel(pos.side, language)}</td>
                 <td>{pos.volume}</td>
                 <td>{formatPrice(pos.priceOpen)}</td>
                 <td>{formatPrice(pos.priceCurrent)}</td>
@@ -149,7 +162,7 @@ export function OrdersTab() {
           </tbody>
         </table>
       )}
-      <p className="gp-disclaimer">Không phải khuyến nghị đầu tư.</p>
+      <p className="gp-disclaimer">{tx(t, "disclaimer", "Không phải khuyến nghị đầu tư.")}</p>
     </div>
   );
 }

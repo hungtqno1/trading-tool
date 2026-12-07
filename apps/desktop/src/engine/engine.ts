@@ -135,18 +135,41 @@ import { createTauriFetch } from "../settings/tauriHttp.js";
  * man Cai dat de engine mo/dong nguon vang live.
  */
 
-export const MISSING_TWELVE_DATA_KEY_NOTE =
+export const MISSING_TWELVE_DATA_KEY_NOTE_VI =
   "Chưa có key Twelve Data — vàng chưa lấy được dữ liệu live";
-export const DEMO_NOTE = "Dữ liệu mẫu (demo) — không phải giá thật";
+export const MISSING_TWELVE_DATA_KEY_NOTE_EN =
+  "No Twelve Data key yet — gold can't fetch live data";
+/** Alias giu tuong thich (test/code cu so sanh note tieng Viet). */
+export const MISSING_TWELVE_DATA_KEY_NOTE = MISSING_TWELVE_DATA_KEY_NOTE_VI;
+export const DEMO_NOTE_VI = "Dữ liệu mẫu (demo) — không phải giá thật";
+export const DEMO_NOTE_EN = "Sample data (demo) — not real prices";
+export const DEMO_NOTE = DEMO_NOTE_VI;
 /**
  * V11-3b (D-41): ghi chu tam dung canh bao cho ma demo — song ngu (moi
- * theo spec §5 muc 11; cac note cu nhu DEMO_NOTE van chi co tieng Viet).
+ * theo spec §5 muc 11). Bug 2 (v0.2.1): cac note con lai cung song ngu.
  */
 export const ALERT_PAUSED_NOTE_VI = "Cảnh báo tạm dừng (dữ liệu demo)";
 export const ALERT_PAUSED_NOTE_EN = "Alerts paused (demo data)";
 /** HOTFIX #2 bo sung (ADR-0032): preload lich su live that bai — chart chi co nen live tu luc mo app. */
-export const HISTORY_LOAD_FAILED_NOTE =
+export const HISTORY_LOAD_FAILED_NOTE_VI =
   "Chưa tải được lịch sử — chart chỉ có nến live từ lúc mở app; kiểm tra mạng/key rồi mở lại mã này";
+export const HISTORY_LOAD_FAILED_NOTE_EN =
+  "Couldn't load history — the chart only has live candles since the app opened; check network/key then reopen this symbol";
+export const HISTORY_LOAD_FAILED_NOTE = HISTORY_LOAD_FAILED_NOTE_VI;
+/** Ghi chu loi key / goi Basic khi poll bac (noteFor) — song ngu. */
+export const SILVER_KEY_ERROR_NOTE_VI =
+  "Key Twelve Data lỗi — poll bạc đã dừng, kiểm tra key ở Cài đặt";
+export const SILVER_KEY_ERROR_NOTE_EN =
+  "Twelve Data key error — silver polling stopped, check the key in Settings";
+export const SILVER_PLAN_NOTE_VI =
+  "Bạc không có trong gói Basic — giá bạc đứng yên, cảnh báo bạc tạm dừng";
+export const SILVER_PLAN_NOTE_EN =
+  "Silver is not in the Basic plan — silver price is frozen, silver alerts paused";
+/** WS circuit-open: template, {sec} = so giay con lai. */
+export const WS_CIRCUIT_NOTE_VI =
+  "WS tạm dừng {sec} giây — quá nhiều lần rớt liên tiếp, thử lại tự động";
+export const WS_CIRCUIT_NOTE_EN =
+  "WS paused for {sec}s — too many consecutive drops, retrying automatically";
 
 const GOLD_SYMBOLS = new Set(["XAUUSD", "XAGUSD"]);
 /**
@@ -271,10 +294,20 @@ function loadPaperFeePerTrade(): number {
 }
 
 /** Nhan giai doan bus thanh nhan hien thi ngan cho popup/toast. */
+/**
+ * Doc chuoi i18n theo ngon ngu hien tai cua store — popup/toast khong
+ * qua React nen khong dung useT(). Key thieu thi dung fallback.
+ */
+function engineTx(key: string, fallback: string): string {
+  const lang = useAppStore.getState().language;
+  const v = STRINGS[lang]?.[key];
+  return v === undefined ? fallback : v;
+}
+
 function alertStageLabel(stage: AlertEventStage): string {
-  if (stage === "PRE") return "Sớm";
-  if (stage === "CONFIRM") return "Xác nhận";
-  return "Hủy";
+  if (stage === "PRE") return engineTx("alert.stagePre", "Sớm");
+  if (stage === "CONFIRM") return engineTx("alert.stageConfirm", "Xác nhận");
+  return engineTx("alert.stageCancel", "Hủy");
 }
 
 /**
@@ -285,29 +318,42 @@ function alertStageLabel(stage: AlertEventStage): string {
  * dinh "condition"):
  * - condition: "Cảnh báo điều kiện (Sớm): {tên rule} — {mã} ({khung}) @ {giá}"
  *   + PRE them " — còn {n} giây". Khong MUA/BAN.
- * - decision (chi format, chua co producer): "Thiết lập MUA/BÁN đạt chuẩn
- *   ({giai đoạn}): {tên rule} — ...".
+ * - decision (chi format, chua co producer): "Thiết lập {tăng/giảm} đạt chuẩn
+ *   ({giai đoạn}): {tên rule} — ..." (D-51: side Tang/Giam, khong MUA/BAN).
  */
 export function formatAlertPopup(event: AlertEvent, rule: AlertRule): string {
   const kind = event.kind ?? "condition";
   const stage = alertStageLabel(event.stage);
   const where = `${rule.symbol} (${rule.timeframe}) @ ${event.price}`;
   if (kind === "decision") {
-    const sideWord = rule.side === "BUY" ? "MUA" : "BÁN";
-    return (
-      `Thiết lập ${sideWord} đạt chuẩn (${stage}): ${rule.name} — ${where}` +
-      " — Không phải khuyến nghị đầu tư."
-    );
+    // D-51: popup quyet dinh dung huong Tang/Giam, khong MUA/BAN.
+    const sideKey = rule.side === "BUY" ? "alert.popupSideUp" : "alert.popupSideDown";
+    const side = engineTx(sideKey, rule.side === "BUY" ? "tăng" : "giảm");
+    return engineTx(
+      "alert.popupDecision",
+      "Thiết lập {side} đạt chuẩn ({stage}): {name} — {where} — Không phải khuyến nghị đầu tư.",
+    )
+      .replace("{side}", side)
+      .replace("{stage}", stage)
+      .replace("{name}", rule.name)
+      .replace("{where}", where);
   }
   const remaining = event.payload?.["remainingSec"];
   const remainingPart =
     event.stage === "PRE" && typeof remaining === "number"
-      ? ` — còn ${Math.round(remaining)} giây`
+      ? engineTx("alert.popupRemaining", " — còn {sec} giây").replace(
+          "{sec}",
+          String(Math.round(remaining)),
+        )
       : "";
-  return (
-    `Cảnh báo điều kiện (${stage}): ${rule.name} — ${where}${remainingPart}` +
-    " — Không phải khuyến nghị đầu tư."
-  );
+  return engineTx(
+    "alert.popupCondition",
+    "Cảnh báo điều kiện ({stage}): {name} — {where}{remaining} — Không phải khuyến nghị đầu tư.",
+  )
+    .replace("{stage}", stage)
+    .replace("{name}", rule.name)
+    .replace("{where}", where)
+    .replace("{remaining}", remainingPart);
 }
 
 /** "M9" | "H1" | "H4" | "D1" tu so phut; dung cho nhan timeframe. */
@@ -599,6 +645,14 @@ class Engine implements EngineHandle {
   private readonly timer: ReturnType<typeof setInterval>;
   private syncChain: Promise<void> = Promise.resolve();
   private lastSyncKey = "";
+  // --- Throttle chong bao hoa main thread khi replay demo nhanh (Bug 1, v0.2.1) ---
+  /** Moc refreshDecisionPanels gan nhat do nen dong kich (guard 1000 ms). */
+  private lastDecisionRefreshMs = 0;
+  /** Moc setWatchTick gan nhat theo symbol (guard 200 ms/symbol). */
+  private readonly lastWatchTickMs = new Map<string, number>();
+  /** Moc emit onCandlesChanged gan nhat (guard 100 ms) + timer trailing. */
+  private lastCandlesChangedMs = 0;
+  private candlesChangedTrailing: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
   // --- Decision Engine (V11-4b, ADR-0049) ---
   /** Cau hinh chien luoc duy nhat o desktop: mac dinh v1.2.0 (chua co UI sua weights/thresholds — xem ADR-0049). */
@@ -770,7 +824,10 @@ class Engine implements EngineHandle {
             store.rules.find((r) => r.id === e.ruleId) ?? this.decisionRules.get(e.ruleId);
           if (!rule) throw new Error("rule not found");
           const ok = await this.sendToast(
-            `GoldPulse — Cảnh báo ${alertStageLabel(e.stage)}`,
+            engineTx("alert.toastTitle", "GoldPulse — Cảnh báo {stage}").replace(
+              "{stage}",
+              alertStageLabel(e.stage),
+            ),
             this.dispatcher.formatText(e, rule),
           );
           if (!ok) throw new Error("toast unavailable");
@@ -782,7 +839,16 @@ class Engine implements EngineHandle {
 
     this.unsubscribes.push(
       this.bus.on("tick", (t) => {
-        useAppStore.getState().setWatchTick(t.symbol, t.last, t.ts);
+        // Bug 1 (v0.2.1): replay demo phat 83 tick/giay; setWatchTick moi
+        // tick -> RightPanel (subscribe ca store, khong selector) re-render
+        // lien tuc. Gia hien thi khong can nhanh hon 5 lan/giay (chi hien
+        // thi: watchlist + gia tick o AlertDialog + fallback snapshot).
+        const now = Date.now();
+        const last = this.lastWatchTickMs.get(t.symbol) ?? -Infinity;
+        if (now - last >= 200) {
+          this.lastWatchTickMs.set(t.symbol, now);
+          useAppStore.getState().setWatchTick(t.symbol, t.last, t.ts);
+        }
       }),
       // GD8: tick moi -> ExecutionService cap nhat floating PnL + chot TP/SL Paper.
       this.bus.on("tick", (t) => {
@@ -811,7 +877,7 @@ class Engine implements EngineHandle {
         this.decisionEngineFingerprints.clear();
       }),
       // V11-3 §4.2: nen dong -> lam moi Decision Panel (cung timer 1s).
-      this.bus.on("candle:close", () => this.refreshDecisionPanels()),
+      this.bus.on("candle:close", () => this.refreshDecisionPanelsThrottled()),
       // Canh bao GD6 (nhom C): luu nen M1 da dong vao kho ben (chi live).
       this.bus.on("candle:close", () => this.persistClosedCandles()),
       this.bus.on("candle:patched", () => this.persistClosedCandles()),
@@ -2498,6 +2564,20 @@ class Engine implements EngineHandle {
     return typeof value === "number" && Number.isFinite(value) ? value : null;
   }
 
+  /**
+   * Lam moi Decision Panel khi nen dong, toi da 1 lan/giay (Bug 1, v0.2.1:
+   * replay demo dong ~21 nen/giay -> runDecision + setDecisionPanel +
+   * re-render DecisionPanel/RightPanel lien tuc, bao hoa main thread).
+   * Live: nen dong 1 lan/phut nen guard luon mo; timer 1s + goi truc tiep
+   * (doi von, doi nguon) khong qua guard.
+   */
+  private refreshDecisionPanelsThrottled(): void {
+    const now = Date.now();
+    if (now - this.lastDecisionRefreshMs < 1000) return;
+    this.lastDecisionRefreshMs = now;
+    this.refreshDecisionPanels();
+  }
+
   /** Lam moi Decision Panel cho ma cua o dang chon (timer 1s + nen dong). */
   private refreshDecisionPanels(): void {
     if (this.disposed) return;
@@ -2823,6 +2903,10 @@ class Engine implements EngineHandle {
   dispose(): void {
     this.disposed = true;
     clearInterval(this.timer);
+    if (this.candlesChangedTrailing !== null) {
+      clearTimeout(this.candlesChangedTrailing);
+      this.candlesChangedTrailing = null;
+    }
     // GD8: dung service truoc (het han confirm + timer retry), roi moi flush DB.
     this.executionService?.stop();
     this.executionService = null;
@@ -3176,7 +3260,12 @@ class Engine implements EngineHandle {
 
   /** Ghi chu tam dung canh bao (D-41) theo ngon ngu hien tai. */
   private alertPausedText(): string {
-    return useAppStore.getState().language === "en" ? ALERT_PAUSED_NOTE_EN : ALERT_PAUSED_NOTE_VI;
+    return this.noteLang(ALERT_PAUSED_NOTE_VI, ALERT_PAUSED_NOTE_EN);
+  }
+
+  /** Chuoi note theo ngon ngu hien tai (mau alertPausedText, D-41). */
+  private noteLang(vi: string, en: string): string {
+    return useAppStore.getState().language === "en" ? en : vi;
   }
 
   private noteFor(symbol: string): string {
@@ -3184,20 +3273,20 @@ class Engine implements EngineHandle {
     // demo + ghi tam dung canh bao (D-41); khong hien note thieu key vi
     // demo la hanh vi dung, khong phai loi.
     if (this.sourceFor(symbol) === "demo") {
-      return `${DEMO_NOTE} · ${this.alertPausedText()}`;
+      return `${this.noteLang(DEMO_NOTE_VI, DEMO_NOTE_EN)} · ${this.alertPausedText()}`;
     }
     if (GOLD_SYMBOLS.has(symbol) && !this.hasTwelveDataKey) {
-      return MISSING_TWELVE_DATA_KEY_NOTE;
+      return this.noteLang(MISSING_TWELVE_DATA_KEY_NOTE_VI, MISSING_TWELVE_DATA_KEY_NOTE_EN);
     }
     // V11-3 §1.4: key loi (401/403) dung poll bac han — bao o cell bac
     // ngay vi nguoi dung co the khong mo tab Quyet dinh.
     if (symbol === "XAGUSD" && this.silverPollKeyError) {
-      return "Key Twelve Data lỗi — poll bạc đã dừng, kiểm tra key ở Cài đặt";
+      return this.noteLang(SILVER_KEY_ERROR_NOTE_VI, SILVER_KEY_ERROR_NOTE_EN);
     }
     // P1 (D-54): bac khong co trong goi Basic (404) — nguyen nhan goc,
     // hien truoc historyFailed (lich su bac cung 404 vi cung ly do).
     if (symbol === "XAGUSD" && this.silverPollPlanError) {
-      return "Bạc không có trong gói Basic — giá bạc đứng yên, cảnh báo bạc tạm dừng";
+      return this.noteLang(SILVER_PLAN_NOTE_VI, SILVER_PLAN_NOTE_EN);
     }
     const src = this.hub.getSourceState(symbol);
     // Hotfix WS (ADR-0050): breaker mo — bao ro "tam dung + so giay
@@ -3215,12 +3304,15 @@ class Engine implements EngineHandle {
         0,
         Math.ceil((src.circuitState.openedAtMs + src.circuitState.cooldownMs - Date.now()) / 1000),
       );
-      return `WS tạm dừng ${remainingSec} giây — quá nhiều lần rớt liên tiếp, thử lại tự động`;
+      return this.noteLang(WS_CIRCUIT_NOTE_VI, WS_CIRCUIT_NOTE_EN).replace(
+        "{sec}",
+        String(remainingSec),
+      );
     }
     // HOTFIX #2 bo sung (ADR-0032): preload lich su that bai thi bao
     // ro cho nguoi dung thay vi im lang (hub van chay voi nen live).
     if (src.historyFailed) {
-      return HISTORY_LOAD_FAILED_NOTE;
+      return this.noteLang(HISTORY_LOAD_FAILED_NOTE_VI, HISTORY_LOAD_FAILED_NOTE_EN);
     }
     return "";
   }
@@ -3280,7 +3372,30 @@ class Engine implements EngineHandle {
     });
   }
 
+  /**
+   * Thong bao doi nen cho ChartCell/RightPanel, gop toi da 10 lan/giay
+   * (Bug 1, v0.2.1: demo 83 tick/giay -> ChartCell load() + setCandles +
+   * re-render moi tick). Luon co 1 lan gui cuoi (trailing) de chart khong
+   * ket o nen cu; nen dong/patch cung chi cham toi da 100 ms.
+   */
   private notifyCandlesChanged(): void {
+    if (this.disposed) return;
+    const now = Date.now();
+    if (now - this.lastCandlesChangedMs >= 100) {
+      this.lastCandlesChangedMs = now;
+      this.emitCandlesChanged();
+      return;
+    }
+    if (this.candlesChangedTrailing !== null) return;
+    const delay = 100 - (now - this.lastCandlesChangedMs);
+    this.candlesChangedTrailing = setTimeout(() => {
+      this.candlesChangedTrailing = null;
+      this.lastCandlesChangedMs = Date.now();
+      if (!this.disposed) this.emitCandlesChanged();
+    }, delay);
+  }
+
+  private emitCandlesChanged(): void {
     for (const cb of [...this.candleChangedCbs]) cb();
   }
 

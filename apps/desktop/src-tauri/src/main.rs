@@ -132,19 +132,27 @@ fn credential_has(id: String) -> Result<bool, String> {
 /// Handler on_menu_event gan tren TrayIcon nen van nhan su kien theo id
 /// sau khi doi menu. Khong co tray (vd. chay headless) thi no-op.
 #[tauri::command]
-fn set_tray_alert_count(app: AppHandle, count: u32) -> Result<(), String> {
+fn set_tray_alert_count(app: AppHandle, count: u32, lang: Option<String>) -> Result<(), String> {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return Ok(());
     };
-    let show_hide = MenuItemBuilder::new("Hiển thị / Ẩn")
+    // Bug 2 (v0.2.1): menu tray song ngu theo ngon ngu app; mac dinh
+    // tieng Viet khi frontend cu khong truyen lang. Menu luc khoi dong
+    // (setup) van tieng Viet, dong bo lan dau sau khi mo app se dich lai.
+    let en = lang.as_deref() == Some("en");
+    let show_hide = MenuItemBuilder::new(if en { "Show / Hide" } else { "Hiển thị / Ẩn" })
         .id("show-hide")
         .build(&app)
         .map_err(|_| "tray menu build failed".to_string())?;
-    let alert_count = MenuItemBuilder::new(format!("Cảnh báo đang chạy: {count}"))
-        .id("alert-count")
-        .build(&app)
-        .map_err(|_| "tray menu build failed".to_string())?;
-    let quit = MenuItemBuilder::new("Thoát")
+    let alert_count = MenuItemBuilder::new(if en {
+        format!("Running alerts: {count}")
+    } else {
+        format!("Cảnh báo đang chạy: {count}")
+    })
+    .id("alert-count")
+    .build(&app)
+    .map_err(|_| "tray menu build failed".to_string())?;
+    let quit = MenuItemBuilder::new(if en { "Quit" } else { "Thoát" })
         .id("quit")
         .build(&app)
         .map_err(|_| "tray menu build failed".to_string())?;

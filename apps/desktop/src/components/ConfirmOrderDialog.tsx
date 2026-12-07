@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { GOLD_PULSE_MAGIC } from "@goldpulse/execution";
 import { useExecutionStore } from "../engine/executionStore.js";
+import { useAppStore } from "../store.js";
 import { useT } from "../i18n.js";
 import {
   formatDateTime,
@@ -31,6 +32,7 @@ function tx(t: (key: string) => string, key: string, fallback: string): string {
 
 export function ConfirmOrderDialog() {
   const t = useT();
+  const language = useAppStore((s) => s.language);
   const pendingConfirm = useExecutionStore((s) => s.pendingConfirm);
   const confirmPending = useExecutionStore((s) => s.confirmPending);
   const cancelPending = useExecutionStore((s) => s.cancelPending);
@@ -137,7 +139,7 @@ export function ConfirmOrderDialog() {
             Mã: <strong>{intent.symbol}</strong>
           </span>
           <span>
-            Hướng: <strong>{sideLabel(intent.side)}</strong>
+            Hướng: <strong>{sideLabel(intent.side, language)}</strong>
           </span>
           <span>
             Khung: <strong>{pendingConfirm.timeframe}</strong>
@@ -262,7 +264,7 @@ export function ConfirmOrderDialog() {
           </>
         )}
         {error !== null && <p className="gp-alert-error">{error}</p>}
-        <p className="gp-disclaimer">Không phải khuyến nghị đầu tư.</p>
+        <p className="gp-disclaimer">{tx(t, "disclaimer", "Không phải khuyến nghị đầu tư.")}</p>
         <div className="gp-alert-actions">
           <button
             className="gp-btn-confirm"

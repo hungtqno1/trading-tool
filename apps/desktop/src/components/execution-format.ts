@@ -97,39 +97,41 @@ export function secondsRemaining(expiresAtMs: number, nowMs: number): number {
   return Math.max(0, Math.ceil((expiresAtMs - nowMs) / 1000));
 }
 
-/** Nhan tieng Viet cho moi IntentState (R3 §2.5). */
-export function stateLabel(state: IntentState): string {
+/** Nhan trang thai Intent theo ngon ngu (mac dinh tieng Viet — giu test cu). */
+export function stateLabel(state: IntentState, language: "vi" | "en" = "vi"): string {
+  const en = language === "en";
   switch (state) {
     case "DRAFT":
-      return "Nháp";
+      return en ? "Draft" : "Nháp";
     case "PENDING_RISK":
-      return "Đang xét rủi ro";
+      return en ? "Checking risk" : "Đang xét rủi ro";
     case "AWAITING_CONFIRM":
-      return "Chờ xác nhận";
+      return en ? "Awaiting confirmation" : "Chờ xác nhận";
     case "SENDING":
-      return "Đang gửi";
+      return en ? "Sending" : "Đang gửi";
     case "SENT":
-      return "Đã gửi";
+      return en ? "Sent" : "Đã gửi";
     case "FILLED":
-      return "Đã khớp";
+      return en ? "Filled" : "Đã khớp";
     case "PARTIALLY_FILLED":
-      return "Khớp một phần";
+      return en ? "Partially filled" : "Khớp một phần";
     case "REJECTED":
-      return "Bị từ chối";
+      return en ? "Rejected" : "Bị từ chối";
     case "EXPIRED":
-      return "Hết hạn";
+      return en ? "Expired" : "Hết hạn";
     case "CANCELLED_BY_USER":
-      return "Đã hủy";
+      return en ? "Cancelled" : "Đã hủy";
     case "UNKNOWN":
-      return "Không rõ trạng thái";
+      return en ? "Unknown status" : "Không rõ trạng thái";
     case "CLOSED":
-      return "Đã đóng";
+      return en ? "Closed" : "Đã đóng";
     case "PARTIALLY_CLOSED":
-      return "Đóng một phần";
+      return en ? "Partially closed" : "Đóng một phần";
   }
 }
 
-/** "MUA" / "BÁN" cho OrderSide. */
-export function sideLabel(side: "BUY" | "SELL"): string {
+/** "MUA" / "BÁN" (vi) hay "BUY" / "SELL" (en) cho OrderSide. */
+export function sideLabel(side: "BUY" | "SELL", language: "vi" | "en" = "vi"): string {
+  if (language === "en") return side === "BUY" ? "BUY" : "SELL";
   return side === "BUY" ? "MUA" : "BÁN";
 }
