@@ -40,7 +40,7 @@ import type { DownloadEvent } from "@tauri-apps/plugin-updater";
  * thi truoc khi co ket qua check; sau khi check, `currentVersion`
  * do plugin tra ve moi la chuan.
  */
-export const APP_VERSION = "0.2.1";
+export const APP_VERSION = "1.2.0";
 
 /** Timeout cho mot lan kiem tra cap nhat (ms). */
 export const UPDATE_CHECK_TIMEOUT_MS = 30_000;
