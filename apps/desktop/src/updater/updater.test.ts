@@ -15,8 +15,8 @@ import {
 
 function mockHandle(overrides: Partial<UpdateHandle> = {}): UpdateHandle {
   return {
-    version: "0.3.0",
-    currentVersion: "0.2.1",
+    version: "1.3.0",
+    currentVersion: "1.2.0",
     notes: "Ghi chu phat hanh mau.",
     date: "2026-12-01T00:00:00Z",
     downloadAndInstall: async (onEvent) => {
@@ -41,8 +41,8 @@ describe("checkForUpdate", () => {
     });
     expect(result.status).toBe("available");
     if (result.status === "available") {
-      expect(result.update.version).toBe("0.3.0");
-      expect(result.update.currentVersion).toBe("0.2.1");
+      expect(result.update.version).toBe("1.3.0");
+      expect(result.update.currentVersion).toBe("1.2.0");
       expect(result.update.notes).toContain("Ghi chu");
       expect(result.update.date).toBe("2026-12-01T00:00:00Z");
     }
@@ -52,7 +52,7 @@ describe("checkForUpdate", () => {
   it("tra up-to-date khi plugin tra null", async () => {
     await discardPendingUpdate();
     const result = await checkForUpdate({ isTauri: true, checkFn: async () => null });
-    expect(result).toEqual({ status: "up-to-date", currentVersion: "0.2.1" });
+    expect(result).toEqual({ status: "up-to-date", currentVersion: "1.2.0" });
   });
 
   it("khong hien 'co ban moi' khi version tra ve khong moi hon — phong manifest la", async () => {
@@ -68,7 +68,7 @@ describe("checkForUpdate", () => {
           },
         }),
     });
-    expect(result).toEqual({ status: "up-to-date", currentVersion: "0.2.1" });
+    expect(result).toEqual({ status: "up-to-date", currentVersion: "1.2.0" });
     expect(closed).toBe(true);
   });
 
