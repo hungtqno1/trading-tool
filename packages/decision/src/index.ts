@@ -15,3 +15,5 @@ export * from "./decision-gate.js";
 export * from "./decision-service.js";
 export * from "./plan-hit-detector.js";
 export * from "./plan-stats.js";
+export * from "./decision-explainer.js";
+export * from "./ai-financial-skills.js";

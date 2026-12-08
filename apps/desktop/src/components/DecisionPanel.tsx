@@ -562,6 +562,30 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
         )}
       </div>
 
+      {/* 2a. AI giải thích (AI-ADV giai đoạn A, §2.2) — chỉ diễn đạt
+          quyết định bằng lời, không khuyên (D-AI-02). Kèm nhãn bắt buộc
+          + dòng số đo độ chính xác (§1.3). Không gửi thông báo riêng
+          cho phần giải thích. */}
+      {view.aiExplanation !== null && view.aiExplanation.length > 0 && (
+        <Section title={tx(t, "ai.explanationTitle", "AI giải thích")}>
+          {view.aiExplanation.map((line, i) => (
+            <div key={i} className="gp-decision-note">
+              {line}
+            </div>
+          ))}
+          <div className="gp-decision-note">
+            {tx(t, "ai.notInvestmentAdvice", "Không phải khuyến nghị đầu tư.")}
+          </div>
+          <div className="gp-decision-note">
+            {tx(
+              t,
+              "ai.accuracyNote",
+              "Độ chính xác đo được: 40,7% (held-out, +2,66 điểm so với đoán lớp đa số) — chưa đạt chuẩn 80% để làm tín hiệu.",
+            )}
+          </div>
+        </Section>
+      )}
+
       {/* 2b. Cảnh báo theo bối cảnh (V11-6 §2.3) — chỉ khi điều kiện thật xảy ra */}
       {contextualWarnings.length > 0 && (
         <Section title={tx(t, "decision.contextualWarnings", "Cảnh báo theo bối cảnh")}>

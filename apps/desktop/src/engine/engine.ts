@@ -54,13 +54,20 @@ import {
   createDefaultStrategyConfig,
   decisionParamsOf,
   DecisionService,
+  explainDecision,
+  invalidationCondition,
   nearestResistanceLevelAbove,
   nearestResistanceTop,
   nearestSupportBottom,
   nearestSupportLevelBelow,
+  skillCostContext,
+  skillMarketContext,
+  skillRegimeContext,
+  skillRiskContext,
   thresholdsOf,
   weightsOf,
   type DecisionRunOutput,
+  type DecisionSnapshot,
   type OpenPositionInput,
   type RiskAccountCheckResult,
   type RiskAccountSource,
@@ -734,6 +741,13 @@ class Engine implements EngineHandle {
       explanation: string | null;
       /** Dong giai thich duoi canh bao (R5 2026-12-06, huong (a)) — hien ngay duoi tieu de thiet lap; null khi khong co. */
       setupExplain: string | null;
+      /**
+       * AI-ADV giai doan A (§2.2): DecisionSnapshot cua lan chay nay
+       * (xay tu ket qua run + field da co — xem runDecisionInner) de
+       * buildDecisionPanelView goi explainDecision; null khi khong co
+       * du lieu chat luong (quality null) de lap snapshot.
+       */
+      snapshot: DecisionSnapshot | null;
     }
   >();
   /** Cache regime HTF theo `${symbol}|${tf}` — tinh lai chi khi nen HTF dong moi (thiet ke §2). */
@@ -1300,6 +1314,9 @@ class Engine implements EngineHandle {
     // V11-4b: ket qua Decision lan chay gan nhat (runDecision da chay
     // truoc khi build view — xem refreshDecisionPanels).
     const lastRun = this.decisionLastRun.get(symbol);
+    // AI-ADV giai doan A: trang thai tai khoan rui ro — dung chung cho
+    // muc riskAccount + skill S2 (chi goi 1 lan / lan build view).
+    const riskState = this.decisionRiskState(symbol, now);
     // V11-6 §2.3: so vi the dang mo cung huong voi quyet dinh hien tai.
     const decisionSide =
       lastRun?.output.result.decision === "BUY" || lastRun?.output.result.decision === "SELL"
@@ -1355,6 +1372,42 @@ class Engine implements EngineHandle {
       invalidation: lastRun?.output.result.invalidation ?? null,
       tradePlan: lastRun?.output.plan ?? null,
       explanation: lastRun?.explanation ?? null,
+      // AI-ADV giai doan A (§2.2 + §2.4): dong AI giai thich + skill
+      // S1–S4 — gop tu snapshot lan chay gan nhat + field da tinh san.
+      // Null khi chua co lan chay / khong lap duoc snapshot.
+      aiExplanation: (() => {
+        const snap = lastRun?.snapshot ?? null;
+        if (snap === null) return null;
+        const lang = store.language;
+        const aiPlan = lastRun?.output.plan ?? null;
+        return [
+          ...explainDecision(snap, aiPlan, lang),
+          ...skillRegimeContext({
+            entry: lastRun?.output.result.regime ?? null,
+            setup: lastRun?.setupRegime ?? null,
+            trend: lastRun?.trendRegime ?? null,
+            decision: snap.decision,
+            lang,
+          }),
+          ...skillRiskContext({
+            riskPct: paperPolicy?.riskPct ?? riskState.riskPct,
+            dailyLossLimitPct: paperPolicy?.dailyLossLimitPct ?? 0.02,
+            drawdownLimitPct: paperPolicy?.maxDrawdownPct ?? 0.1,
+            maxOpenPositions: paperPolicy?.maxOpenPositions ?? 3,
+            dailyLossPctUsed: riskState.risk?.dailyLossPctUsed ?? null,
+            openRiskPct: riskState.risk?.openRiskPct ?? null,
+            drawdownPct: riskState.risk?.drawdownPct ?? null,
+            openPositionsCount: execState.positions.filter((p) => p.closedAt === null).length,
+            plan: aiPlan,
+            equity: riskState.equity,
+            lang,
+          }),
+          // S3: giai doan A chua co luong su kien kinh te da xac minh
+          // (events rong — xem O-AI-7 o ADR-0057); chi co dong phien.
+          ...skillMarketContext({ nowMs: now, events: [], lang }),
+          ...skillCostContext({ plan: aiPlan, lang }),
+        ];
+      })(),
       setupExplain: lastRun?.setupExplain ?? null,
       setupState:
         lastRun === undefined
@@ -1366,15 +1419,12 @@ class Engine implements EngineHandle {
               : "NONE",
       hysteresisApplied: lastRun?.hysteresisApplied ?? false,
       mtfConflict: lastRun?.mtfConflict ?? null,
-      riskAccount: (() => {
-        const rs = this.decisionRiskState(symbol, now);
-        return {
-          source: rs.source,
-          label: rs.label,
-          warning: rs.warning,
-          enforced: rs.enforced,
-        };
-      })(),
+      riskAccount: {
+        source: riskState.source,
+        label: riskState.label,
+        warning: riskState.warning,
+        enforced: riskState.enforced,
+      },
       dataQuality:
         quality === null
           ? null
@@ -2503,6 +2553,48 @@ class Engine implements EngineHandle {
       setupExplain = decisionSetupExplainFor(output.plan.side, "CONFIRM", lang);
     }
 
+    // --- AI-ADV giai doan A (§2.2): DecisionSnapshot cho explainer ---
+    // Xay tu ket qua lan chay + field da co trong runDecisionInner.
+    // - Diem / breakdown: lay diem quyet dinh cua Gate; khi Gate chan
+    //   som (diem null) thi lay diem tho cua ScoreCalculator — cung
+    //   quy tac nhu decision_events records (recordScores o
+    //   decision-service). Explainer CHI in diem khi quyet dinh co
+    //   diem (BUY/SELL/WAIT) nen diem tho khong bao gio hien khi bi chan.
+    // - reasonsFor: Gate khong phat ly do ung ho — phan ung ho nam o
+    //   diem nhom (explainer in dong nhom); reasonsAgainst = ma Gate.
+    // - id / dataSnapshotId: tham chieu xac dinh toi lan chay + cua so
+    //   du lieu (khong phai id DB — snapshot nay chi dung cho panel).
+    // - quality null (rat hiem khi dang chay ma khong co du lieu) thi
+    //   khong lap snapshot — panel an muc AI giai thich, khong bia.
+    const decisionSnapshot: DecisionSnapshot | null =
+      quality === null
+        ? null
+        : {
+            id: `${symbol}|${entryTfLabel}|${now}|PANEL`,
+            symbol,
+            timeframe: entryTfLabel,
+            ts: now,
+            decision: output.result.decision,
+            buyScore: output.result.buyScore ?? scores.buyScore,
+            sellScore: output.result.sellScore ?? scores.sellScore,
+            breakdownBuy: output.result.breakdownBuy ?? scores.breakdownBuy,
+            breakdownSell: output.result.breakdownSell ?? scores.breakdownSell,
+            regime: output.result.regime,
+            regimeConfidence: output.result.regimeConfidence,
+            reasonsFor: [],
+            reasonsAgainst: output.result.reasons,
+            // DecisionSnapshot.invalidation la CHUOI dieu kien (types.ts),
+            // khong phai gia — chuyen muc gia thanh chuoi dieu kien
+            // (huong vuot muc theo D-63 — xem invalidationCondition).
+            invalidation:
+              output.result.invalidation === null
+                ? null
+                : invalidationCondition(output.result.invalidation, output.result.decision, lang),
+            strategyVersion: this.decisionConfig.version,
+            dataSnapshotId: `${symbol}|${entryTfLabel}|${candleCloseTs}`,
+            quality,
+          };
+
     this.decisionLastRun.set(symbol, {
       output,
       entryTfMinutes,
@@ -2512,6 +2604,7 @@ class Engine implements EngineHandle {
       hysteresisApplied,
       explanation,
       setupExplain,
+      snapshot: decisionSnapshot,
     });
 
     this.persistDecisionOutput(output);
