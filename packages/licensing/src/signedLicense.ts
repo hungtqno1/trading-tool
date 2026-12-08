@@ -371,9 +371,10 @@ export async function verifySignedLicense(
   return { ok: true, license: parsed.license };
 }
 
-/** Kết quả kích hoạt bằng license đã ký. */
+/** Kết quả kích hoạt bằng license đã ký. Thất bại giữ nguyên `code` của
+ * verify để UI phân biệt lý do (vd. machine-mismatch → key lic.machineMismatch). */
 export type SignedActivationResult =
-  { ok: true; license: LicenseState } | { ok: false; reason: string };
+  { ok: true; license: LicenseState } | { ok: false; code: VerifyCode; reason: string };
 
 /**
  * Kích hoạt license đã ký thành LicenseState (lưu qua LicenseStore).
@@ -387,7 +388,7 @@ export async function activateSignedLicense(
   publicKeys: EmbeddedPublicKeys = EMBEDDED_PUBLIC_KEYS,
 ): Promise<SignedActivationResult> {
   const verified = await verifySignedLicense(token, machineHash, nowMs, publicKeys);
-  if (!verified.ok) return { ok: false, reason: verified.reason };
+  if (!verified.ok) return { ok: false, code: verified.code, reason: verified.reason };
   const p = verified.license.payload;
   return {
     ok: true,

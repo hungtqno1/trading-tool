@@ -70,6 +70,7 @@ function tx(t: (key: string) => string, key: string, fallback: string): string {
 
 export function SettingsModal() {
   const t = useT();
+  const language = useAppStore((s) => s.language);
   const { settingsOpen, closeSettings, setNotice } = useAppStore();
   const focusProvider = useAppStore((s) => s.settingsFocusProvider);
   const [status, setStatus] = useState<CredentialStorageStatus | null>(null);
@@ -247,7 +248,10 @@ export function SettingsModal() {
     }
     const result = await activateSignedLicense(pasted, hash, Date.now());
     if (!result.ok) {
-      setLicenseMsg(result.reason);
+      // LIC-HARD i18n (Phụ lục, O-LIC-8): license gắn máy khác dùng key
+      // lic.machineMismatch; các mã lỗi khác chưa có key trong Phụ lục nên
+      // giữ nguyên reason tiếng Việt từ package.
+      setLicenseMsg(result.code === "machine-mismatch" ? t("lic.machineMismatch") : result.reason);
       return;
     }
     saveLicenseState(result.license);
@@ -255,7 +259,7 @@ export function SettingsModal() {
     setLicenseInput("");
     setLicenseMsg(
       `Đã kích hoạt gói ${PLAN_LABELS[result.license.plan]} — ` +
-        formatLicenseSummary(result.license, Date.now()),
+        formatLicenseSummary(result.license, Date.now(), language),
     );
   }
 
@@ -438,7 +442,9 @@ export function SettingsModal() {
             <strong>Gói &amp; License (Pro/VIP)</strong>
             {license !== null && session !== null && (
               <>
-                <p className="gp-modal-note">{formatLicenseSummary(license, Date.now())}</p>
+                <p className="gp-modal-note">
+                  {formatLicenseSummary(license, Date.now(), language)}
+                </p>
                 <p className="gp-modal-note">{adminNote(session)}</p>
                 <div className="gp-settings-row">
                   <span>
@@ -446,7 +452,7 @@ export function SettingsModal() {
                       ? "Đang đọc mã máy…"
                       : machineHash === null
                         ? "Không đọc được mã máy trên máy này."
-                        : `Mã máy của bạn: ${formatMachineCode(machineHash)}`}
+                        : `${t("lic.machineCode")}: ${formatMachineCode(machineHash)}`}
                   </span>
                   {machineHash !== null && (
                     <button disabled={demo} onClick={() => void handleCopyMachineCode()}>
@@ -462,7 +468,7 @@ export function SettingsModal() {
                     type="text"
                     autoComplete="off"
                     spellCheck={false}
-                    placeholder="Dán license đã ký (không gõ tay)"
+                    placeholder={t("lic.pasteSignedLicense")}
                     disabled={demo}
                     value={licenseInput}
                     onChange={(e) => setLicenseInput(e.target.value)}

@@ -62,6 +62,22 @@ describe("formatLicenseSummary", () => {
     expect(text).not.toContain("hết hạn");
   });
 
+  it("LIC-02 + i18n: key v1 ở chế độ EN → câu lic.oldKeyRetired tiếng Anh", () => {
+    const license: LicenseState = {
+      plan: "pro-execution",
+      expiresAtMs: NOW + 30 * DAY,
+      status: "active",
+      source: "local",
+      keyId: null,
+      machineHash: null,
+      token: null,
+      lastVerifiedAtMs: null,
+      lastSeenMs: null,
+    };
+    const text = formatLicenseSummary(license, NOW, "en");
+    expect(text).toBe("This old key no longer works — contact the seller for a replacement key.");
+  });
+
   it("LIC-06: đồng hồ lùi (suspended) → báo chỉnh đúng giờ", () => {
     const license: LicenseState = {
       plan: "pro-execution",

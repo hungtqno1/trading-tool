@@ -210,6 +210,20 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "ai.notInvestmentAdvice": "Không phải khuyến nghị đầu tư.",
     "ai.accuracyNote":
       "Độ chính xác đo được: 40,7% (held-out, +2,66 điểm so với đoán lớp đa số) — chưa đạt chuẩn 80% để làm tín hiệu.",
+    // LIC-HARD lat 1 (Phu luc thiet ke, R5 chot truoc khi merge — O-LIC-8):
+    // 8 key license; 4 key (machineLimit/revoked/graceExpired/
+    // needOnlineActivation) chua co duong code o lat 1 (lat 2) — chi them
+    // key, chua wiring.
+    "lic.oldKeyRetired": "Key cũ không còn dùng được — liên hệ người bán để đổi key mới.",
+    "lic.machineMismatch":
+      "License này gắn với máy khác — dùng đúng máy đã kích hoạt hoặc hủy kích hoạt máy cũ.",
+    "lic.machineLimit": "Key này đã dùng đủ {n} máy — hủy kích hoạt một máy cũ rồi thử lại.",
+    "lic.revoked":
+      "License đã bị thu hồi ({reason}) — đang dùng gói Free. Liên hệ người bán để biết thêm.",
+    "lic.graceExpired": "Không kiểm tra được license 14 ngày — kiểm tra mạng rồi mở lại app.",
+    "lic.needOnlineActivation": "Cần mạng để kích hoạt lần đầu — kiểm tra mạng rồi thử lại.",
+    "lic.machineCode": "Mã máy của bạn",
+    "lic.pasteSignedLicense": "Dán license đã ký (không gõ tay)",
     "decision.assumptions": "Chi phí đã tính",
     "decision.spreadNotAdded": "không cộng spread (không có dữ liệu spread)",
     "decision.planFallback":
@@ -1027,6 +1041,23 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "ai.notInvestmentAdvice": "Not investment advice.",
     "ai.accuracyNote":
       "Measured accuracy: 40.7% (held-out, +2.66 pts vs majority-class baseline) — below the 80% bar for signals.",
+    // LIC-HARD slice 1 (design Appendix, R5 finalizes before merge — O-LIC-8):
+    // 8 license keys; 4 keys (machineLimit/revoked/graceExpired/
+    // needOnlineActivation) have no code path in slice 1 (slice 2) — keys
+    // only, not wired yet.
+    "lic.oldKeyRetired": "This old key no longer works — contact the seller for a replacement key.",
+    "lic.machineMismatch":
+      "This license is bound to another machine — use the activated machine or deactivate the old one.",
+    "lic.machineLimit":
+      "This key already uses all {n} machines — deactivate an old machine and try again.",
+    "lic.revoked":
+      "This license was revoked ({reason}) — you are on the Free plan. Contact the seller for details.",
+    "lic.graceExpired":
+      "Could not verify the license for 14 days — check your connection and reopen the app.",
+    "lic.needOnlineActivation":
+      "An internet connection is required for first activation — check your connection and try again.",
+    "lic.machineCode": "Your machine code",
+    "lic.pasteSignedLicense": "Paste the signed license (do not type it)",
     "decision.assumptions": "Costs included",
     "decision.spreadNotAdded": "no spread added (no spread data)",
     "decision.planFallback": "The plan uses ATR fallback levels (no nearby order-block zone).",

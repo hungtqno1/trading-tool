@@ -203,6 +203,8 @@ describe("LIC-03 — license gắn máy A đem sang máy B → Free + lý do má
     }
     const activated = await activateSignedLicense(tokenFor(payload()), MID_B, NOW, TEST_KEYS);
     expect(activated.ok).toBe(false);
+    // i18n (O-LIC-8): activate giữ nguyên code để UI map sang lic.machineMismatch.
+    if (!activated.ok) expect(activated.code).toBe("machine-mismatch");
   });
 });
 
