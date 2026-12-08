@@ -169,6 +169,8 @@ export interface TradePlan {
   sl: number;
   tp1: number;
   tp2: number;
+  /** TP3 = entry ± 3×(TP1 − entry) (TPO, D-TPO-01 — nối tiếp thang TP2 hệ số 2). */
+  tp3: number;
   /** R:R sau chi phi ((TP1 - entry - chi phi) / (entry - SL + chi phi)). */
   rr: number;
   /** = equity x riskPct; null khi thieu spec (SPEC_MISSING). */
@@ -217,6 +219,7 @@ export function isValidTradePlan(value: unknown): value is TradePlan {
     num("sl") &&
     num("tp1") &&
     num("tp2") &&
+    num("tp3") &&
     num("rr") &&
     (p["riskAmount"] === null || num("riskAmount")) &&
     (p["size"] === null || num("size")) &&

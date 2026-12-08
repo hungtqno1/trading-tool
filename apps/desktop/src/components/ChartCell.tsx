@@ -13,6 +13,7 @@ import type {
   CustomData,
   HistogramData,
   IChartApi,
+  IPriceLine,
   ISeriesApi,
   ISeriesMarkersPluginApi,
   LineData,
@@ -31,6 +32,13 @@ import { useAppStore } from "../store.js";
 import type { ActiveIndicator, CandleType, ChartCellState } from "../store.js";
 import { getEngine } from "../engine/engine.js";
 import type { EngineHandle } from "../engine/engine.js";
+import {
+  buildPlanPriceLines,
+  syncPlanPriceLines,
+  toSeriesMarker,
+  type PlanPriceLineSpec,
+} from "../engine/plan-overlay-view.js";
+import { PlanStatsPanel } from "./PlanStatsPanel.js";
 import {
   createChartApi,
   registerCellPanes,
@@ -464,6 +472,10 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
   const indLastPointRef = useRef(new Map<string, number>());
   const markersByInstRef = useRef(new Map<string, SeriesMarker<Time>[]>());
   const lastDirRef = useRef(new Map<string, number>());
+  /** Marker ke hoach TPO (§5.2–5.3) — gop chung vao syncMarkers, khong plugin rieng. */
+  const planMarkersRef = useRef<SeriesMarker<Time>[]>([]);
+  /** Price line overlay TPO (§5.1) — key theo muc, giu handle de xoa/cap nhat dung line. */
+  const planLinesRef = useRef(new Map<PlanPriceLineSpec["level"], IPriceLine>());
   const provisionalMarkerRef = useRef(new Map<string, boolean>());
   const obRef = useRef<ObState>(createObState());
   const latestValuesRef = useRef<Record<string, string>>({});
@@ -493,6 +505,8 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
     indEnginesRef.current.clear();
     indLastPointRef.current.clear();
     markersByInstRef.current.clear();
+    planMarkersRef.current = [];
+    planLinesRef.current.clear();
     lastDirRef.current.clear();
     provisionalMarkerRef.current.clear();
     paneAnchorRef.current.clear();
@@ -527,6 +541,8 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
     if (mainSeries === null) return;
     const all: SeriesMarker<Time>[] = [];
     for (const m of markersByInstRef.current.values()) all.push(...m);
+    // TPO §5.3: marker ke hoach gop chung mang — khong plugin thu hai.
+    all.push(...planMarkersRef.current);
     all.sort((a, b) => (a.time as number) - (b.time as number));
     if (all.length === 0) {
       if (markersPluginRef.current !== null) {
@@ -541,6 +557,30 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
       markersPluginRef.current.setMarkers(all);
     }
   };
+
+  /**
+   * TPO §5.1: dong bo price line overlay theo view-model (chi tao/xoa
+   * khi trang thai overlay doi — khong tao lai moi giay). Line ton tai
+   * duoc cap nhat tai cho (applyOptions); line thua bi xoa dung handle.
+   */
+  const syncPlanOverlay = (): void => {
+    const mainSeries = mainSeriesRef.current;
+    if (mainSeries === null) return;
+    const overlay = cell.planOverlay;
+    const specs =
+      overlay?.plan === null || overlay?.plan === undefined
+        ? []
+        : buildPlanPriceLines(overlay.plan);
+    syncPlanPriceLines(mainSeries, planLinesRef.current, specs);
+  };
+
+  // TPO §5/§6: overlay doi (CONFIRM/cham/CANCEL/doi cell) -> ve lai
+  // line + marker ke hoach. Engine da bo qua set khi view khong doi.
+  useEffect(() => {
+    planMarkersRef.current = (cell.planOverlay?.hitMarkers ?? []).map((m) => toSeriesMarker(m));
+    syncPlanOverlay();
+    syncMarkers();
+  }, [cell.planOverlay]);
 
   // Huy series chi bao khi unmount cell.
   useEffect(() => () => teardownIndicatorSeries(), []);
@@ -857,6 +897,9 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
           markersPluginRef.current.detach();
           markersPluginRef.current = null;
         }
+        // TPO §5.1: series cu bi huy -> handle price line het hieu luc.
+        planLinesRef.current.clear();
+        planMarkersRef.current = [];
         chart.removeSeries(mainSeriesRef.current);
       }
       if (cell.candleType === "line") {
@@ -1373,6 +1416,7 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
           })}
         </div>
         <DrawingsOverlay cellId={cell.id} boxes={obBoxes} />
+        <PlanStatsPanel view={cell.planOverlay?.stats ?? null} />
       </div>
       {groups.map((group, gi) => {
         const hasVisible = group.some((i) => i.visible);

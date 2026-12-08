@@ -55,6 +55,8 @@ export interface TradePlanRecord {
   sl: number;
   tp1: number;
   tp2: number;
+  /** TP3 (TPO, D-TPO-01); null voi ke hoach cu truoc TPO (doc tu DB). */
+  tp3: number | null;
   rr: number;
   riskAmount: number | null;
   size: number | null;
@@ -77,6 +79,40 @@ export interface DecisionEventsStore {
   saveTradePlan(plan: TradePlanRecord): void;
   getTradePlan(id: string): TradePlanRecord | null;
   listTradePlansByDecision(decisionId: string): TradePlanRecord[];
+  /** TPO §3.3: ghi su kien cham muc (upsert theo id — ghi trung an toan). */
+  savePlanHitEvent(record: PlanHitEventRecord): void;
+  /** TPO §3.3: cac su kien cham cua 1 ke hoach (tang dan theo hitCandleTs). */
+  listPlanHitEvents(planId: string): PlanHitEventRecord[];
+}
+
+/**
+ * Su kien cham muc Trade Plan (TPO §3.3) — bang plan_hit_events.
+ * Append-only: moi muc chi ghi 1 lan (cham dau tien); ket qua cua
+ * ke hoach suy ra luc doc tu cac su kien (khong co cot outcome).
+ */
+export interface PlanHitEventRecord {
+  /** `${planId}|${level}` — duy nhat moi muc / ke hoach. */
+  id: string;
+  planId: string;
+  decisionId: string;
+  symbol: string;
+  /** Khung vao lenh, vd. "M15". */
+  timeframe: string;
+  /** "TP1" | "TP2" | "TP3" | "SL". */
+  level: string;
+  /** ts nen dong da cham (moc mo nen, ms). */
+  hitCandleTs: number;
+  /** Gia cham: high (TP) / low (SL) cua nen cham. */
+  hitPrice: number;
+  /** true khi nen cham ca SL va TP (SL-first — D-TPO-03). */
+  ambiguous: boolean;
+  /** Moc ghi su kien (ms). */
+  createdAt: number;
+}
+
+/** id su kien cham: `${planId}|${level}`. */
+export function planHitEventId(planId: string, level: string): string {
+  return `${planId}|${level}`;
 }
 
 /** id record: `${symbol}|${timeframe}|${ts}|${kind}` — duy nhat moi nen + moi su kien. */
@@ -93,6 +129,7 @@ export function decisionEventId(
 export class InMemoryDecisionEventsStore implements DecisionEventsStore {
   private readonly events: DecisionEventRecord[] = [];
   private readonly plans = new Map<string, TradePlanRecord>();
+  private readonly hitEvents = new Map<string, PlanHitEventRecord>();
 
   saveDecisionEvent(record: DecisionEventRecord): void {
     const i = this.events.findIndex((e) => e.id === record.id);
@@ -116,5 +153,15 @@ export class InMemoryDecisionEventsStore implements DecisionEventsStore {
 
   listTradePlansByDecision(decisionId: string): TradePlanRecord[] {
     return [...this.plans.values()].filter((p) => p.decisionId === decisionId);
+  }
+
+  savePlanHitEvent(record: PlanHitEventRecord): void {
+    this.hitEvents.set(record.id, record);
+  }
+
+  listPlanHitEvents(planId: string): PlanHitEventRecord[] {
+    return [...this.hitEvents.values()]
+      .filter((e) => e.planId === planId)
+      .sort((a, b) => a.hitCandleTs - b.hitCandleTs || a.id.localeCompare(b.id));
   }
 }

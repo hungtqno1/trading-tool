@@ -276,6 +276,8 @@ export interface DecisionTradePlan {
   sl: number;
   tp1: number;
   tp2: number;
+  /** TP3 (TPO, D-TPO-01) — mirror TradePlan.tp3. */
+  tp3: number;
   /** R:R sau chi phi ((TP1 - entry - chi phi) / (entry - SL + chi phi)). */
   rr: number;
   /** = equity x riskPct; null khi thieu spec (SPEC_MISSING). */

@@ -504,6 +504,55 @@ TP2) / R:R / Khối lượng / Số tiền rủi ro** và thời gian hết hạ
   Rủi ro & Lệnh Paper → Phí mỗi vòng giao dịch Paper** (áp cho lệnh
   Paper lúc đóng lệnh; backtest quyết định dùng phí 0).
 
+#### Trade Plan Overlay — đường và dấu chạm trên biểu đồ
+
+Khi một kế hoạch được **xác nhận (CONFIRM)**, biểu đồ vẽ thêm các
+đường và dấu của kế hoạch đang chạy (overlay chỉ vẽ kế hoạch đang
+hoạt động, không vẽ lại lịch sử):
+
+- **Đường đứt đoạn**: Entry (xanh dương), SL (đỏ), TP1/TP2/TP3 (tím —
+  TP1 đậm nhất, TP3 nhạt nhất). TP3 = giá vào ± 3×(TP1 − giá vào).
+  Nhãn trên đường ghi rõ mức giá, ví dụ "Entry 3650.00", "TP1 3670.00".
+- **Nhãn MUA / BÁN** tại nến xác nhận: MUA (xanh lá) dưới nến, BÁN (đỏ)
+  trên nến.
+- **Dấu chạm mức** tại nến đóng đã chạm: ★TP1 / ★TP2 / ★TP3 (tím),
+  SL (đỏ, không có ★). **Râu nến cũng tính là chạm** — chỉ cần giá cao
+  nhất / thấp nhất của nến đóng vượt mức, không cần giá đóng vượt mức.
+- **Hết hạn**: khi quá thời gian hết hạn của kế hoạch mà các mức vẫn
+  đang được theo dõi, đường Entry mờ đi (50%) và nhãn đổi thành
+  "Entry (hết hạn vào lệnh)". Kế hoạch hết hạn không còn khả thi để
+  vào lệnh, nhưng các mức vẫn được theo dõi tới khi chạm SL/TP3, bị
+  hủy, hoặc có kế hoạch mới thay thế. Panel Quyết định vẫn ẩn kế hoạch
+  sau khi hết hạn (panel nói về tính khả thi để vào lệnh; overlay nói
+  về kết quả theo dõi).
+- Overlay kết thúc (đường và dấu biến mất) khi: chạm SL, chạm TP3, bị
+  hủy (CANCEL), hoặc có kế hoạch mới được xác nhận. Chạm TP1/TP2 thì
+  overlay vẫn vẽ tiếp — chốt từng phần là quyết định của bạn, hệ thống
+  không tự đóng.
+
+#### Bảng tỷ lệ chạm mức (góc phải dưới biểu đồ)
+
+Bảng **TỶ LỆ CHẠM MỨC** thống kê 100 kế hoạch đã xác nhận gần nhất
+(trong 90 ngày) của mã và khung đang xem: TỔNG (số kế hoạch đã phân
+định) + số kế hoạch đã chạm từng mức TP1/TP2/TP3/SL + % trên TỔNG, kèm
+số đang chạy / đã hủy và ngày bắt đầu mẫu.
+
+- **Tỷ lệ chạm KHÔNG phải tỷ lệ thắng.** Chạm TP1 ở 0,5R không có
+  nghĩa là lệnh đó có lãi — bảng chỉ đếm số kế hoạch đã chạm từng mức,
+  không hứa hẹn lợi nhuận và không hiện số tiền nào suy ra từ tỷ lệ.
+- Kết quả của một kế hoạch chốt ở **lần chạm đầu tiên** (TP1 hoặc SL):
+  chạm TP1 trước thì tính TP1 (sau đó chạm TP2/TP3 thì đếm thêm);
+  chạm SL trước thì tính SL. Một nến chạm cả SL và TP thì tính SL.
+  Kế hoạch bị hủy trước khi chạm gì thì không tính vào TỔNG, đếm vào
+  "Đã hủy".
+- Khi TỔNG chưa đủ 10 kế hoạch đã phân định, % hiện "—" kèm dòng
+  "chưa đủ mẫu". Chưa có kế hoạch nào được xác nhận thì bảng hiện
+  dòng chờ quyết định CONFIRM đầu tiên.
+- Số liệu tính từ dữ liệu đã lưu trong máy, **không đổi khi bạn
+  cuộn/zoom biểu đồ**. Kế hoạch từ trước khi có TP3 (không có TP3)
+  vẫn được đếm vào TỔNG nhưng không bao giờ chạm TP3 — bảng ghi chú
+  số kế hoạch này trong dòng mẫu.
+
 ### Đặt lệnh Paper từ Kế hoạch giao dịch
 
 Khi thiết lập đã **Đã xác nhận**, panel hiện nút **"Đặt lệnh theo kế

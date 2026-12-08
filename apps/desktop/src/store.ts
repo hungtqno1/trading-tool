@@ -5,6 +5,7 @@ import { RuleStore } from "@goldpulse/alerts";
 import type { AlertLogEntry } from "@goldpulse/alerts";
 import { getIndicator, MAX_INDICATORS_PER_CHART } from "@goldpulse/indicators";
 import type { DecisionPanelView } from "./engine/decision-panel-view.js";
+import type { PlanOverlayView } from "./engine/plan-overlay-view.js";
 import type { RiskAccountSource } from "@goldpulse/decision";
 import {
   canEnableDecisionSupport,
@@ -40,6 +41,13 @@ export interface ChartCellState {
   timeframe: string; // "M1"|"M3"|"M5"|"M9"|"M15"|"M20"|"M30"|"M45"|"H1"|"H4"|"D1"|"M<n>"
   candleType: CandleType;
   indicators: ActiveIndicator[];
+  /**
+   * TPO §7: view-model Trade Plan Overlay cua cell (plan ACTIVE +
+   * marker + bang thong ke); null khi khong co ke hoach ACTIVE va
+   * chua co CONFIRM nao. Engine cap nhat theo dung duong cap nhat
+   * state hien co (setPlanOverlay); ChartCell chi doc.
+   */
+  planOverlay: PlanOverlayView | null;
 }
 
 export interface SourceStateView {
@@ -218,6 +226,8 @@ interface AppState {
   setNotice(msg: string | null, kind?: NoticeKind): void;
   /** Dat/xoa view Decision Panel cua 1 ma (null = xoa khi dung ma). */
   setDecisionPanel(symbol: string, view: DecisionPanelView | null): void;
+  /** Dat view Trade Plan Overlay cua 1 cell (TPO §7; null = khong co overlay). */
+  setPlanOverlay(cellId: string, view: PlanOverlayView | null): void;
   setRightOpen(open: boolean): void;
   setRightTab(t: RightTab): void;
   ackFirstRun(): void;
@@ -309,7 +319,7 @@ function persistRiskAccountSource(source: RiskAccountSource): void {
 }
 
 function defaultCell(id: string, symbol: string, timeframe: string): ChartCellState {
-  return { id, symbol, timeframe, candleType: "candles", indicators: [] };
+  return { id, symbol, timeframe, candleType: "candles", indicators: [], planOverlay: null };
 }
 
 /** Cell mac dinh them khi mo rong layout (dac ta muc 1). */
@@ -581,6 +591,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
       else next[symbol] = view;
       return { decisionPanels: next };
     }),
+  setPlanOverlay: (cellId, view) =>
+    set((s) => ({
+      cells: s.cells.map((c) => (c.id === cellId ? { ...c, planOverlay: view } : c)),
+    })),
   setRightOpen: (rightOpen) => set({ rightOpen }),
   setRightTab: (rightTab) => set({ rightTab }),
   ackFirstRun: () => {

@@ -13,3 +13,5 @@ export * from "./trade-plan.js";
 export * from "./risk-account.js";
 export * from "./decision-gate.js";
 export * from "./decision-service.js";
+export * from "./plan-hit-detector.js";
+export * from "./plan-stats.js";

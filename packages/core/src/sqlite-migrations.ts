@@ -51,10 +51,14 @@ import type { SqlJsDb } from "./sqlite-db.js";
  * gioi han — D-59). risk_config_log them cot id TEXT PRIMARY KEY
  * (thiet ke chi liet ke ts/kind/old_value/new_value/note — id
  * theo mau cac bang log khac: risk_events, order_events).
+ *
+ * TPO (ADR-0056 §3.3/§2): migration v6 — them cot tp3 vao
+ * trade_plans (ke hoach cu giu NULL) + bang plan_hit_events
+ * (append-only, 1 su kien / muc / ke hoach) + 2 index.
  */
 
-/** Version schema moi nhat ma code nay biet (V11-4b: G1 + V2 + V3 + V4 + V5). */
-export const LATEST_SCHEMA_VERSION = 5;
+/** Version schema moi nhat ma code nay biet (TPO: G1 + V2 + V3 + V4 + V5 + V6). */
+export const LATEST_SCHEMA_VERSION = 6;
 
 /** Version cua migration G1 (7 bang §G1). */
 export const G1_SCHEMA_VERSION = 1;
@@ -71,6 +75,9 @@ export const V4_SCHEMA_VERSION = 4;
 /** Version cua migration V5 (2 bang V11-4b §6 — risk_accounts + risk_config_log). */
 export const V5_SCHEMA_VERSION = 5;
 
+/** Version cua migration V6 (TPO §2/§3.3 — cot tp3 + bang plan_hit_events). */
+export const V6_SCHEMA_VERSION = 6;
+
 /** Ten 2 bang V2 — dung de kiem tra su ton tai sau migration (R7). */
 export const V2_TABLES: readonly string[] = ["candles_htf", "contract_specs"];
 
@@ -82,6 +89,9 @@ export const V4_TABLES: readonly string[] = ["diagnostic_events"];
 
 /** Ten 2 bang V5 — dung de kiem tra su ton tai sau migration (R7). */
 export const V5_TABLES: readonly string[] = ["risk_accounts", "risk_config_log"];
+
+/** Ten bang V6 — dung de kiem tra su ton tai sau migration (R7). */
+export const V6_TABLES: readonly string[] = ["plan_hit_events"];
 
 /** Ten 7 bang G1 — dung de kiem tra su ton tai sau migration (R7 M-01). */
 export const G1_TABLES: readonly string[] = [
@@ -406,13 +416,61 @@ DROP TABLE IF EXISTS risk_accounts;
 `,
 };
 
-/** Danh sach migration theo thu tu version tang dan (G1 roi V2 roi V3 roi V4 roi V5). */
+/**
+ * DDL bang plan_hit_events (TPO §3.3) — NGUON THAT DUY NHAT.
+ * sqlite-candle-store.ts import hang nay cho
+ * ensurePlanHitEventsSchema(), KHONG copy DDL lan nua (§1.4 V11-1b).
+ * Append-only: id = `${planId}|${level}` (1 su kien / muc / ke
+ * hoach — cham dau tien); khong co cot outcome (ket qua suy ra luc
+ * doc). Khong cot nao chua key/secret/token.
+ */
+export const PLAN_HIT_EVENTS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS plan_hit_events (
+  id TEXT PRIMARY KEY,
+  plan_id TEXT NOT NULL,
+  decision_id TEXT NOT NULL,
+  symbol TEXT NOT NULL,
+  timeframe TEXT NOT NULL,
+  level TEXT NOT NULL,
+  hit_candle_ts INTEGER NOT NULL,
+  hit_price REAL NOT NULL,
+  ambiguous INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_plan_hit_events_plan ON plan_hit_events (plan_id);
+CREATE INDEX IF NOT EXISTS idx_plan_hit_events_symbol_tf ON plan_hit_events (symbol, timeframe);
+`;
+
+/**
+ * Migration v6 — TPO (thiet ke R3 TPO §2/§3.3).
+ * - Them cot tp3 vao trade_plans (ke hoach cu giu NULL — doc len
+ *   tra tp3 = null, overlay chi ve TP1/TP2).
+ * - Tao bang plan_hit_events + 2 index.
+ * down: drop bang moi + go cot tp3 (DROP COLUMN — SQLite >= 3.35;
+ * sql.js trong repo da ho tro, test xuong/len lai chung minh).
+ * Khong dong vao bang cu (G1/V2/V3/V4/V5, candles_m1,
+ * alert_events, bang GD8).
+ */
+export const V6_MIGRATION: SchemaMigration = {
+  version: 6,
+  name: "tpo-tp3-plan-hit-events",
+  up: `
+ALTER TABLE trade_plans ADD COLUMN tp3 REAL;
+${PLAN_HIT_EVENTS_SCHEMA}`,
+  down: `
+DROP TABLE IF EXISTS plan_hit_events;
+ALTER TABLE trade_plans DROP COLUMN tp3;
+`,
+};
+
+/** Danh sach migration theo thu tu version tang dan (G1 roi V2 roi V3 roi V4 roi V5 roi V6). */
 export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   G1_MIGRATION,
   V2_MIGRATION,
   V3_MIGRATION,
   V4_MIGRATION,
   V5_MIGRATION,
+  V6_MIGRATION,
 ];
 
 export interface MigrationResult {

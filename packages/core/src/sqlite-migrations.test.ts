@@ -13,6 +13,8 @@ import {
   V4_TABLES,
   V5_SCHEMA_VERSION,
   V5_TABLES,
+  V6_SCHEMA_VERSION,
+  V6_TABLES,
   getSchemaVersion,
   migrateToLatest,
   migrateToVersion,
@@ -71,35 +73,37 @@ function indexNames(db: SqlJsDb): string[] {
 }
 
 describe("sqlite-migrations — V11-0 G1 (SQLite that)", () => {
-  it("DB moi co version 0; migrateToLatest len version 5, ap dung dung 5 migration", async () => {
+  it("DB moi co version 0; migrateToLatest len version 6, ap dung dung 6 migration", async () => {
     const db = await openDb();
-    expect(LATEST_SCHEMA_VERSION).toBe(5);
+    expect(LATEST_SCHEMA_VERSION).toBe(6);
     expect(G1_SCHEMA_VERSION).toBe(1);
     expect(V2_SCHEMA_VERSION).toBe(2);
     expect(V3_SCHEMA_VERSION).toBe(3);
     expect(V4_SCHEMA_VERSION).toBe(4);
     expect(V5_SCHEMA_VERSION).toBe(5);
+    expect(V6_SCHEMA_VERSION).toBe(6);
     expect(getSchemaVersion(db)).toBe(0);
     const result = migrateToLatest(db);
     expect(result).toEqual({
       fromVersion: 0,
-      toVersion: 5,
+      toVersion: 6,
       applied: [
         "v11-0-g1-tables",
         "v11-1b-htf-contract-specs",
         "v11-3-credit-usage-daily",
         "hotfix-diagnostic-events",
         "v11-4b-risk-accounts",
+        "tpo-tp3-plan-hit-events",
       ],
     });
-    expect(getSchemaVersion(db)).toBe(5);
+    expect(getSchemaVersion(db)).toBe(6);
   });
 
-  it("du 13 bang G1+V2+V3+V4+V5, dung cot chinh theo §G1 + V11-1b §1 + V11-3 §3.2 + hotfix §5.2 + V11-4b §6", async () => {
+  it("du 14 bang G1+V2+V3+V4+V5+V6, dung cot chinh theo §G1 + V11-1b §1 + V11-3 §3.2 + hotfix §5.2 + V11-4b §6 + TPO §3.3", async () => {
     const db = await openDb();
     migrateToLatest(db);
     expect(tableNames(db)).toEqual(
-      [...G1_TABLES, ...V2_TABLES, ...V3_TABLES, ...V4_TABLES, ...V5_TABLES].sort(),
+      [...G1_TABLES, ...V2_TABLES, ...V3_TABLES, ...V4_TABLES, ...V5_TABLES, ...V6_TABLES].sort(),
     );
     expect(tableColumns(db, "credit_usage_daily")).toEqual(["provider", "day", "used"]);
     expect(tableColumns(db, "diagnostic_events")).toEqual(["id", "ts", "kind", "detail"]);
@@ -164,6 +168,21 @@ describe("sqlite-migrations — V11-0 G1 (SQLite that)", () => {
       "size",
       "expiry",
       "assumptions_json",
+      // TPO v6: ALTER TABLE ADD COLUMN them cot o cuoi bang.
+      "tp3",
+    ]);
+    // TPO v6 §3.3: bang plan_hit_events.
+    expect(tableColumns(db, "plan_hit_events")).toEqual([
+      "id",
+      "plan_id",
+      "decision_id",
+      "symbol",
+      "timeframe",
+      "level",
+      "hit_candle_ts",
+      "hit_price",
+      "ambiguous",
+      "created_at",
     ]);
     expect(tableColumns(db, "paper_trades")).toEqual([
       "id",
@@ -211,6 +230,8 @@ describe("sqlite-migrations — V11-0 G1 (SQLite that)", () => {
       "idx_journal_notes_paper_trade_id",
       "idx_backtest_runs_strategy_created",
       "idx_candles_htf_symbol_tf_ts",
+      "idx_plan_hit_events_plan",
+      "idx_plan_hit_events_symbol_tf",
     ]) {
       expect(indexes).toContain(name);
     }
@@ -219,7 +240,14 @@ describe("sqlite-migrations — V11-0 G1 (SQLite that)", () => {
   it("khong cot nao chua key/secret/token/password (quy tac 9)", async () => {
     const db = await openDb();
     migrateToLatest(db);
-    for (const table of [...G1_TABLES, ...V2_TABLES, ...V3_TABLES, ...V4_TABLES]) {
+    for (const table of [
+      ...G1_TABLES,
+      ...V2_TABLES,
+      ...V3_TABLES,
+      ...V4_TABLES,
+      ...V5_TABLES,
+      ...V6_TABLES,
+    ]) {
       for (const col of tableColumns(db, table)) {
         expect(col.toLowerCase()).not.toMatch(/key|secret|token|password/);
       }
@@ -242,22 +270,23 @@ describe("sqlite-migrations — V11-0 G1 (SQLite that)", () => {
       ],
     );
     const second = migrateToLatest(db);
-    expect(second).toEqual({ fromVersion: 5, toVersion: 5, applied: [] });
-    expect(getSchemaVersion(db)).toBe(5);
+    expect(second).toEqual({ fromVersion: 6, toVersion: 6, applied: [] });
+    expect(getSchemaVersion(db)).toBe(6);
     expect(db.scalar("SELECT COUNT(*) FROM strategy_configs")).toBe(1);
     expect(tableNames(db)).toEqual(
-      [...G1_TABLES, ...V2_TABLES, ...V3_TABLES, ...V4_TABLES, ...V5_TABLES].sort(),
+      [...G1_TABLES, ...V2_TABLES, ...V3_TABLES, ...V4_TABLES, ...V5_TABLES, ...V6_TABLES].sort(),
     );
   });
 
-  it("len/xuong/len lai: down ve 0 go 13 bang, up lai ve dung trang thai", async () => {
+  it("len/xuong/len lai: down ve 0 go 14 bang, up lai ve dung trang thai", async () => {
     const db = await openDb();
     migrateToLatest(db);
     const down = migrateToVersion(db, 0);
     expect(down).toEqual({
-      fromVersion: 5,
+      fromVersion: 6,
       toVersion: 0,
       applied: [
+        "tpo-tp3-plan-hit-events",
         "v11-4b-risk-accounts",
         "hotfix-diagnostic-events",
         "v11-3-credit-usage-daily",
@@ -270,18 +299,19 @@ describe("sqlite-migrations — V11-0 G1 (SQLite that)", () => {
     const up = migrateToLatest(db);
     expect(up).toEqual({
       fromVersion: 0,
-      toVersion: 5,
+      toVersion: 6,
       applied: [
         "v11-0-g1-tables",
         "v11-1b-htf-contract-specs",
         "v11-3-credit-usage-daily",
         "hotfix-diagnostic-events",
         "v11-4b-risk-accounts",
+        "tpo-tp3-plan-hit-events",
       ],
     });
-    expect(getSchemaVersion(db)).toBe(5);
+    expect(getSchemaVersion(db)).toBe(6);
     expect(tableNames(db)).toEqual(
-      [...G1_TABLES, ...V2_TABLES, ...V3_TABLES, ...V4_TABLES, ...V5_TABLES].sort(),
+      [...G1_TABLES, ...V2_TABLES, ...V3_TABLES, ...V4_TABLES, ...V5_TABLES, ...V6_TABLES].sort(),
     );
   });
 
@@ -321,13 +351,13 @@ describe("sqlite-migrations — V11-0 G1 (SQLite that)", () => {
     expect(db.scalar("SELECT COUNT(*) FROM alert_events")).toBe(1);
     expect(db.scalar("SELECT price FROM alert_events WHERE id = 'evt-1'")).toBe(4000.5);
     expect(db.scalar("SELECT note FROM legacy_notes WHERE id = 'n-1'")).toBe("ghi chu cu");
-    expect(getSchemaVersion(db)).toBe(5);
+    expect(getSchemaVersion(db)).toBe(6);
   });
 
   it("version dich khong hop le thi nem loi (am, vuot LATEST, khong nguyen)", async () => {
     const db = await openDb();
     expect(() => migrateToVersion(db, -1)).toThrow();
-    expect(() => migrateToVersion(db, 6)).toThrow();
+    expect(() => migrateToVersion(db, 7)).toThrow();
     expect(() => migrateToVersion(db, 1.5)).toThrow();
     expect(getSchemaVersion(db)).toBe(0);
   });
@@ -426,9 +456,10 @@ describe("sqlite-migrations — V11-1b V2 (SQLite that)", () => {
     );
     const down = migrateToVersion(db, 1);
     expect(down).toEqual({
-      fromVersion: 5,
+      fromVersion: 6,
       toVersion: 1,
       applied: [
+        "tpo-tp3-plan-hit-events",
         "v11-4b-risk-accounts",
         "hotfix-diagnostic-events",
         "v11-3-credit-usage-daily",
@@ -441,7 +472,7 @@ describe("sqlite-migrations — V11-1b V2 (SQLite that)", () => {
     expect(db.scalar("SELECT c FROM candles_m1 WHERE ts = 1700000000000")).toBe(4000.5);
   });
 
-  it("DB mo phong v0.1.0 (user_version 0, chi co candles_m1 + alert_events): migrate xong version 5, du lieu M1 cu con nguyen", async () => {
+  it("DB mo phong v0.1.0 (user_version 0, chi co candles_m1 + alert_events): migrate xong version 6, du lieu M1 cu con nguyen", async () => {
     const db = await openDb();
     // Mo phong DB v0.1.0: bang duoc tao rai rac bang CREATE TABLE IF NOT
     // EXISTS, KHONG qua migration nen user_version van 0.
@@ -475,16 +506,17 @@ describe("sqlite-migrations — V11-1b V2 (SQLite that)", () => {
 
     expect(result).toEqual({
       fromVersion: 0,
-      toVersion: 5,
+      toVersion: 6,
       applied: [
         "v11-0-g1-tables",
         "v11-1b-htf-contract-specs",
         "v11-3-credit-usage-daily",
         "hotfix-diagnostic-events",
         "v11-4b-risk-accounts",
+        "tpo-tp3-plan-hit-events",
       ],
     });
-    expect(getSchemaVersion(db)).toBe(5);
+    expect(getSchemaVersion(db)).toBe(6);
     expect(tableNames(db)).toEqual(
       [
         ...G1_TABLES,
@@ -492,6 +524,7 @@ describe("sqlite-migrations — V11-1b V2 (SQLite that)", () => {
         ...V3_TABLES,
         ...V4_TABLES,
         ...V5_TABLES,
+        ...V6_TABLES,
         "candles_m1",
         "alert_events",
       ].sort(),
@@ -501,7 +534,7 @@ describe("sqlite-migrations — V11-1b V2 (SQLite that)", () => {
     expect(db.scalar("SELECT COUNT(*) FROM alert_events")).toBe(1);
   });
 
-  it("len tung nac: 0 -> 1 chi co 7 bang G1; 1 -> 2 them dung 2 bang V2; 2 -> 3 them dung bang V3; 3 -> 4 them dung bang V4; 4 -> 5 them dung 2 bang V5", async () => {
+  it("len tung nac: 0 -> 1 chi co 7 bang G1; 1 -> 2 them dung 2 bang V2; 2 -> 3 them dung bang V3; 3 -> 4 them dung bang V4; 4 -> 5 them dung 2 bang V5; 5 -> 6 them cot tp3 + bang V6", async () => {
     const db = await openDb();
     const first = migrateToVersion(db, 1);
     expect(first).toEqual({ fromVersion: 0, toVersion: 1, applied: ["v11-0-g1-tables"] });
@@ -536,6 +569,57 @@ describe("sqlite-migrations — V11-1b V2 (SQLite that)", () => {
     expect(tableNames(db)).toEqual(
       [...G1_TABLES, ...V2_TABLES, ...V3_TABLES, ...V4_TABLES, ...V5_TABLES].sort(),
     );
+    const sixth = migrateToVersion(db, 6);
+    expect(sixth).toEqual({
+      fromVersion: 5,
+      toVersion: 6,
+      applied: ["tpo-tp3-plan-hit-events"],
+    });
+    expect(tableNames(db)).toEqual(
+      [...G1_TABLES, ...V2_TABLES, ...V3_TABLES, ...V4_TABLES, ...V5_TABLES, ...V6_TABLES].sort(),
+    );
+    expect(tableColumns(db, "trade_plans")).toContain("tp3");
+  });
+
+  it("TPO v6 tang cap: DB o v5 co plan cu -> len v6 giu plan, tp3 = NULL; down ve 5 go bang hit + cot tp3", async () => {
+    const db = await openDb();
+    migrateToVersion(db, 5);
+    // Ghi 1 plan cu (khong co tp3) o v5 — dung cot hien co.
+    db.run(
+      `INSERT INTO trade_plans
+       (id, decision_id, entry_json, sl, tp1, tp2, rr, risk_amount, size, expiry, assumptions_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        "plan-old-1",
+        "dec-old-1",
+        JSON.stringify({ price: 3650, side: "BUY", invalidation: 3640, strategyVersion: "v1.2.0" }),
+        3635,
+        3670,
+        3690,
+        1.3,
+        50,
+        0.1,
+        1_700_000_360_000,
+        JSON.stringify({
+          spreadUsd: 0.3,
+          slippageUsd: 0,
+          feeUsd: 0,
+          method: "zone",
+          spreadNote: null,
+        }),
+      ],
+    );
+    const up = migrateToVersion(db, 6);
+    expect(up).toEqual({ fromVersion: 5, toVersion: 6, applied: ["tpo-tp3-plan-hit-events"] });
+    expect(db.scalar("SELECT tp3 FROM trade_plans WHERE id = 'plan-old-1'")).toBeNull();
+    expect(db.scalar("SELECT tp1 FROM trade_plans WHERE id = 'plan-old-1'")).toBe(3670);
+    // Down ve 5: bang plan_hit_events bien mat, cot tp3 bien mat, plan cu con nguyen.
+    const down = migrateToVersion(db, 5);
+    expect(down).toEqual({ fromVersion: 6, toVersion: 5, applied: ["tpo-tp3-plan-hit-events"] });
+    expect(getSchemaVersion(db)).toBe(5);
+    expect(tableNames(db)).not.toContain("plan_hit_events");
+    expect(tableColumns(db, "trade_plans")).not.toContain("tp3");
+    expect(db.scalar("SELECT tp1 FROM trade_plans WHERE id = 'plan-old-1'")).toBe(3670);
   });
 });
 
@@ -569,7 +653,7 @@ describe("sqlite-migrations — V11-3 V3 credit_usage_daily (SQLite that)", () =
     expect(db.scalar("SELECT COUNT(*) FROM credit_usage_daily")).toBe(1);
   });
 
-  it("down 5 -> 2 chi mat bang credit_usage_daily + diagnostic_events + 2 bang V5; 9 bang cu + du lieu con nguyen", async () => {
+  it("down 6 -> 2 chi mat bang credit_usage_daily + diagnostic_events + 2 bang V5 + bang V6; 9 bang cu + du lieu con nguyen", async () => {
     const db = await openDb();
     ensureCandlesSchema(db);
     db.run("INSERT INTO candles_m1 (symbol, ts, o, h, l, c, v) VALUES (?, ?, ?, ?, ?, ?, ?)", [
@@ -589,9 +673,14 @@ describe("sqlite-migrations — V11-3 V3 credit_usage_daily (SQLite that)", () =
     ]);
     const down = migrateToVersion(db, 2);
     expect(down).toEqual({
-      fromVersion: 5,
+      fromVersion: 6,
       toVersion: 2,
-      applied: ["v11-4b-risk-accounts", "hotfix-diagnostic-events", "v11-3-credit-usage-daily"],
+      applied: [
+        "tpo-tp3-plan-hit-events",
+        "v11-4b-risk-accounts",
+        "hotfix-diagnostic-events",
+        "v11-3-credit-usage-daily",
+      ],
     });
     expect(getSchemaVersion(db)).toBe(2);
     expect(tableNames(db)).toEqual([...G1_TABLES, ...V2_TABLES, "candles_m1"].sort());

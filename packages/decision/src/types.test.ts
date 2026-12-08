@@ -144,6 +144,7 @@ describe("isValidTradePlan — V11-4b §5.1", () => {
       sl: 2995,
       tp1: 3010,
       tp2: 3020,
+      tp3: 3030,
       rr: 1.8,
       riskAmount: 50,
       size: 0.1,
@@ -213,5 +214,10 @@ describe("isValidTradePlan — V11-4b §5.1", () => {
       ),
     ).toBe(false);
     expect(isValidTradePlan(null)).toBe(false);
+  });
+
+  it("TPO TPO-01: tp3 phai la so huu han — thieu/NaN thi khong hop le", () => {
+    expect(isValidTradePlan(validPlan({ tp3: undefined as unknown as number }))).toBe(false);
+    expect(isValidTradePlan(validPlan({ tp3: Number.NaN }))).toBe(false);
   });
 });

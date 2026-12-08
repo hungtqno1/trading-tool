@@ -538,6 +538,58 @@ time.
   **Settings → Risk & Paper Orders → Paper fee per round-trip** (applied
   to Paper orders at close; the decision backtest uses a fee of 0).
 
+#### Trade Plan Overlay — lines and touch marks on the chart
+
+When a plan is **confirmed (CONFIRM)**, the chart draws the lines and
+marks of the running plan (the overlay only draws the active plan, it
+does not redraw history):
+
+- **Dashed lines**: Entry (blue), SL (red), TP1/TP2/TP3 (purple —
+  TP1 darkest, TP3 lightest). TP3 = entry ± 3×(TP1 − entry). Each line
+  is labelled with its price, e.g. "Entry 3650.00", "TP1 3670.00".
+- **BUY / SELL label** at the confirmation candle: BUY (green) below
+  the bar, SELL (red) above the bar.
+- **Touch marks** at the closed candle that touched a level: ★TP1 /
+  ★TP2 / ★TP3 (purple), SL (red, no ★). **A wick counts as a touch**
+  — it is enough for the candle's high / low to cross the level; the
+  close does not need to cross it.
+- **Expired**: after the plan's expiry time, while its levels are still
+  being tracked, the Entry line fades (50%) and its label changes to
+  "Entry (entry expired)". An expired plan is no longer enterable, but
+  its levels are still tracked until SL/TP3 is touched, it is
+  cancelled, or a new plan replaces it. The Decision panel still hides
+  the plan after expiry (the panel is about enterability; the overlay
+  is about tracking the outcome).
+- The overlay ends (lines and marks disappear) when: SL is touched,
+  TP3 is touched, the plan is cancelled, or a new plan is confirmed.
+  Touching TP1/TP2 keeps the overlay drawn — taking partial profit is
+  your decision; the system never closes anything by itself.
+
+#### Hit-rate by level panel (bottom-right of the chart)
+
+The **HIT-RATE BY LEVEL** panel summarises the 100 most recent
+confirmed plans (within 90 days) for the symbol and timeframe shown:
+TOTAL (resolved plans) + how many plans touched each of TP1/TP2/TP3/SL
+
+- % of TOTAL, plus running / cancelled counts and the sample start date.
+
+* **The touch rate is NOT a win rate.** Touching TP1 at 0.5R does not
+  mean that trade was profitable — the panel only counts how many plans
+  touched each level. It promises no profit and shows no money figure
+  derived from the rate.
+* A plan's result is locked at its **first touch** (TP1 or SL): TP1
+  first counts as TP1 (a later TP2/TP3 touch counts additionally);
+  SL first counts as SL. A candle touching both SL and TP counts as SL.
+  A plan cancelled before touching anything is excluded from TOTAL and
+  counted as "Cancelled".
+* While TOTAL is below 10 resolved plans, % shows "—" with a
+  "not enough data" note. Before any plan is confirmed, the panel shows
+  a message waiting for the first CONFIRM decision.
+* The numbers come from data stored on your machine and **do not change
+  when you scroll or zoom the chart**. Plans from before TP3 existed
+  (no TP3) still count towards TOTAL but can never touch TP3 — the
+  panel notes how many such plans are in the sample.
+
 ### Placing a Paper order from the Trade Plan
 
 When a setup is **Confirmed**, the panel shows a **"Place order from

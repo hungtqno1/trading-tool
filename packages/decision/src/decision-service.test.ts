@@ -32,6 +32,7 @@ function baseInput(overrides: Partial<DecisionRunInput> = {}): DecisionRunInput 
     candleCloseTs: CLOSE_TS,
     timeToCloseMs: 60_000,
     isCandleClose: false,
+    closedCandle: null,
     closeGapFilled: false,
     price: 3650,
     scores: scores(),
@@ -403,6 +404,258 @@ describe("DecisionService — TC-36 writer (records) + TC-35 precursor", () => {
     const mean = times.reduce((a, b) => a + b, 0) / times.length;
     expect(max).toBeLessThan(100);
     expect(mean).toBeLessThan(10);
+  });
+});
+
+describe("DecisionService — TPO overlay (D-TPO-01..06)", () => {
+  /** CONFIRM 1 ke hoach BUY o CLOSE_TS: entry 3652, sl 3635, tp1 3680, tp2 3708, tp3 3736. */
+  function confirmBuyPlan(service: DecisionService) {
+    runTicks(service, 10, () => scores());
+    const close = service.run(
+      baseInput({
+        nowMs: CLOSE_TS,
+        timeToCloseMs: 0,
+        isCandleClose: true,
+        price: 3652,
+        closedCandle: { ts: T0, high: 3660, low: 3640 },
+      }),
+    );
+    expect(close.machineState).toBe("CONFIRMED");
+    expect(close.emitted[0]?.kind).toBe("CONFIRM");
+    const plan = close.emitted[0]?.plan;
+    expect(plan?.entry).toBe(3652);
+    expect(plan?.tp1).toBe(3680);
+    expect(plan?.tp2).toBe(3708);
+    expect(plan?.tp3).toBe(3736);
+    expect(plan?.sl).toBe(3635);
+    return { close, plan: plan! };
+  }
+
+  /** Dong nen tiep theo (mo o closeTs, dong o closeTs + 60s) voi diem thap (gate khong dat). */
+  function nextClose(
+    service: DecisionService,
+    closeTs: number,
+    closedCandle: { ts: number; high: number; low: number },
+    price: number,
+  ) {
+    return service.run(
+      baseInput({
+        nowMs: closeTs + 60_000,
+        candleCloseTs: closeTs + 60_000,
+        timeToCloseMs: 0,
+        isCandleClose: true,
+        price,
+        closedCandle,
+        scores: scores({ buyScore: 50, sellScore: 60 }),
+      }),
+    );
+  }
+
+  it("TPO-01/04: CONFIRM dat overlay (confirmTs + hits rong); tick khong co hitEvents", () => {
+    const service = new DecisionService(CONFIG);
+    const tickOutputs = runTicks(service, 10, () => scores());
+    expect(tickOutputs.every((o) => o.hitEvents.length === 0)).toBe(true);
+    const { plan } = confirmBuyPlan(service);
+    const overlay = service.overlayState("XAUUSD", TF);
+    expect(overlay).toEqual({ plan, confirmTs: CLOSE_TS, hits: [], hasTp3: true });
+    // Overlay ton tai ngay sau khi CONFIRM; hitEvents cua nen CONFIRM rong
+    // (chua co overlay truoc do de cham).
+    expect(service.overlayState("XAUUSD", TF)?.hits).toEqual([]);
+  });
+
+  it("TPO-02/04: nen dong cham TP1 -> TP2 -> TP3, moi muc 1 hit; TP3 cham thi overlay ket thuc", () => {
+    const service = new DecisionService(CONFIG);
+    const { plan } = confirmBuyPlan(service);
+    const planId = plan.id;
+
+    const close1 = nextClose(service, CLOSE_TS, { ts: CLOSE_TS, high: 3685, low: 3660 }, 3685);
+    expect(close1.hitEvents).toHaveLength(1);
+    expect(close1.hitEvents[0]).toEqual({
+      id: `${planId}|TP1`,
+      planId,
+      decisionId: plan.decisionId,
+      symbol: "XAUUSD",
+      timeframe: "M1",
+      level: "TP1",
+      hitCandleTs: CLOSE_TS,
+      hitPrice: 3685,
+      ambiguous: false,
+      createdAt: CLOSE_TS + 60_000,
+    });
+    expect(service.overlayState("XAUUSD", TF)?.hits).toHaveLength(1);
+
+    // Nen tiep theo cham TP2 (high 3710 >= 3708).
+    const close2 = nextClose(
+      service,
+      CLOSE_TS + 60_000,
+      { ts: CLOSE_TS + 60_000, high: 3710, low: 3670 },
+      3710,
+    );
+    expect(close2.hitEvents.map((e) => e.level)).toEqual(["TP2"]);
+    expect(service.overlayState("XAUUSD", TF)?.hits).toHaveLength(2);
+
+    // Nen tiep theo cham TP3 (high 3740 >= 3736) -> overlay xoa.
+    const close3 = nextClose(
+      service,
+      CLOSE_TS + 120_000,
+      { ts: CLOSE_TS + 120_000, high: 3740, low: 3700 },
+      3740,
+    );
+    expect(close3.hitEvents.map((e) => e.level)).toEqual(["TP3"]);
+    expect(service.overlayState("XAUUSD", TF)).toBeNull();
+  });
+
+  it("TPO-03: nen dong cham SL -> hit SL, overlay ket thuc ngay", () => {
+    const service = new DecisionService(CONFIG);
+    const { plan } = confirmBuyPlan(service);
+    const close1 = nextClose(service, CLOSE_TS, { ts: CLOSE_TS, high: 3660, low: 3630 }, 3632);
+    expect(close1.hitEvents.map((e) => e.level)).toEqual(["SL"]);
+    expect(close1.hitEvents[0]?.hitPrice).toBe(3630);
+    expect(close1.hitEvents[0]?.ambiguous).toBe(false);
+    expect(service.overlayState("XAUUSD", TF)).toBeNull();
+    // buildTradePlan them tien to "plan-" vao decisionId.
+    expect(plan.id).toBe(`plan-dec-XAUUSD-${CLOSE_TS}-BUY`);
+  });
+
+  it("TPO-03: nen dong cham ca SL va TP1 -> chi SL, ambiguous = true", () => {
+    const service = new DecisionService(CONFIG);
+    confirmBuyPlan(service);
+    const close1 = nextClose(service, CLOSE_TS, { ts: CLOSE_TS, high: 3690, low: 3630 }, 3650);
+    expect(close1.hitEvents).toHaveLength(1);
+    expect(close1.hitEvents[0]?.level).toBe("SL");
+    expect(close1.hitEvents[0]?.ambiguous).toBe(true);
+    expect(service.overlayState("XAUUSD", TF)).toBeNull();
+  });
+
+  it("TPO-04: overlay van ton tai sau expiry (panel an plan, overlay giu) cho toi khi SL/TP3/CANCEL", () => {
+    const service = new DecisionService(CONFIG);
+    confirmBuyPlan(service);
+    // Nen tiep theo dong sau expiry (CLOSE_TS + 60s) nhung khong cham muc nao.
+    const close1 = nextClose(service, CLOSE_TS, { ts: CLOSE_TS, high: 3660, low: 3640 }, 3650);
+    expect(close1.hitEvents).toHaveLength(0);
+    // Plan da het han voi panel...
+    expect(service.confirmedPlan("XAUUSD", TF, CLOSE_TS + 61_000)).toBeNull();
+    // ...nhung overlay van ACTIVE.
+    expect(service.overlayState("XAUUSD", TF)).not.toBeNull();
+  });
+
+  it("TPO-04: CANCEL o tick xoa overlay; hit TP1 ghi truoc CANCEL van giu trong hitEvents", () => {
+    const service = new DecisionService(CONFIG);
+    confirmBuyPlan(service);
+    // Nen moi: tick BUY -> PRE, roi tick diem thap -> CANCEL.
+    // (machineState van "CONFIRMED" khi plan cu chua het han — kiem
+    // PRE qua emitted cua tick, khong qua machineState.)
+    const tickOutputs = [];
+    for (let sec = 0; sec <= 10; sec += 1) {
+      tickOutputs.push(
+        service.run(
+          baseInput({
+            nowMs: CLOSE_TS + sec * 1000,
+            candleCloseTs: CLOSE_TS + 60_000,
+            timeToCloseMs: 60_000 - sec * 1000,
+            price: 3652,
+          }),
+        ),
+      );
+    }
+    const pres = tickOutputs.flatMap((o) => o.emitted.filter((e) => e.kind === "PRE"));
+    expect(pres).toHaveLength(1);
+    const cancel = service.run(
+      baseInput({
+        nowMs: CLOSE_TS + 11_000,
+        candleCloseTs: CLOSE_TS + 60_000,
+        timeToCloseMs: 49_000,
+        scores: scores({ buyScore: 50, sellScore: 60 }),
+      }),
+    );
+    expect(cancel.emitted[0]?.kind).toBe("CANCEL");
+    expect(service.overlayState("XAUUSD", TF)).toBeNull();
+  });
+
+  it("TPO-02/06: hit TP1 ghi truoc CANCEL o cung nen dong (hit van tinh, §6.2)", () => {
+    const service = new DecisionService(CONFIG);
+    confirmBuyPlan(service);
+    // Nen moi: tick BUY -> PRE, roi dong nen diem thap + nen cham TP1.
+    for (let sec = 0; sec <= 10; sec += 1) {
+      service.run(
+        baseInput({
+          nowMs: CLOSE_TS + sec * 1000,
+          candleCloseTs: CLOSE_TS + 60_000,
+          timeToCloseMs: 60_000 - sec * 1000,
+          price: 3652,
+        }),
+      );
+    }
+    const close1 = service.run(
+      baseInput({
+        nowMs: CLOSE_TS + 60_000,
+        candleCloseTs: CLOSE_TS + 60_000,
+        timeToCloseMs: 0,
+        isCandleClose: true,
+        price: 3685,
+        closedCandle: { ts: CLOSE_TS, high: 3685, low: 3660 },
+        scores: scores({ buyScore: 50, sellScore: 60 }),
+      }),
+    );
+    expect(close1.hitEvents.map((e) => e.level)).toEqual(["TP1"]);
+    expect(close1.emitted[0]?.kind).toBe("CANCEL");
+    expect(service.overlayState("XAUUSD", TF)).toBeNull();
+  });
+
+  it("TPO-02: nen gap-filled khong phat hien cham", () => {
+    const service = new DecisionService(CONFIG);
+    confirmBuyPlan(service);
+    const close1 = service.run(
+      baseInput({
+        nowMs: CLOSE_TS + 60_000,
+        candleCloseTs: CLOSE_TS + 60_000,
+        timeToCloseMs: 0,
+        isCandleClose: true,
+        closeGapFilled: true,
+        price: 3685,
+        closedCandle: { ts: CLOSE_TS, high: 3685, low: 3660 },
+        scores: scores({ buyScore: 50, sellScore: 60 }),
+      }),
+    );
+    expect(close1.hitEvents).toHaveLength(0);
+    expect(service.overlayState("XAUUSD", TF)?.hits).toEqual([]);
+  });
+
+  it("TPO-04: CONFIRM moi thay overlay cu; restoreOverlayPlan khoi phuc khi start", () => {
+    const service = new DecisionService(CONFIG);
+    const { plan } = confirmBuyPlan(service);
+    // CONFIRM moi o nen sau (gia khac) -> overlay thay bang plan moi.
+    // Gia 3650 de R:R >= 1,5 (3652 -> 1,6; 3660 -> 0,78, bi RR_FAILED).
+    const close2 = service.run(
+      baseInput({
+        nowMs: CLOSE_TS + 60_000,
+        candleCloseTs: CLOSE_TS + 60_000,
+        timeToCloseMs: 0,
+        isCandleClose: true,
+        price: 3650,
+        closedCandle: { ts: CLOSE_TS, high: 3655, low: 3645 },
+      }),
+    );
+    expect(close2.emitted[0]?.kind).toBe("CONFIRM");
+    const overlay2 = service.overlayState("XAUUSD", TF);
+    expect(overlay2?.plan.id).not.toBe(plan.id);
+    expect(overlay2?.plan.entry).toBe(3650);
+    expect(overlay2?.confirmTs).toBe(CLOSE_TS + 60_000);
+    expect(overlay2?.hits).toEqual([]);
+
+    // Khoi phuc vao service moi (gia lap start app): plan cu + hit cu.
+    const service2 = new DecisionService(CONFIG);
+    expect(service2.overlayState("XAUUSD", TF)).toBeNull();
+    service2.restoreOverlayPlan("XAUUSD", TF, plan, CLOSE_TS, [
+      { level: "TP1", hitCandleTs: CLOSE_TS, hitPrice: 3685, ambiguous: false },
+    ]);
+    const restored = service2.overlayState("XAUUSD", TF);
+    expect(restored?.plan.id).toBe(plan.id);
+    expect(restored?.hits).toHaveLength(1);
+    // Nen sau cham TP2 -> ghi them (khong ghi trung TP1).
+    const close3 = nextClose(service2, CLOSE_TS, { ts: CLOSE_TS, high: 3710, low: 3670 }, 3710);
+    expect(close3.hitEvents.map((e) => e.level)).toEqual(["TP2"]);
+    expect(service2.overlayState("XAUUSD", TF)?.hits).toHaveLength(2);
   });
 });
 
