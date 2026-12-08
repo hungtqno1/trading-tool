@@ -44,10 +44,19 @@ import { MarketContext, type EconomicEvent, type ICalendarSource } from "@goldpu
 const NOW = Date.parse("2026-11-30T21:00:00+07:00");
 
 const PRO_LICENSE: LicenseState = {
-  plan: "pro",
+  plan: "pro-execution",
   expiresAtMs: NOW + 365 * 24 * 3600 * 1000,
   status: "active",
-  source: "local",
+  // LIC-HARD lat 1 (ADR-0058): license "local" co plan != free da khai tu
+  // (LIC-02) — fixture Pro hop le phai la license da ky (source "signed").
+  // normalizeLicense khong verify chu ky (chi activateSignedLicense moi
+  // verify) nen token o day chi la gia tri gia lap.
+  source: "signed",
+  keyId: "lic-2026-01",
+  machineHash: "408f60cd205b03a0ce0fde5965f1c1661e17623618561b59d71c24621449f4f8",
+  token: "test-signed-license-token",
+  lastVerifiedAtMs: null,
+  lastSeenMs: NOW,
 };
 
 function xauRule(overrides: Partial<AlertRule> = {}): AlertRule {

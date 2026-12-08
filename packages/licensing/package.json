@@ -1,6 +1,6 @@
 {
   "dependencies": {},
-  "description": "Nen tang Pro GD7: goi Free/Pro/VIP, ma tran phan quyen tinh nang, license key offline, phien Admin bypass. Logic thuan, chay duoc trong Node, khong import React/Tauri.",
+  "description": "Nen tang Pro GD7 + LIC-HARD lat 1 (ADR-0058): goi Free/Pro Execution/Pro Full/VIP, ma tran phan quyen tinh nang, license da ky Ed25519 + khoa may, phien Admin bypass. Logic thuan, chay duoc trong Node, khong import React/Tauri.",
   "main": "./src/index.ts",
   "name": "@goldpulse/licensing",
   "private": true,

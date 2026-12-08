@@ -232,10 +232,11 @@ describe("loadScanList (Node: không có localStorage)", () => {
   });
 });
 
-describe("maxSymbolsForPlan (O-V11-5-4)", () => {
-  it("Free 0 / Pro 8 / VIP 10", () => {
+describe("maxSymbolsForPlan (O-V11-5-4, D-64: scanner = Pro Full)", () => {
+  it("Free 0 / Pro Execution 0 / Pro Full 8 / VIP 10", () => {
     expect(maxSymbolsForPlan("free")).toBe(0);
-    expect(maxSymbolsForPlan("pro")).toBe(SCANNER_PRO_MAX_SYMBOLS);
+    expect(maxSymbolsForPlan("pro-execution")).toBe(0);
+    expect(maxSymbolsForPlan("pro-full")).toBe(SCANNER_PRO_MAX_SYMBOLS);
     expect(maxSymbolsForPlan("vip")).toBe(SCANNER_VIP_MAX_SYMBOLS);
   });
 });

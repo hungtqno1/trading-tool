@@ -1,5 +1,5 @@
 /**
- * Chuỗi hiển thị cho màn Gói & License — GD7 (ADR-0028).
+ * Chuỗi hiển thị cho màn Gói & License — LIC-HARD lát 1 (ADR-0058; GD7 ADR-0028).
  * Logic thuần (không React): định dạng plan/hạn thành tiếng Việt để
  * SettingsModal render. Không chứa key/token.
  */
@@ -12,11 +12,22 @@ import {
   type Session,
 } from "@goldpulse/licensing";
 
-/** "Gói Pro — hết hạn 30/11/2027" / "Gói Free" / "Chưa có license — gói Free". */
+/** "Gói Pro Execution — hết hạn 30/11/2027" / "Gói Free" / "Chưa có license — gói Free". */
 export function formatLicenseSummary(license: LicenseState, nowMs: number): string {
   const normalized = normalizeLicense(license, nowMs);
   const plan = PLAN_LABELS[effectivePlan(license, nowMs)];
   if (normalized.status === "none") return "Chưa có license — đang dùng gói Free.";
+  // Key v1 đã khai tử (LIC-02): báo đúng lý do thay vì "hết hạn".
+  if (
+    normalized.status === "expired" &&
+    normalized.source === "local" &&
+    normalized.plan !== "free"
+  ) {
+    return "Key cũ không còn dùng được — liên hệ người bán để đổi key mới.";
+  }
+  if (normalized.status === "suspended") {
+    return "Đồng hồ máy bị lùi lại — chỉnh đúng giờ rồi mở lại app.";
+  }
   if (normalized.status === "expired" && normalized.expiresAtMs !== null) {
     const date = new Date(normalized.expiresAtMs).toLocaleDateString("vi-VN", {
       day: "2-digit",

@@ -28,6 +28,8 @@ import {
   ALL_FEATURES,
   PLAN_LABELS,
   activateLicenseKey,
+  activateSignedLicense,
+  formatMachineCode,
   featureStatusList,
   type LicenseState,
   type Session,
@@ -36,9 +38,11 @@ import {
   clearLicenseState,
   loadLicenseState,
   loadSessionState,
+  refreshStoredLicense,
   saveLicenseState,
   saveSessionState,
 } from "../licensing/licenseStore.js";
+import { getMachineFingerprint } from "../licensing/machineFingerprint.js";
 import { adminNote, formatLicenseSummary } from "../licensing/licenseUi.js";
 
 /**
@@ -77,11 +81,13 @@ export function SettingsModal() {
   const [saving, setSaving] = useState<CredentialId | null>(null);
   const [checking, setChecking] = useState<string | null>(null);
   const [results, setResults] = useState<Partial<Record<string, ConnectionCheckResult>>>({});
-  // Gói & License — GD7 (ADR-0028): chỉ lưu plan + hạn, KHÔNG lưu key thô.
+  // Gói & License — LIC-HARD lát 1 (ADR-0058): license đã ký, KHÔNG lưu key thô.
   const [license, setLicense] = useState<LicenseState | null>(null);
   const [session, setSession] = useState<Session | null>(null);
-  const [keyInput, setKeyInput] = useState("");
+  const [licenseInput, setLicenseInput] = useState("");
   const [licenseMsg, setLicenseMsg] = useState<string | null>(null);
+  const [machineHash, setMachineHash] = useState<string | null>(null);
+  const [machineLoading, setMachineLoading] = useState(false);
 
   const refresh = useCallback(async (): Promise<void> => {
     const store = getCredentialStore();
@@ -113,7 +119,16 @@ export function SettingsModal() {
     setLicense(loadLicenseState());
     setSession(loadSessionState());
     setLicenseMsg(null);
-    setKeyInput("");
+    setLicenseInput("");
+    // LIC-HARD lát 1: verify lại license đã lưu + đọc mã máy để kích hoạt.
+    setMachineLoading(true);
+    void refreshStoredLicense()
+      .then((verified) => setLicense(verified))
+      .catch(() => undefined);
+    void getMachineFingerprint()
+      .then((hash) => setMachineHash(hash))
+      .catch(() => setMachineHash(null))
+      .finally(() => setMachineLoading(false));
   }, [settingsOpen, refresh]);
 
   // Hotfix CSP/Settings: phím Esc đóng modal (luôn có cách thoát ngoài nút Đóng).
@@ -211,27 +226,58 @@ export function SettingsModal() {
     }
   }
 
-  // ---- Gói & License (GD7, ADR-0028) ----
-  function handleActivateLicense(): void {
-    const result = activateLicenseKey(keyInput, Date.now());
+  // ---- Gói & License (LIC-HARD lát 1, ADR-0058) ----
+  async function handleActivateLicense(): Promise<void> {
+    const pasted = licenseInput.trim();
+    if (pasted === "") {
+      setLicenseMsg("Chưa nhập license — dán license đã ký mà người bán đã gửi.");
+      return;
+    }
+    // Dán nhầm key ngắn (GP-...) thì báo đúng lý do thay vì lỗi chung:
+    // key v1 → "key cũ…", key v2 → "key ngắn chỉ là mã định danh…".
+    if (pasted.toUpperCase().startsWith("GP-")) {
+      const short = activateLicenseKey(pasted);
+      if (!short.ok) setLicenseMsg(short.reason);
+      return;
+    }
+    const hash = await getMachineFingerprint();
+    if (hash === null) {
+      setLicenseMsg("Không đọc được mã máy trên máy này — kích hoạt cần bản desktop.");
+      return;
+    }
+    const result = await activateSignedLicense(pasted, hash, Date.now());
     if (!result.ok) {
       setLicenseMsg(result.reason);
       return;
     }
     saveLicenseState(result.license);
     setLicense(result.license);
-    setKeyInput("");
+    setLicenseInput("");
     setLicenseMsg(
       `Đã kích hoạt gói ${PLAN_LABELS[result.license.plan]} — ` +
         formatLicenseSummary(result.license, Date.now()),
     );
   }
 
-  function handleClearLicense(): void {
+  async function handleCopyMachineCode(): Promise<void> {
+    if (machineHash === null) return;
+    try {
+      await navigator.clipboard.writeText(machineHash);
+      setLicenseMsg("Đã sao chép mã máy đầy đủ — gửi cho người bán để nhận license.");
+    } catch {
+      setLicenseMsg("Không sao chép được — bôi đen mã máy rồi sao chép tay.");
+    }
+  }
+
+  function handleDeactivateMachine(): void {
+    // Lát 1: chỉ xóa license trên máy này; suất máy được giải phóng khi
+    // khách báo người bán xóa trong sổ đăng ký (chưa có máy chủ).
     clearLicenseState();
     const cleared = loadLicenseState();
     setLicense(cleared);
-    setLicenseMsg("Đã xóa license — đang dùng gói Free.");
+    setLicenseMsg(
+      "Đã hủy kích hoạt máy này — báo người bán để giải phóng suất máy trong sổ đăng ký.",
+    );
   }
 
   function handleToggleAdmin(): void {
@@ -385,7 +431,7 @@ export function SettingsModal() {
               );
             })}
           </div>
-          {/* Goi & License (GD7, ADR-0028): key offline + tai khoan Admin local.
+          {/* Goi & License (LIC-HARD lat 1, ADR-0058): license da ky Ed25519 + tai khoan Admin local.
               Key tho KHONG luu ben; Admin la cong tac local cua chu may, chua
               phai he thong dang nhap server. */}
           <div className="gp-modal-section">
@@ -395,24 +441,44 @@ export function SettingsModal() {
                 <p className="gp-modal-note">{formatLicenseSummary(license, Date.now())}</p>
                 <p className="gp-modal-note">{adminNote(session)}</p>
                 <div className="gp-settings-row">
+                  <span>
+                    {machineLoading
+                      ? "Đang đọc mã máy…"
+                      : machineHash === null
+                        ? "Không đọc được mã máy trên máy này."
+                        : `Mã máy của bạn: ${formatMachineCode(machineHash)}`}
+                  </span>
+                  {machineHash !== null && (
+                    <button disabled={demo} onClick={() => void handleCopyMachineCode()}>
+                      Sao chép mã máy
+                    </button>
+                  )}
+                </div>
+                <p className="gp-modal-note">
+                  Gửi mã máy (nút Sao chép lấy mã đầy đủ) cho người bán để nhận license.
+                </p>
+                <div className="gp-settings-row">
                   <input
                     type="text"
                     autoComplete="off"
                     spellCheck={false}
-                    placeholder="GP-PRO-XXXX-XXXX-XXXX"
+                    placeholder="Dán license đã ký (không gõ tay)"
                     disabled={demo}
-                    value={keyInput}
-                    onChange={(e) => setKeyInput(e.target.value)}
+                    value={licenseInput}
+                    onChange={(e) => setLicenseInput(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") handleActivateLicense();
+                      if (e.key === "Enter") void handleActivateLicense();
                     }}
                   />
-                  <button disabled={demo || keyInput.trim() === ""} onClick={handleActivateLicense}>
-                    Kích hoạt key
+                  <button
+                    disabled={demo || licenseInput.trim() === ""}
+                    onClick={() => void handleActivateLicense()}
+                  >
+                    Kích hoạt license
                   </button>
                   {license.status !== "none" && (
-                    <button disabled={demo} onClick={handleClearLicense}>
-                      Xóa license
+                    <button disabled={demo} onClick={handleDeactivateMachine}>
+                      Hủy kích hoạt máy này
                     </button>
                   )}
                 </div>
@@ -430,8 +496,8 @@ export function SettingsModal() {
                   )}
                 </div>
                 <p className="gp-modal-note">
-                  Key offline GD7 chỉ kiểm tra định dạng + checksum, chưa xác thực với server và
-                  chưa gắn thanh toán — xem ADR-0028.
+                  License đã ký Ed25519 (lát 1): key cũ (chỉ checksum) không còn dùng được; kỳ hạn
+                  tối đa 90 ngày; chưa có thu hồi thật — chỉ hết hạn + không gia hạn (ADR-0058).
                 </p>
                 <div className="gp-settings-group">
                   <strong>Tính năng theo gói</strong>

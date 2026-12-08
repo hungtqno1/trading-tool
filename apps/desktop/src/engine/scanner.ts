@@ -42,6 +42,7 @@
  */
 
 import type { Candle, MarketDataHub } from "@goldpulse/core";
+import type { Plan } from "@goldpulse/licensing";
 import { mtfRequiredTimeframes } from "@goldpulse/mtf";
 import {
   DecisionIndicatorBuilder,
@@ -170,9 +171,9 @@ export function createRealScanDeps(): ScanDeps {
   };
 }
 
-/** Số mã tối đa 1 lượt theo gói (O-V11-5-4). Free = 0 (khóa). */
-export function maxSymbolsForPlan(plan: "free" | "pro" | "vip"): number {
-  if (plan === "pro") return SCANNER_PRO_MAX_SYMBOLS;
+/** Số mã tối đa 1 lượt theo gói (O-V11-5-4). Free = 0 (khóa). D-64: scanner.realtime là tính năng Pro Full — Pro Execution = 0. */
+export function maxSymbolsForPlan(plan: Plan): number {
+  if (plan === "pro-full") return SCANNER_PRO_MAX_SYMBOLS;
   if (plan === "vip") return SCANNER_VIP_MAX_SYMBOLS;
   return 0;
 }
