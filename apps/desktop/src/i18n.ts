@@ -210,6 +210,60 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "ai.notInvestmentAdvice": "Không phải khuyến nghị đầu tư.",
     "ai.accuracyNote":
       "Độ chính xác đo được: 40,7% (held-out, +2,66 điểm so với đoán lớp đa số) — chưa đạt chuẩn 80% để làm tín hiệu.",
+    // LIC-HARD lat 1 (Phu luc thiet ke, R5 chot truoc khi merge — O-LIC-8):
+    // 8 key license; 4 key (machineLimit/revoked/graceExpired/
+    // needOnlineActivation) chua co duong code o lat 1 (lat 2) — chi them
+    // key, chua wiring.
+    "lic.oldKeyRetired": "Key cũ không còn dùng được — liên hệ người bán để đổi key mới.",
+    "lic.machineMismatch":
+      "License này gắn với máy khác — dùng đúng máy đã kích hoạt hoặc hủy kích hoạt máy cũ.",
+    "lic.machineLimit": "Key này đã dùng đủ {n} máy — hủy kích hoạt một máy cũ rồi thử lại.",
+    "lic.revoked":
+      "License đã bị thu hồi ({reason}) — đang dùng gói Free. Liên hệ người bán để biết thêm.",
+    "lic.graceExpired": "Không kiểm tra được license 14 ngày — kiểm tra mạng rồi mở lại app.",
+    "lic.needOnlineActivation": "Cần mạng để kích hoạt lần đầu — kiểm tra mạng rồi thử lại.",
+    "lic.machineCode": "Mã máy của bạn",
+    "lic.pasteSignedLicense": "Dán license đã ký (không gõ tay)",
+    // LIC-HARD delta R5 §4A (R6 quyet sua truoc merge): key cho cac chuoi
+    // con lai cua man Goi & License — vi lay nguyen van tu code, en copy
+    // nguyen van ban rap R5 §5 (tru lic.keyBadFormat en: R5 chua soan, dich
+    // sat nghia de R5 chot lai).
+    "lic.verifyBadFormat": "License không đúng định dạng — dán lại license đã ký.",
+    "lic.verifyUnknownKid":
+      "License dùng mã khóa chưa có trong bản app này — cập nhật app lên bản mới rồi thử lại.",
+    "lic.verifyPlaceholderKey":
+      "Chưa cấu hình public key thật — người bán cần thay placeholder bằng public key thật trước khi bán Pro lần đầu.",
+    "lic.verifyBadSignature": "License không xác minh được chữ ký — kiểm tra lại license đã dán.",
+    "lic.verifyExpired": "License đã hết hạn ngày {date} — hiện dùng gói Free.",
+    "lic.verifyCryptoUnavailable":
+      "Trình duyệt/webview trên máy này không hỗ trợ xác minh chữ ký (WebCrypto) — cập nhật WebView2 rồi thử lại.",
+    "lic.machineUnreadable": "Không đọc được mã máy trên máy này — kích hoạt cần bản desktop.",
+    "lic.machineUnreadableShort": "Không đọc được mã máy trên máy này.",
+    "lic.keyEmpty": "Chưa nhập license key.",
+    "lic.keyBadChecksum": "Key sai checksum — kiểm tra lại từng ký tự đã nhập.",
+    "lic.keyBadFormat":
+      "Key không đúng định dạng. Định dạng đúng: GP-EX-XXXX-XXXX-XXXX, GP-PF-XXXX-XXXX-XXXX hoặc GP-VIP-XXXX-XXXX-XXXX (X = chữ/số).",
+    "lic.shortKeyNoGrant":
+      "Key ngắn chỉ là mã định danh — kích hoạt bằng license đã ký mà người bán đã gửi (dán vào Cài đặt → Gói & License).",
+    "lic.noLicenseEntered": "Chưa nhập license — dán license đã ký mà người bán đã gửi.",
+    "lic.machineCopyOk": "Đã sao chép mã máy đầy đủ — gửi cho người bán để nhận license.",
+    "lic.machineCopyFail": "Không sao chép được — bôi đen mã máy rồi sao chép tay.",
+    "lic.machineDeactivated":
+      "Đã hủy kích hoạt máy này — báo người bán để giải phóng suất máy trong sổ đăng ký.",
+    "lic.readingMachineCode": "Đang đọc mã máy…",
+    "lic.sendMachineCode": "Gửi mã máy (nút Sao chép lấy mã đầy đủ) cho người bán để nhận license.",
+    "lic.copyMachineCode": "Sao chép mã máy",
+    "lic.activateLicense": "Kích hoạt license",
+    "lic.deactivateMachine": "Hủy kích hoạt máy này",
+    "lic.activatedPlan": "Đã kích hoạt gói {plan} — ",
+    "lic.slice1Note":
+      "License đã ký Ed25519 (lát 1): key cũ (chỉ checksum) không còn dùng được; kỳ hạn tối đa 90 ngày; chưa có thu hồi thật — chỉ hết hạn + không gia hạn (ADR-0058).",
+    "lic.noLicense": "Chưa có license — đang dùng gói Free.",
+    "lic.clockTampered": "Đồng hồ máy bị lùi lại — chỉnh đúng giờ rồi mở lại app.",
+    "lic.licenseExpired": "License {plan} đã hết hạn ngày {date} — đang dùng gói Free.",
+    "lic.planExpires": "Gói {plan} — hết hạn {date}.",
+    "lic.planActive": "Gói {plan}.",
+    "lic.sectionTitle": "Gói & License (Pro/VIP)",
     "decision.assumptions": "Chi phí đã tính",
     "decision.spreadNotAdded": "không cộng spread (không có dữ liệu spread)",
     "decision.planFallback":
@@ -1027,6 +1081,66 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "ai.notInvestmentAdvice": "Not investment advice.",
     "ai.accuracyNote":
       "Measured accuracy: 40.7% (held-out, +2.66 pts vs majority-class baseline) — below the 80% bar for signals.",
+    // LIC-HARD slice 1 (design Appendix, R5 finalizes before merge — O-LIC-8):
+    // 8 license keys; 4 keys (machineLimit/revoked/graceExpired/
+    // needOnlineActivation) have no code path in slice 1 (slice 2) — keys
+    // only, not wired yet.
+    "lic.oldKeyRetired": "This old key no longer works — contact the seller for a replacement key.",
+    "lic.machineMismatch":
+      "This license is bound to another machine — use the activated machine or deactivate the old one.",
+    "lic.machineLimit":
+      "This key already uses all {n} machines — deactivate an old machine and try again.",
+    "lic.revoked":
+      "This license was revoked ({reason}) — you are on the Free plan. Contact the seller for details.",
+    "lic.graceExpired":
+      "Could not verify the license for 14 days — check your connection and reopen the app.",
+    "lic.needOnlineActivation":
+      "An internet connection is required for first activation — check your connection and try again.",
+    "lic.machineCode": "Your machine code",
+    "lic.pasteSignedLicense": "Paste the signed license (do not type it)",
+    // LIC-HARD delta R5 §4A (R6 decided: fix before merge): keys for the
+    // remaining Plan & License strings — en copied verbatim from R5 §5
+    // (except lic.keyBadFormat en: not drafted by R5, literal translation
+    // for R5 to finalize).
+    "lic.verifyBadFormat": "The license format is invalid — paste the signed license again.",
+    "lic.verifyUnknownKid":
+      "This license uses a key ID not in this app version — update the app to the latest version and try again.",
+    "lic.verifyPlaceholderKey":
+      "The real public key is not configured yet — the seller needs to replace the placeholder with the real public key before the first Pro sale.",
+    "lic.verifyBadSignature":
+      "The license signature could not be verified — check the pasted license.",
+    "lic.verifyExpired": "This license expired on {date} — you are now on the Free plan.",
+    "lic.verifyCryptoUnavailable":
+      "This machine's browser/webview does not support signature verification (WebCrypto) — update WebView2 and try again.",
+    "lic.machineUnreadable":
+      "Could not read this machine's code — activation requires the desktop app.",
+    "lic.machineUnreadableShort": "Could not read the machine code on this machine.",
+    "lic.keyEmpty": "No license key entered.",
+    "lic.keyBadChecksum": "The key checksum is wrong — check each character you entered.",
+    "lic.keyBadFormat":
+      "The key format is invalid. Correct format: GP-EX-XXXX-XXXX-XXXX, GP-PF-XXXX-XXXX-XXXX or GP-VIP-XXXX-XXXX-XXXX (X = letter/digit).",
+    "lic.shortKeyNoGrant":
+      "A short key is only an identifier — activate with the signed license the seller sent (paste it in Settings → Plan & License).",
+    "lic.noLicenseEntered": "No license entered — paste the signed license the seller sent.",
+    "lic.machineCopyOk": "Machine code copied — send it to the seller to receive your license.",
+    "lic.machineCopyFail": "Could not copy — select the machine code and copy it manually.",
+    "lic.machineDeactivated":
+      "This machine is deactivated — tell the seller to free the machine slot in the registry.",
+    "lic.readingMachineCode": "Reading machine code…",
+    "lic.sendMachineCode":
+      "Send the machine code (the Copy button copies the full code) to the seller to receive your license.",
+    "lic.copyMachineCode": "Copy machine code",
+    "lic.activateLicense": "Activate license",
+    "lic.deactivateMachine": "Deactivate this machine",
+    "lic.activatedPlan": "Activated the {plan} plan — ",
+    "lic.slice1Note":
+      "Signed Ed25519 license (slice 1): old keys (checksum-only) no longer work; max term 90 days; no real revocation yet — expiry + non-renewal only (ADR-0058).",
+    "lic.noLicense": "No license — you are on the Free plan.",
+    "lic.clockTampered": "The machine clock was set back — fix the time and reopen the app.",
+    "lic.licenseExpired": "The {plan} license expired on {date} — you are on the Free plan.",
+    "lic.planExpires": "{plan} plan — expires {date}.",
+    "lic.planActive": "{plan} plan.",
+    "lic.sectionTitle": "Plan & License (Pro/VIP)",
     "decision.assumptions": "Costs included",
     "decision.spreadNotAdded": "no spread added (no spread data)",
     "decision.planFallback": "The plan uses ATR fallback levels (no nearby order-block zone).",

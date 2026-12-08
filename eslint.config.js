@@ -24,4 +24,16 @@ export default tseslint.config(
       "no-console": ["warn", { allow: ["warn", "error"] }],
     },
   },
+  {
+    // LIC-HARD lat 1 (ADR-0058): script phat hanh cua Founder chay tren
+    // Node (CLI) — cho phep global Node (console/process/Buffer).
+    files: ["scripts/**/*.mjs"],
+    languageOptions: {
+      globals: {
+        Buffer: "readonly",
+        console: "readonly",
+        process: "readonly",
+      },
+    },
+  },
 );

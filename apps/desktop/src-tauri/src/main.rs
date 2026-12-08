@@ -131,6 +131,34 @@ fn credential_has(id: String) -> Result<bool, String> {
     }
 }
 
+/// LIC-HARD lat 1 (ADR-0058, D-LIC-04, O-LIC-4): fingerprint may — SHA-256
+/// cua MachineGuid (HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid).
+/// Dinh danh tho KHONG BAO GIO roi khoi Rust — chi hash (hex) duoc tra ve.
+/// Chon MachineGuid thay vi UUID phan cung (SMBIOS/WMI): on dinh qua cai
+/// lai app + cap nhat Windows; chi doi khi cai lai HDH/sysprep hoac doi
+/// phan cung; doc duoc bang user thuong, khong can WMI/COM.
+/// Doc that bai -> Err (fail-closed: frontend bao loi thay vi dung
+/// fingerprint ao doi moi lan mo app).
+#[tauri::command]
+fn machine_fingerprint() -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    use winreg::enums::HKEY_LOCAL_MACHINE;
+    use winreg::RegKey;
+    let guid = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey("SOFTWARE\\Microsoft\\Cryptography")
+        .and_then(|key| key.get_value::<String, _>("MachineGuid"))
+        .map_err(|_| "machine id unavailable".to_string())?;
+    let guid = guid.trim();
+    if guid.is_empty() {
+        return Err("machine id unavailable".to_string());
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(guid.as_bytes());
+    let hash = hasher.finalize();
+    let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+    Ok(hex)
+}
+
 /// Dung menu tray moi voi so canh bao dang chay hien tai (GD5, nhom D).
 /// Handler on_menu_event gan tren TrayIcon nen van nhan su kien theo id
 /// sau khi doi menu. Khong co tray (vd. chay headless) thi no-op.
@@ -385,6 +413,25 @@ mod http_fetch_tests {
     }
 }
 
+#[cfg(test)]
+mod machine_fingerprint_tests {
+    use super::*;
+
+    #[test]
+    fn fingerprint_is_stable_64_hex() {
+        // Chay tren Windows CI: MachineGuid luon co san. Hash phai on
+        // dinh (goi 2 lan tra cung gia tri) + dung dang SHA-256 hex.
+        let first = machine_fingerprint().expect("MachineGuid phai doc duoc tren Windows");
+        let second = machine_fingerprint().expect("goi lan 2");
+        assert_eq!(first, second);
+        assert_eq!(first.len(), 64);
+        assert!(
+            first.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
+            "{first}"
+        );
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         // Chi 1 tien trinh (lat tray, ADR-0051): dang ky DAU TIEN, truoc
@@ -414,6 +461,7 @@ fn main() {
             credential_set,
             credential_delete,
             credential_has,
+            machine_fingerprint,
             set_tray_alert_count,
             db_read,
             db_write,

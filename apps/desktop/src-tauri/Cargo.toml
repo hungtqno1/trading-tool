@@ -48,6 +48,11 @@ serde_json = "1"
 # default features (native-tls/SChannel tren Windows) — khong can
 # OpenSSL. Can CI Windows bien dich (VM nay khong co cargo).
 reqwest = { version = "0.12", features = ["json"] }
+# LIC-HARD lat 1 (ADR-0058, D-LIC-04): SHA-256 cho machine_fingerprint
+# (crate sha2, pure Rust) + doc MachineGuid tu registry Windows (crate
+# winreg, chi Windows). Can CI Windows bien dich (VM nay khong co cargo).
+sha2 = "0.10"
+winreg = "0.52"
 
 [profile.release]
 lto = true

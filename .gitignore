@@ -21,6 +21,12 @@ coverage/
 *.pem
 *.key
 
+# LIC-HARD (ADR-0058): so dang ky license + file seed khoa rieng cua Founder
+# — chi nam tren may Founder, KHONG bao gio vao repo.
+licenses-registry.json
+*goldpulse-license-seed*
+*license-seed.txt
+
 # OS / editor
 .DS_Store
 Thumbs.db
