@@ -42,8 +42,10 @@
  */
 
 import type { Regime } from "@goldpulse/regime";
-import type { DecisionEventRecord } from "@goldpulse/core";
+import type { DecisionEventRecord, PlanHitEventRecord } from "@goldpulse/core";
 import type { ContractSpec } from "@goldpulse/core";
+import { planHitEventId } from "@goldpulse/core";
+import { detectPlanHits, type PlanHit } from "./plan-hit-detector.js";
 import { evaluateGate, type GateInput, type GateResult } from "./decision-gate.js";
 import { buildTradePlan } from "./trade-plan.js";
 import type { RiskAccountCheckResult } from "./risk-account.js";
@@ -68,6 +70,9 @@ export interface DecisionRunInput {
   timeToCloseMs: number;
   /** true khi lan chay nay o dung luc dong nen (gia tri commit). */
   isCandleClose: boolean;
+  /** Nen vua dong (OHLC) — chi co khi isCandleClose (TPO: phat hien
+   * cham muc overlay); null o lan tick. ts la moc mo nen, ms. */
+  closedCandle: { ts: number; high: number; low: number } | null;
   /** true khi nen vua dong la nen duoc va (gap-filled) — khong CONFIRM. */
   closeGapFilled: boolean;
   /** PRE: gia live; CONFIRM: gia dong. */
@@ -115,6 +120,9 @@ export interface DecisionRunOutput {
   emitted: DecisionEmittedEvent[];
   /** Records driver can ghi vao decision_events. */
   records: DecisionEventRecord[];
+  /** Su kien cham muc overlay ghi trong lan chay nay (TPO §3.3) —
+   * driver ghi vao plan_hit_events. Rong khi khong co cham moi. */
+  hitEvents: PlanHitEventRecord[];
   /** Trade Plan hien hanh (PRE hoac CONFIRM) — panel hien thi; null khi khong co. */
   plan: TradePlan | null;
 }
@@ -130,6 +138,16 @@ interface SlotState {
   candidate: CandidateState | null;
   confirmed: { side: "BUY" | "SELL"; plan: TradePlan } | null;
   currentCandleCloseTs: number | null;
+  /**
+   * Ke hoach overlay dang theo doi (TPO §4): ke hoach CONFIRM gan
+   * nhat cua slot — TON TAI DOC LAP voi `confirmed` (confirmed xoa
+   * khi het expiry de panel an plan; overlay van theo doi toi SL /
+   * TP3 / CANCEL / CONFIRM moi — D-TPO-04). `hits` la cac su kien
+   * cham da ghi cua ke hoach nay (ban sao bo nho — ban ben o DB).
+   * hasTp3 = false voi ke hoach cu truoc TPO (tp3 NULL trong DB —
+   * khong ve/khong cham TP3).
+   */
+  overlay: { plan: TradePlan; confirmTs: number; hits: PlanHit[]; hasTp3: boolean } | null;
 }
 
 type RecordKind = "PRE" | "CONFIRM" | "CANCEL" | "CLOSE";
@@ -164,11 +182,55 @@ export class DecisionService {
     return slot.confirmed.plan;
   }
 
+  /**
+   * Trang thai overlay cua slot (TPO §4) — ke hoach CONFIRM dang
+   * theo doi + moc CONFIRM + cac su kien cham da ghi. null khi
+   * khong co ke hoach nao dang ACTIVE. Engine doc de xay
+   * PlanOverlayView (khong dung cho panel — panel dung
+   * confirmedPlan, an plan sau expiry).
+   */
+  overlayState(
+    symbol: string,
+    timeframeMinutes: number,
+  ): { plan: TradePlan; confirmTs: number; hits: PlanHit[]; hasTp3: boolean } | null {
+    const slot = this.slots.get(slotKey(symbol, timeframeMinutes));
+    if (slot?.overlay === null || slot?.overlay === undefined) return null;
+    return {
+      plan: slot.overlay.plan,
+      confirmTs: slot.overlay.confirmTs,
+      hits: [...slot.overlay.hits],
+      hasTp3: slot.overlay.hasTp3,
+    };
+  }
+
+  /**
+   * Khoi phuc overlay khi khoi dong app (TPO §4.2): ke hoach CONFIRM
+   * gan nhat chua co su kien SL/TP3 va chua bi CANCEL sau do (engine
+   * suy ra tu decision_events + plan_hit_events truoc khi goi).
+   * Ghi de overlay hien tai cua slot (neu co).
+   */
+  restoreOverlayPlan(
+    symbol: string,
+    timeframeMinutes: number,
+    plan: TradePlan,
+    confirmTs: number,
+    hits: PlanHit[],
+    hasTp3 = true,
+  ): void {
+    const key = slotKey(symbol, timeframeMinutes);
+    let slot = this.slots.get(key);
+    if (slot === undefined) {
+      slot = { candidate: null, confirmed: null, currentCandleCloseTs: null, overlay: null };
+      this.slots.set(key, slot);
+    }
+    slot.overlay = { plan, confirmTs, hits: [...hits], hasTp3 };
+  }
+
   run(input: DecisionRunInput): DecisionRunOutput {
     const key = slotKey(input.symbol, input.timeframeMinutes);
     let slot = this.slots.get(key);
     if (slot === undefined) {
-      slot = { candidate: null, confirmed: null, currentCandleCloseTs: null };
+      slot = { candidate: null, confirmed: null, currentCandleCloseTs: null, overlay: null };
       this.slots.set(key, slot);
     }
 
@@ -249,6 +311,63 @@ export class DecisionService {
     return this.runTick(input, slot, gate, params, makeRecord);
   }
 
+  /**
+   * Phat hien cham muc overlay tren nen vua dong (TPO §3/§4.3).
+   * Goi DUY NHAT o dau runClose (truoc moi chuyen trang thai) — nen
+   * dong co the vua cham TP/SL vua la nen CONFIRM/CANCEL: ghi hit
+   * truoc, roi moi ap dung chuyen trang thai (ke hoach cham TP1
+   * truoc khi huy van tinh TP1 — §6.2).
+   * - Khong goi khi nen gap-filled (OHLC la du lieu va — khong phat
+   *   hien cham tren nen tong hop).
+   * - Moi muc chi ghi 1 lan (cham dau tien): hit da co trong
+   *   slot.overlay.hits thi bo qua (chay lai cung nen khong tao trung).
+   * - SL hoac TP3 cham -> overlay ket thuc (xoa sau khi ghi hit).
+   */
+  private detectOverlayHits(input: DecisionRunInput, slot: SlotState): PlanHitEventRecord[] {
+    const overlay = slot.overlay;
+    if (overlay === null) return [];
+    const candle = input.closedCandle;
+    if (candle === null || input.closeGapFilled) return [];
+    const timeframeLabel = `M${input.timeframeMinutes}`;
+    const hits = detectPlanHits(
+      overlay.hasTp3 ? overlay.plan : { ...overlay.plan, tp3: null },
+      candle,
+    );
+    const records: PlanHitEventRecord[] = [];
+    for (const hit of hits) {
+      if (overlay.hits.some((h) => h.level === hit.level)) continue;
+      overlay.hits.push(hit);
+      records.push({
+        id: planHitEventId(overlay.plan.id, hit.level),
+        planId: overlay.plan.id,
+        decisionId: overlay.plan.decisionId,
+        symbol: input.symbol,
+        timeframe: timeframeLabel,
+        level: hit.level,
+        hitCandleTs: hit.hitCandleTs,
+        hitPrice: hit.hitPrice,
+        ambiguous: hit.ambiguous,
+        createdAt: input.nowMs,
+      });
+    }
+    // SL hoac TP3 cham -> overlay ket thuc (TP1/TP2 cham thi van theo doi).
+    if (hits.some((h) => h.level === "SL" || h.level === "TP3")) {
+      slot.overlay = null;
+    }
+    return records;
+  }
+
+  /**
+   * CANCEL (TPO §4.2/§4.3): xoa overlay dang ACTIVE. Ghi chu ve
+   * phia: record CANCEL khong luu phia cua ke hoach bi huy nen
+   * khong phan biet duoc CANCEL cung phia hay khac phia — xoa overlay
+   * khi bat ky CANCEL nao phat ra sau CONFIRM (xem ADR-0056). Nguoc
+   * lai, hit TP1/SL da ghi truoc do van giu nguyen (§6.2).
+   */
+  private clearOverlayOnCancel(slot: SlotState): void {
+    slot.overlay = null;
+  }
+
   private runTick(
     input: DecisionRunInput,
     slot: SlotState,
@@ -281,6 +400,8 @@ export class DecisionService {
             code,
           });
           records.push(makeRecord(input.nowMs, "CANCEL", "WAIT", [code]));
+          // TPO §4.2: CANCEL xoa overlay dang ACTIVE.
+          this.clearOverlayOnCancel(slot);
         }
         slot.candidate = { side, sinceTs: input.nowMs, preEmitted: false, plan: null };
       }
@@ -311,6 +432,7 @@ export class DecisionService {
         machineState: this.machineState(input.symbol, input.timeframeMinutes),
         emitted,
         records,
+        hitEvents: [],
         plan: currentPlan(),
       };
     }
@@ -321,11 +443,14 @@ export class DecisionService {
       emitted.push({ kind: "CANCEL", side: slot.candidate.side, plan: slot.candidate.plan, code });
       records.push(makeRecord(input.nowMs, "CANCEL", gate.decision, [code]));
       slot.candidate = null;
+      // TPO §4.2: CANCEL xoa overlay dang ACTIVE.
+      this.clearOverlayOnCancel(slot);
       return {
         result: this.toResult(input, gate, code),
         machineState: "CANCELLED",
         emitted,
         records,
+        hitEvents: [],
         plan: this.confirmedPlan(input.symbol, input.timeframeMinutes, input.nowMs),
       };
     }
@@ -335,6 +460,7 @@ export class DecisionService {
       machineState: this.machineState(input.symbol, input.timeframeMinutes),
       emitted,
       records,
+      hitEvents: [],
       plan: this.confirmedPlan(input.symbol, input.timeframeMinutes, input.nowMs),
     };
   }
@@ -360,15 +486,22 @@ export class DecisionService {
     const prePlan = slot.candidate?.plan ?? null;
     slot.candidate = null;
 
+    // TPO §4.3: phat hien cham muc overlay tren nen vua dong TRUOC
+    // moi chuyen trang thai (hit ghi truoc, chuyen trang thai sau).
+    const hitEvents = this.detectOverlayHits(input, slot);
+
     const cancelPre = (code: string): DecisionRunOutput => {
       if (hadPre && preSide !== null) {
         emitted.push({ kind: "CANCEL", side: preSide, plan: prePlan, code });
         records.push(makeRecord(closingTs, "CANCEL", "NO_TRADE", [code]));
+        // TPO §4.2: CANCEL xoa overlay dang ACTIVE.
+        this.clearOverlayOnCancel(slot);
         return {
           result: this.toResult(input, gate, code, "NO_TRADE"),
           machineState: "CANCELLED",
           emitted,
           records,
+          hitEvents,
           plan: this.confirmedPlan(input.symbol, input.timeframeMinutes, input.nowMs),
         };
       }
@@ -378,6 +511,7 @@ export class DecisionService {
         machineState: "NO_CANDIDATE",
         emitted,
         records,
+        hitEvents,
         plan: this.confirmedPlan(input.symbol, input.timeframeMinutes, input.nowMs),
       };
     };
@@ -406,6 +540,9 @@ export class DecisionService {
         return cancelPre("RR_FAILED");
       }
       slot.confirmed = { side, plan };
+      // TPO §4.1: CONFIRM moi thay overlay cu (ke hoach cu xu ly nhu
+      // CANCEL ve mat thong ke — §6.2). Plan moi luon co tp3.
+      slot.overlay = { plan, confirmTs: closingTs, hits: [], hasTp3: true };
       emitted.push({ kind: "CONFIRM", side, plan, code: null });
       records.push(makeRecord(closingTs, "CONFIRM", side, gate.reasons));
       return {
@@ -413,6 +550,7 @@ export class DecisionService {
         machineState: "CONFIRMED",
         emitted,
         records,
+        hitEvents,
         plan,
       };
     }
@@ -422,11 +560,14 @@ export class DecisionService {
       const code = gate.code ?? "SCORE_DROP";
       emitted.push({ kind: "CANCEL", side: preSide, plan: prePlan, code });
       records.push(makeRecord(closingTs, "CANCEL", gate.decision, [code]));
+      // TPO §4.2: CANCEL xoa overlay dang ACTIVE.
+      this.clearOverlayOnCancel(slot);
       return {
         result: this.toResult(input, gate, code),
         machineState: "CANCELLED",
         emitted,
         records,
+        hitEvents,
         plan: this.confirmedPlan(input.symbol, input.timeframeMinutes, input.nowMs),
       };
     }
@@ -436,6 +577,7 @@ export class DecisionService {
       machineState: "NO_CANDIDATE",
       emitted,
       records,
+      hitEvents,
       plan: this.confirmedPlan(input.symbol, input.timeframeMinutes, input.nowMs),
     };
   }

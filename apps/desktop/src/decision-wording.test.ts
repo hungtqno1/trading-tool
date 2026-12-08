@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { NotificationDispatcher } from "@goldpulse/alerts";
 import type { AlertEvent, AlertRule } from "@goldpulse/alerts";
 import { DecisionPanel } from "./components/DecisionPanel.js";
+import { PlanStatsPanel } from "./components/PlanStatsPanel.js";
+import type { PlanStatsView } from "./engine/plan-overlay-view.js";
 import { STRINGS } from "./i18n.js";
 import { useAppStore } from "./store.js";
 import type { DecisionPanelView } from "./engine/decision-panel-view.js";
@@ -112,6 +114,51 @@ const SETUP_EXPLAIN_KEYS = [
   "decision.explainConfirmedDown",
 ];
 
+/**
+ * Key i18n TPO phai ton tai, khong rong, o ca 2 ngon ngu (§9 TPO-11).
+ */
+const TPO_KEYS = [
+  "planOverlay.tp3",
+  "planOverlay.entryExpired",
+  "planOverlay.buyMarker",
+  "planOverlay.sellMarker",
+  "planStats.title",
+  "planStats.total",
+  "planStats.resultTp1",
+  "planStats.subtext",
+  "planStats.sample",
+  "planStats.runningCancelled",
+  "planStats.notEnough",
+  "planStats.empty",
+  "planStats.legacyTp3",
+];
+
+/** Fixture PlanStatsView cho test render (TOTAL 10: 6 TP1 + 4 SL). */
+function statsViewFixture(): PlanStatsView {
+  return {
+    stats: {
+      sampleCount: 12,
+      total: 10,
+      tp1: 6,
+      tp2: 2,
+      tp3: 1,
+      sl: 4,
+      tp1Pct: 60,
+      tp2Pct: 20,
+      tp3Pct: 10,
+      slPct: 40,
+      showPct: true,
+      running: 1,
+      cancelled: 1,
+      legacyTp3Count: 0,
+      sampleFromTs: 1_700_000_000_000,
+    },
+    symbol: "XAUUSD",
+    timeframe: "M15",
+    sampleFromDate: "14/11/2023",
+  };
+}
+
 describe("decision wording guard (V11-4b §10)", () => {
   it("i18n: 4 key F4 ton tai, khong rong, ca vi+en", () => {
     for (const lang of ["vi", "en"] as const) {
@@ -178,6 +225,40 @@ describe("decision wording guard (V11-4b §10)", () => {
           continue;
         }
         expectCleanDecisionText(value, `i18n ${lang}.${key}`);
+      }
+    }
+  });
+
+  it("TPO-11: key planOverlay/planStats ton tai, khong rong, ca vi+en; khong vi pham tu ngu", () => {
+    for (const lang of ["vi", "en"] as const) {
+      for (const key of TPO_KEYS) {
+        const value = STRINGS[lang][key];
+        expect(value, `${lang}.${key} phai ton tai`).toBeDefined();
+        expect(value?.trim().length, `${lang}.${key} khong duoc rong`).toBeGreaterThan(0);
+        expectCleanDecisionText(value as string, `i18n ${lang}.${key}`);
+      }
+    }
+    // Tieu de bang phai dung "TỶ LỆ CHẠM MỨC" (khong "WIN RATE").
+    expect(STRINGS["vi"]["planStats.title"]).toBe("TỶ LỆ CHẠM MỨC");
+    // Dong phu la phu dinh ("khong phai ty le thang") — duoc phep.
+    expect(STRINGS["vi"]["planStats.subtext"]).toContain("không phải tỷ lệ thắng");
+    expect(STRINGS["en"]["planStats.subtext"]).toContain("not a win rate");
+  });
+
+  it("TPO-11: PlanStatsPanel render (vi+en) khong vi pham tu ngu; empty state cung sach", () => {
+    for (const language of ["vi", "en"] as const) {
+      const initial = useAppStore.getInitialState();
+      initial.language = language;
+      try {
+        const html = renderToStaticMarkup(
+          createElement(PlanStatsPanel, { view: statsViewFixture() }),
+        );
+        expect(html).toContain(language === "vi" ? "TỶ LỆ CHẠM MỨC" : "HIT-RATE BY LEVEL");
+        expectCleanDecisionText(html, `plan stats render ${language}`);
+        const emptyHtml = renderToStaticMarkup(createElement(PlanStatsPanel, { view: null }));
+        expectCleanDecisionText(emptyHtml, `plan stats empty ${language}`);
+      } finally {
+        initial.language = "vi";
       }
     }
   });

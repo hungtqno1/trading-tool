@@ -94,6 +94,10 @@ function runRealDecisionEval(
     candleCloseTs: input.candleCloseTs,
     timeToCloseMs: opts.timeToCloseMs,
     isCandleClose: opts.isCandleClose,
+    // TPO: backtest/replay khong phat hien cham overlay (fill van
+    // theo TC-21/22 — D-TPO-07); overlay chi chay o driver realtime
+    // (engine.ts runDecision truyen nen vua dong that).
+    closedCandle: null,
     closeGapFilled: input.closeGapFilled,
     price: opts.price,
     scores,
@@ -150,6 +154,7 @@ export function toDecisionTradePlan(plan: TradePlan): DecisionTradePlan {
     sl: plan.sl,
     tp1: plan.tp1,
     tp2: plan.tp2,
+    tp3: plan.tp3,
     rr: plan.rr,
     riskAmount: plan.riskAmount,
     size: plan.size,

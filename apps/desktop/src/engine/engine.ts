@@ -27,6 +27,7 @@ import {
   type HtfTimeframe,
   type IMarketDataProvider,
   type IndicatorDef,
+  type PlanHitEventRecord,
   type TradePlanRecord,
 } from "@goldpulse/core";
 import type {
@@ -105,6 +106,12 @@ import { formatDemoDateLabel, loadDemoCandles } from "./demo-data.js";
 import { openDesktopStorage, type DesktopStorage } from "./sqlite-store.js";
 import type { BacktestReportStore } from "@goldpulse/backtest";
 import type { DecisionPanelView } from "./decision-panel-view.js";
+import {
+  buildPlanOverlayView,
+  buildPlanStatsInput,
+  findRestorableOverlayPlan,
+  planOverlayEquals,
+} from "./plan-overlay-view.js";
 import {
   createFxMacroNewsPause,
   ExecutionService,
@@ -744,6 +751,7 @@ class Engine implements EngineHandle {
   /** Records/plan chua ghi duoc vi storage chua mo (flush o initStorage). */
   private readonly decisionPendingRecords: DecisionEventRecord[] = [];
   private readonly decisionPendingPlans: TradePlanRecord[] = [];
+  private readonly decisionPendingHitEvents: PlanHitEventRecord[] = [];
   // ---- Canh bao GD4 (nhom D) ----
   /**
    * Nhat ky dung chung cho AlertEngine + Dispatcher (nhom B).
@@ -981,6 +989,8 @@ class Engine implements EngineHandle {
     // da cho doi tu truoc khi storage mo xong.
     this.ensureRiskAccountRows();
     this.flushPendingDecisionRecords();
+    // TPO §4.2: khoi phuc overlay ACTIVE tu DB (sau khi flush xong).
+    this.restorePlanOverlays();
     if (!storage.durable) return;
     migrateCandleStore(this.candleStore, storage.candles);
     this.alertLog.switchTo(storage.alertLog);
@@ -1988,6 +1998,7 @@ class Engine implements EngineHandle {
         sl: plan.sl,
         tp1: plan.tp1,
         tp2: plan.tp2,
+        tp3: plan.tp3,
         rr: plan.rr,
         riskAmount: plan.riskAmount,
         size: plan.size,
@@ -2011,6 +2022,19 @@ class Engine implements EngineHandle {
         }
       } else {
         this.decisionPendingPlans.push(record);
+      }
+    }
+    // TPO §3.3/§4.3: ghi su kien cham muc (upsert theo id — ghi trung
+    // an toan). Ghi loi thi bo qua — khong vo Decision.
+    for (const hit of output.hitEvents) {
+      if (store) {
+        try {
+          store.savePlanHitEvent(hit);
+        } catch {
+          // Ghi hit loi thi bo qua — khong vo Decision.
+        }
+      } else {
+        this.decisionPendingHitEvents.push(hit);
       }
     }
   }
@@ -2380,6 +2404,11 @@ class Engine implements EngineHandle {
       candleCloseTs,
       timeToCloseMs,
       isCandleClose,
+      // TPO §3.1: chi phat hien cham tren nen vua dong (lastClosed
+      // chinh la nen do khi isCandleClose); lan tick truyen null.
+      closedCandle: isCandleClose
+        ? { ts: lastClosed.ts, high: lastClosed.h, low: lastClosed.l }
+        : null,
       closeGapFilled,
       price,
       scores,
@@ -2533,6 +2562,14 @@ class Engine implements EngineHandle {
       }
     }
     this.decisionPendingPlans.splice(0);
+    for (const hit of this.decisionPendingHitEvents) {
+      try {
+        store.savePlanHitEvent(hit);
+      } catch {
+        // Ghi hit loi thi bo qua — khong vo Decision.
+      }
+    }
+    this.decisionPendingHitEvents.splice(0);
   }
 
   /**
@@ -2690,6 +2727,73 @@ class Engine implements EngineHandle {
   }
 
   /**
+   * TPO §7: day overlay view-model vao ChartCellState cua 1 cell.
+   * Goi sau moi lan runDecision (CONFIRM/cham/CANCEL) + khi doi
+   * cell — khong them vong lap polling rieng. Bo qua set khi view
+   * khong doi (planOverlayEquals) de tranh re-render moi giay.
+   */
+  private refreshPlanOverlayForCell(cell: { id: string; symbol: string; timeframe: string }): void {
+    const state = useAppStore.getState();
+    const tfMinutes = tfMinutesOf(cell.timeframe);
+    const nowMs = this.nowMs(cell.symbol);
+    const overlay = this.decisionService.overlayState(cell.symbol, tfMinutes);
+    const decisionEvents = this.storage?.decisionEvents ?? null;
+    const stats =
+      decisionEvents === null
+        ? null
+        : buildPlanStatsInput(decisionEvents, cell.symbol, tfMinutes, nowMs);
+    const tickSize = this.hub.contractSpec(cell.symbol)?.tickSize ?? null;
+    const view = buildPlanOverlayView({
+      overlay,
+      stats,
+      nowMs,
+      tickSize,
+      symbol: cell.symbol,
+      timeframe: cell.timeframe,
+      lang: state.language,
+    });
+    const current = state.cells.find((c) => c.id === cell.id)?.planOverlay ?? null;
+    if (planOverlayEquals(current, view)) return;
+    state.setPlanOverlay(cell.id, view);
+  }
+
+  /**
+   * TPO §4.2/TPO-08: khoi phuc overlay ACTIVE khi storage mo xong
+   * (ke hoach CONFIRM gan nhat chua SL/TP3/CANCEL). Goi 1 lan sau
+   * flushPendingDecisionRecords trong initStorage.
+   */
+  private restorePlanOverlays(): void {
+    const decisionEvents = this.storage?.decisionEvents;
+    if (!decisionEvents) return;
+    const state = useAppStore.getState();
+    const visible = state.cells.slice(0, state.layout);
+    const nowMs = Date.now();
+    for (const cell of visible) {
+      try {
+        const restored = findRestorableOverlayPlan(
+          decisionEvents,
+          cell.symbol,
+          tfMinutesOf(cell.timeframe),
+          nowMs,
+        );
+        if (restored !== null) {
+          this.decisionService.restoreOverlayPlan(
+            cell.symbol,
+            tfMinutesOf(cell.timeframe),
+            restored.plan,
+            restored.confirmTs,
+            restored.hits,
+            restored.hasTp3,
+          );
+        }
+      } catch {
+        // Khoi phuc loi thi bo qua cell do — khong vo khoi dong.
+      }
+      this.refreshPlanOverlayForCell(cell);
+    }
+  }
+
+  /**
    * Lam moi Decision Panel khi nen dong, toi da 1 lan/giay (Bug 1, v0.2.1:
    * replay demo dong ~21 nen/giay -> runDecision + setDecisionPanel +
    * re-render DecisionPanel/RightPanel lien tuc, bao hoa main thread).
@@ -2712,6 +2816,8 @@ class Engine implements EngineHandle {
     // V11-4b: chay Decision truoc khi build view (1 giay/lan + luc dong nen).
     this.runDecision(activeCell.symbol);
     state.setDecisionPanel(activeCell.symbol, this.buildDecisionPanelView(activeCell.symbol));
+    // TPO §7: day overlay view-model vao cell dang chon.
+    this.refreshPlanOverlayForCell(activeCell);
   }
 
   /**

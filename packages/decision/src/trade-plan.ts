@@ -40,6 +40,8 @@ export const SL_FALLBACK_ATR = 1.5;
 export const TP1_FALLBACK_ATR = 2.0;
 /** TP2 = entry +/- 2 x (TP1 - entry) (D-63). */
 export const TP2_MULTIPLIER = 2;
+/** TP3 = entry +/- 3 x (TP1 - entry) (TPO, D-TPO-01 — nối tiếp thang TP2). */
+export const TP3_MULTIPLIER = 3;
 
 export interface TradePlanInput {
   decisionId: string;
@@ -132,6 +134,9 @@ export function buildTradePlan(input: TradePlanInput): TradePlan | null {
   const tp1 = nearestTarget !== null ? nearestTarget : entry + sign * TP1_FALLBACK_ATR * atr14;
   // TP2 = entry +/- 2 x (TP1 - entry).
   const tp2 = entry + sign * TP2_MULTIPLIER * Math.abs(tp1 - entry);
+  // TP3 = entry +/- 3 x (TP1 - entry) (TPO, D-TPO-01). TP1 fallback
+  // (entry +/- 2,0xATR) thi TP3 = entry +/- 6,0xATR — cong thuc chung tu cho ra.
+  const tp3 = entry + sign * TP3_MULTIPLIER * Math.abs(tp1 - entry);
 
   // R:R sau chi phi (don vi gia): (khoang lai - chi phi) / (khoang lo + chi phi).
   const cost = (input.spread ?? 0) + input.slippage;
@@ -172,6 +177,7 @@ export function buildTradePlan(input: TradePlanInput): TradePlan | null {
     sl,
     tp1,
     tp2,
+    tp3,
     rr,
     riskAmount,
     size,

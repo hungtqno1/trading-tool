@@ -44,6 +44,7 @@ describe("buildTradePlan — D-63 SL/TP", () => {
     expect(plan?.sl).toBe(3635);
     expect(plan?.tp1).toBe(3670);
     expect(plan?.tp2).toBe(3690);
+    expect(plan?.tp3).toBe(3710); // TPO-01: entry + 3x(TP1-entry) = 3650 + 60
     expect(plan?.assumptions.method).toBe("zone");
     expect(plan?.invalidation).toBe(3640);
     expect(plan?.entry).toBe(3650);
@@ -57,6 +58,7 @@ describe("buildTradePlan — D-63 SL/TP", () => {
     expect(plan?.sl).toBe(3665);
     expect(plan?.tp1).toBe(3630);
     expect(plan?.tp2).toBe(3610);
+    expect(plan?.tp3).toBe(3590); // TPO-01: entry - 3x(entry-TP1) = 3650 - 60
     expect(plan?.assumptions.method).toBe("zone");
   });
 
@@ -70,7 +72,15 @@ describe("buildTradePlan — D-63 SL/TP", () => {
     const plan = buildTradePlan(baseInput({ nearestTarget: null }));
     expect(plan?.tp1).toBe(3670);
     expect(plan?.tp2).toBe(3690);
+    // TPO-01: TP1 fallback = entry + 2xATR -> TP3 = entry + 6xATR.
+    expect(plan?.tp3).toBe(3710);
     expect(plan?.assumptions.method).toBe("zone");
+  });
+
+  it("TPO-01: R:R khong doi khi them TP3 (van theo TP1)", () => {
+    const plan = buildTradePlan(baseInput());
+    expect(plan?.rr).toBeCloseTo(19.7 / 15.3, 10);
+    expect(plan?.tp3).toBe(3710);
   });
 
   it("atr14 null -> khong lap duoc plan (tra null)", () => {

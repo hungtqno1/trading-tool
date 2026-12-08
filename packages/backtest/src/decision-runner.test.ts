@@ -106,6 +106,7 @@ function makePlan(
     sl: price - dir * 10,
     tp1: price + dir * 20,
     tp2: price + dir * 40,
+    tp3: price + dir * 60,
     rr: 2,
     riskAmount: 50,
     size,

@@ -59,7 +59,7 @@ describe("SqlJsCandleStore — credit usage theo ngay (V11-3 §3.2, L-07)", () =
     const sqlJs = await sqlJsPromise;
     const db = createSqlJsDb(sqlJs);
     const result = migrateToLatest(db);
-    expect(result.toVersion).toBe(5); // V11-4b: migration v5 (risk_accounts + risk_config_log)
+    expect(result.toVersion).toBe(6); // TPO: migration v6 (trade_plans.tp3 + plan_hit_events)
     const store = new SqlJsCandleStore(db);
     store.saveCreditUsage("twelvedata", "2026-12-02", 5);
     store.clearCreditUsage();

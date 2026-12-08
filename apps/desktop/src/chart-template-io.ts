@@ -110,6 +110,8 @@ function validateCell(v: unknown, i: number): ChartCellState {
     timeframe,
     candleType: v.candleType as ChartCellState["candleType"],
     indicators,
+    // TPO: overlay la view-model runtime, KHONG luu vao template.
+    planOverlay: null,
   };
 }
 

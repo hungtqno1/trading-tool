@@ -37,6 +37,7 @@ function makeTemplate(overrides: Partial<SavedTemplate> = {}): SavedTemplate {
             visible: true,
           },
         ],
+        planOverlay: null,
       },
       {
         id: "c2",
@@ -44,6 +45,7 @@ function makeTemplate(overrides: Partial<SavedTemplate> = {}): SavedTemplate {
         timeframe: "M15",
         candleType: "heikin-ashi",
         indicators: [],
+        planOverlay: null,
       },
     ],
     ...overrides,
@@ -72,7 +74,16 @@ describe("serializeChartTemplate / parseChartTemplate — round-trip", () => {
   it("template 1 cell không chỉ báo round-trip giống hệt", () => {
     const tpl = makeTemplate({
       layout: 1,
-      cells: [{ id: "c1", symbol: "ETHUSDT", timeframe: "H1", candleType: "line", indicators: [] }],
+      cells: [
+        {
+          id: "c1",
+          symbol: "ETHUSDT",
+          timeframe: "H1",
+          candleType: "line",
+          indicators: [],
+          planOverlay: null,
+        },
+      ],
     });
     expect(parseChartTemplate(serializeChartTemplate(tpl))).toEqual(tpl);
   });
@@ -82,7 +93,14 @@ describe("serializeChartTemplate / parseChartTemplate — round-trip", () => {
       const tpl = makeTemplate({
         layout: 1,
         cells: [
-          { id: "c1", symbol: "XAUUSD", timeframe: tf, candleType: "candles", indicators: [] },
+          {
+            id: "c1",
+            symbol: "XAUUSD",
+            timeframe: tf,
+            candleType: "candles",
+            indicators: [],
+            planOverlay: null,
+          },
         ],
       });
       expect(parseChartTemplate(serializeChartTemplate(tpl)).cells[0]!.timeframe).toBe(tf);

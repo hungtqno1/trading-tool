@@ -456,3 +456,62 @@
   font-size: 12px;
   color: #787b86;
 }
+
+/* TPO §6.1: bang thong ke cham muc — tuyet doi goc phai duoi trong
+   .chart-main-wrap; cach mep phai 90px de khong che thang gia. */
+.plan-stats-panel {
+  position: absolute;
+  right: 90px;
+  bottom: 8px;
+  z-index: 5;
+  min-width: 210px;
+  padding: 8px 10px;
+  border: 1px solid #e0e3eb;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #131722;
+  font-size: 12px;
+  line-height: 1.5;
+  pointer-events: auto;
+}
+
+.plan-stats-title {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+
+.plan-stats-total {
+  font-weight: 700;
+  text-align: center;
+  border-bottom: 1px solid #e0e3eb;
+  padding-bottom: 2px;
+  margin-bottom: 2px;
+}
+
+.plan-stats-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 600;
+}
+
+.plan-stats-result {
+  font-weight: 700;
+  border-top: 1px solid #e0e3eb;
+  margin-top: 2px;
+  padding-top: 2px;
+}
+
+.plan-stats-subtext,
+.plan-stats-sample,
+.plan-stats-running,
+.plan-stats-not-enough,
+.plan-stats-empty {
+  font-size: 11px;
+  color: #5d606b;
+}
+
+.plan-stats-not-enough {
+  color: #b26a00;
+}

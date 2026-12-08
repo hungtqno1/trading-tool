@@ -8,13 +8,18 @@ import type { HtfCandleStore, HtfTimeframe } from "./htf-store.js";
 import { isValidContractSpec } from "./contract-specs.js";
 import type { MarketSnapshotRow } from "./snapshot-fingerprint.js";
 import type { SqlJsDb, SqlRow, SqlValue } from "./sqlite-db.js";
-import type { DecisionEventRecord, TradePlanRecord } from "./decision-events-store.js";
+import type {
+  DecisionEventRecord,
+  PlanHitEventRecord,
+  TradePlanRecord,
+} from "./decision-events-store.js";
 import type { DecisionEventsStore } from "./decision-events-store.js";
 import {
   CANDLES_HTF_SCHEMA,
   CONTRACT_SPECS_SCHEMA,
   CREDIT_USAGE_DAILY_SCHEMA,
   DECISION_EVENTS_SCHEMA,
+  PLAN_HIT_EVENTS_SCHEMA,
   RISK_ACCOUNTS_SCHEMA,
   TRADE_PLANS_SCHEMA,
 } from "./sqlite-migrations.js";
@@ -123,6 +128,34 @@ export function ensureCreditUsageSchema(db: SqlJsDb): void {
 export function ensureDecisionEventsSchema(db: SqlJsDb): void {
   db.exec(DECISION_EVENTS_SCHEMA);
   db.exec(TRADE_PLANS_SCHEMA);
+  ensureTradePlansTp3Column(db);
+}
+
+/**
+ * Cot tp3 (TPO v6) — them neu chua co. ensure* tao schema HIEN TAI
+ * (khong chi schema luc tao bang): DB cu mo bang ensure truoc khi
+ * migrate van ghi duoc plan co tp3; production migrate truoc
+ * (openDesktopStorage) nen ALTER o day thuong la no-op. Khong sua
+ * TRADE_PLANS_SCHEMA (DDL goc v1) — lich su migration giu nguyen,
+ * cot tp3 chi them qua v6 hoac qua ham nay.
+ */
+function ensureTradePlansTp3Column(db: SqlJsDb): void {
+  const hasTp3 = db.scalar(
+    `SELECT COUNT(*) FROM pragma_table_info('trade_plans') WHERE name = 'tp3'`,
+  );
+  if (hasTp3 === 0) {
+    db.exec(`ALTER TABLE trade_plans ADD COLUMN tp3 REAL;`);
+  }
+}
+
+/**
+ * DDL bang plan_hit_events (TPO §3.3, migration v6) — import tu
+ * sqlite-migrations.ts (nguon that duy nhat), KHONG copy DDL lan nua.
+ * Chi tao bang khi chua co (CREATE TABLE IF NOT EXISTS): an toan khi
+ * DB o v6 (migration da tao) hoac DB cu chua migrate.
+ */
+export function ensurePlanHitEventsSchema(db: SqlJsDb): void {
+  db.exec(PLAN_HIT_EVENTS_SCHEMA);
 }
 
 /**
@@ -314,6 +347,8 @@ function toTradePlanRecord(row: SqlRow): TradePlanRecord | null {
     sl: num(row["sl"]),
     tp1: num(row["tp1"]),
     tp2: num(row["tp2"]),
+    // TPO v6: ke hoach cu (truoc TPO) khong co cot tp3 -> NULL.
+    tp3: row["tp3"] === null || row["tp3"] === undefined ? null : num(row["tp3"]),
     rr: num(row["rr"]),
     riskAmount,
     size,
@@ -322,6 +357,22 @@ function toTradePlanRecord(row: SqlRow): TradePlanRecord | null {
     expiryTs: num(row["expiry"]),
     assumptions,
     strategyVersion,
+  };
+}
+
+/** Doc PlanHitEventRecord tu dong plan_hit_events (TPO §3.3). */
+function toPlanHitEventRecord(row: SqlRow): PlanHitEventRecord {
+  return {
+    id: String(row["id"] ?? ""),
+    planId: String(row["plan_id"] ?? ""),
+    decisionId: String(row["decision_id"] ?? ""),
+    symbol: String(row["symbol"] ?? ""),
+    timeframe: String(row["timeframe"] ?? ""),
+    level: String(row["level"] ?? ""),
+    hitCandleTs: num(row["hit_candle_ts"]),
+    hitPrice: num(row["hit_price"]),
+    ambiguous: num(row["ambiguous"]) === 1,
+    createdAt: num(row["created_at"]),
   };
 }
 
@@ -734,8 +785,8 @@ export class SqlJsCandleStore implements CandleStore {
     ensureDecisionEventsSchema(this.db);
     this.db.run(
       `INSERT OR REPLACE INTO trade_plans
-       (id, decision_id, entry_json, sl, tp1, tp2, rr, risk_amount, size, expiry, assumptions_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, decision_id, entry_json, sl, tp1, tp2, tp3, rr, risk_amount, size, expiry, assumptions_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         plan.id,
         plan.decisionId,
@@ -748,6 +799,7 @@ export class SqlJsCandleStore implements CandleStore {
         plan.sl,
         plan.tp1,
         plan.tp2,
+        plan.tp3,
         plan.rr,
         plan.riskAmount,
         plan.size,
@@ -769,6 +821,40 @@ export class SqlJsCandleStore implements CandleStore {
       .all(`SELECT * FROM trade_plans WHERE decision_id = ? ORDER BY id ASC`, [decisionId])
       .map((row) => toTradePlanRecord(row))
       .filter((p): p is TradePlanRecord => p !== null);
+  }
+
+  // ---- Plan hit events (TPO §3.3, migration v6) ----
+
+  savePlanHitEvent(record: PlanHitEventRecord): void {
+    ensurePlanHitEventsSchema(this.db);
+    this.db.run(
+      `INSERT OR REPLACE INTO plan_hit_events
+       (id, plan_id, decision_id, symbol, timeframe, level, hit_candle_ts, hit_price, ambiguous, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        record.id,
+        record.planId,
+        record.decisionId,
+        record.symbol,
+        record.timeframe,
+        record.level,
+        record.hitCandleTs,
+        record.hitPrice,
+        record.ambiguous ? 1 : 0,
+        record.createdAt,
+      ],
+    );
+  }
+
+  listPlanHitEvents(planId: string): PlanHitEventRecord[] {
+    ensurePlanHitEventsSchema(this.db);
+    return this.db
+      .all(
+        `SELECT * FROM plan_hit_events WHERE plan_id = ?
+         ORDER BY hit_candle_ts ASC, id ASC`,
+        [planId],
+      )
+      .map((row) => toPlanHitEventRecord(row));
   }
 
   // ---- Risk accounts + risk config log (V11-4b §6, migration v5) ----
@@ -940,6 +1026,14 @@ export class SqlJsDecisionEventsStore implements DecisionEventsStore {
 
   listTradePlansByDecision(decisionId: string): TradePlanRecord[] {
     return this.store.listTradePlansByDecision(decisionId);
+  }
+
+  savePlanHitEvent(record: PlanHitEventRecord): void {
+    this.store.savePlanHitEvent(record);
+  }
+
+  listPlanHitEvents(planId: string): PlanHitEventRecord[] {
+    return this.store.listPlanHitEvents(planId);
   }
 }
 
