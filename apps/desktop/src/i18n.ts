@@ -203,6 +203,13 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "decision.scoreGroup.structure": "Cấu trúc",
     "decision.scoreGroup.volatility": "Biến động",
     "decision.scoreGroup.mtf": "Đa khung (MTF)",
+    // AI-ADV giai doan A (§2.2, Phu luc): tieu de muc + nhan bat buoc
+    // + dong so do do chinh xac. Cau chu theo Phu luc thiet ke (R5
+    // chot truoc khi merge — O-AI-3).
+    "ai.explanationTitle": "AI giải thích",
+    "ai.notInvestmentAdvice": "Không phải khuyến nghị đầu tư.",
+    "ai.accuracyNote":
+      "Độ chính xác đo được: 40,7% (held-out, +2,66 điểm so với đoán lớp đa số) — chưa đạt chuẩn 80% để làm tín hiệu.",
     "decision.assumptions": "Chi phí đã tính",
     "decision.spreadNotAdded": "không cộng spread (không có dữ liệu spread)",
     "decision.planFallback":
@@ -1013,6 +1020,13 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "decision.scoreGroup.structure": "Structure",
     "decision.scoreGroup.volatility": "Volatility",
     "decision.scoreGroup.mtf": "Multi-timeframe (MTF)",
+    // AI-ADV Phase A (§2.2, Appendix): section title + mandatory label
+    // + accuracy note. Wording per design Appendix (R5 finalizes before
+    // merge — O-AI-3).
+    "ai.explanationTitle": "AI explanation",
+    "ai.notInvestmentAdvice": "Not investment advice.",
+    "ai.accuracyNote":
+      "Measured accuracy: 40.7% (held-out, +2.66 pts vs majority-class baseline) — below the 80% bar for signals.",
     "decision.assumptions": "Costs included",
     "decision.spreadNotAdded": "no spread added (no spread data)",
     "decision.planFallback": "The plan uses ATR fallback levels (no nearby order-block zone).",

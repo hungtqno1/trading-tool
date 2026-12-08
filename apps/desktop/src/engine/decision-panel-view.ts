@@ -65,6 +65,15 @@ export interface DecisionPanelView {
   /** Giai thich F4 (§10.2) — mot cau, hien duoi diem so; null khi khong co. */
   explanation: string | null;
   /**
+   * AI-ADV giai doan A (§2.2): cac dong AI giai thich quyet dinh +
+   * skill tai chinh S1–S4 — engine xay tu DecisionSnapshot + Trade
+   * Plan + field da tinh san (decisionLastRun + RiskPolicy + tai
+   * khoan rui ro); null khi chua co lan chay Decision. Chi dien dat,
+   * khong khuyen (D-AI-02); nhan bat buoc + dong so do do chinh xac
+   * do component hien kem (§1.3).
+   */
+  aiExplanation: string[] | null;
+  /**
    * Dong giai thich duoi canh bao (R5 2026-12-06, Founder duyet huong (a):
    * giu Tang/Giam) — mot cau bang tieng thuong, hien NGAY DUOI tieu de
    * thiet lap, tren cac dong diem so; null khi khong co thiet lap.

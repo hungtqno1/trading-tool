@@ -361,6 +361,7 @@ describe("decision wording guard (V11-4b §10)", () => {
       invalidation: 2643.5,
       tradePlan: null,
       explanation: STRINGS["vi"]["decision.explanationBuyPre"] as string,
+      aiExplanation: null,
       setupExplain: STRINGS["vi"]["decision.explainPreUp"] as string,
       setupState: "PRE",
       hysteresisApplied: false,

@@ -52,6 +52,7 @@ function fullView(): DecisionPanelView {
     invalidation: null,
     tradePlan: null,
     explanation: null,
+    aiExplanation: null,
     setupExplain: null,
     setupState: "NONE",
     hysteresisApplied: false,
@@ -145,6 +146,7 @@ function emptyView(): DecisionPanelView {
     invalidation: null,
     tradePlan: null,
     explanation: null,
+    aiExplanation: null,
     setupExplain: null,
     setupState: "NONE",
     hysteresisApplied: false,
@@ -616,5 +618,62 @@ describe("DecisionPanel — dong giai thich duoi canh bao (R5 2026-12-06)", () =
     expect(html).not.toContain(STRINGS["vi"]["decision.explainPreUp"] as string);
     expect(html).not.toContain(STRINGS["vi"]["decision.explainConfirmedUp"] as string);
     expectNoForbidden(html);
+  });
+});
+
+describe("DecisionPanel — muc AI giai thich (AI-ADV giai doan A)", () => {
+  afterEach(() => {
+    restoreInitial();
+  });
+
+  it("vi: co aiExplanation thi hien muc + dong + nhan bat buoc + dong so do", () => {
+    const view = fullView();
+    view.decision = "BUY";
+    view.buyScore = 81.2;
+    view.sellScore = 34.5;
+    view.aiExplanation = [
+      "Quyết định là MUA — điểm MUA 81,2 cao hơn điểm BÁN 34,5.",
+      "Regime khung vào lệnh: xu hướng tăng (độ tin cậy 90/100).",
+    ];
+    primeInitial({ view });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain("AI giải thích");
+    expect(html).toContain("Quyết định là MUA — điểm MUA 81,2 cao hơn điểm BÁN 34,5.");
+    expect(html).toContain("Regime khung vào lệnh: xu hướng tăng (độ tin cậy 90/100).");
+    expect(html).toContain("Không phải khuyến nghị đầu tư.");
+    expect(html).toContain(
+      "Độ chính xác đo được: 40,7% (held-out, +2,66 điểm so với đoán lớp đa số) — chưa đạt chuẩn 80% để làm tín hiệu.",
+    );
+  });
+
+  it("en: muc AI giai thich bang tieng Anh", () => {
+    const view = fullView();
+    view.decision = "BUY";
+    view.buyScore = 81.2;
+    view.sellScore = 34.5;
+    view.aiExplanation = [
+      "The decision is BUY — the BUY score 81.2 is higher than the SELL score 34.5.",
+    ];
+    primeInitial({ view, language: "en" });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain("AI explanation");
+    expect(html).toContain("Not investment advice.");
+    expect(html).toContain(
+      "Measured accuracy: 40.7% (held-out, +2.66 pts vs majority-class baseline) — below the 80% bar for signals.",
+    );
+  });
+
+  it("aiExplanation null thi khong hien muc AI giai thich", () => {
+    primeInitial({ view: fullView() });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).not.toContain("AI giải thích");
+    expect(html).not.toContain("Không phải khuyến nghị đầu tư.");
+  });
+
+  it("key ai.* du vi+en", () => {
+    for (const key of ["ai.explanationTitle", "ai.notInvestmentAdvice", "ai.accuracyNote"]) {
+      expect(STRINGS.vi[key], `thieu vi: ${key}`).toBeTruthy();
+      expect(STRINGS.en[key], `thieu en: ${key}`).toBeTruthy();
+    }
   });
 });
