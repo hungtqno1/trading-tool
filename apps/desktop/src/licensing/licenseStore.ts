@@ -190,8 +190,9 @@ export function clearLicenseState(): void {
  * Verify lại license đã ký đang lưu + neo mốc chống chỉnh đồng hồ (LIC-12, LIC-06).
  *
  * - Không có license đã ký → trả state hiện tại (không làm gì).
- * - Không đọc được mã máy trong runtime này (bản web) → trả state hiện
- *   tại (không verify được — bản desktop luôn đọc được mã máy).
+ * - Không đọc được mã máy trong runtime này (bản web) → vẫn verify
+ *   chữ ký, chỉ bỏ qua so sánh mid (QC-6): token bị sửa vẫn bị phát
+ *   hiện và xóa; token hợp lệ thì giữ nguyên state.
  * - Token verify trượt (sửa token / sai máy / hết hạn / key placeholder)
  *   → XÓA license, về Free.
  * - Token verify được → chuẩn hóa (đẩy mốc lastSeenMs lên đơn điệu) và
@@ -213,8 +214,15 @@ export async function refreshStoredLicense(
     const stored = readLicense(store);
     if (stored.source !== "signed" || stored.token === null) return stored;
     const machineHash = await getMachineHash().catch(() => null);
-    if (machineHash === null) return stored;
-    const activated = await activateSignedLicense(stored.token, machineHash, nowMs, publicKeys);
+    // QC-6: không đọc được mã máy vẫn verify chữ ký (không cần mã máy),
+    // chỉ bỏ qua so sánh mid — token bị sửa vẫn bị phát hiện.
+    const activated = await activateSignedLicense(
+      stored.token,
+      machineHash,
+      nowMs,
+      publicKeys,
+      machineHash === null ? { skipMachineCheck: true } : {},
+    );
     if (!activated.ok) {
       store.clear();
       return NO_LICENSE;

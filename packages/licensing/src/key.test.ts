@@ -154,3 +154,29 @@ describe("activateLicenseKey — lát 1 KHÔNG còn cấp quyền từ key ngắ
     if (!r.ok) expect(r.reason.length).toBeGreaterThan(0);
   });
 });
+
+describe("ShortKeyCode — mã lý do cho UI map key i18n (R5 §4A)", () => {
+  it("moi duong that bai deu co code dung (1 ma = 1 ly do)", () => {
+    const empty = parseLicenseKey("");
+    expect(empty.ok).toBe(false);
+    if (!empty.ok) {
+      expect(empty.code).toBe("empty");
+      expect(empty.reason).toBe("Chưa nhập license key.");
+    }
+    const badChecksum = parseLicenseKey("GP-EX-AB12-CD34-XXXX");
+    expect(badChecksum.ok).toBe(false);
+    if (!badChecksum.ok) expect(badChecksum.code).toBe("bad-checksum");
+    const badFormat = parseLicenseKey("GP-XX-AB12-CD34-XXXX");
+    expect(badFormat.ok).toBe(false);
+    if (!badFormat.ok) expect(badFormat.code).toBe("bad-format");
+    const retired = parseLicenseKey(V1_PRO_KEY);
+    expect(retired.ok).toBe(false);
+    if (!retired.ok) expect(retired.code).toBe("old-key-retired");
+    const noGrant = activateLicenseKey(EX_KEY);
+    expect(noGrant.ok).toBe(false);
+    if (!noGrant.ok) {
+      expect(noGrant.code).toBe("short-key-no-grant");
+      expect(noGrant.reason).toBe(SHORT_KEY_NO_GRANT_REASON);
+    }
+  });
+});

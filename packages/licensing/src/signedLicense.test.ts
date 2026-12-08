@@ -206,6 +206,37 @@ describe("LIC-03 — license gắn máy A đem sang máy B → Free + lý do má
     // i18n (O-LIC-8): activate giữ nguyên code để UI map sang lic.machineMismatch.
     if (!activated.ok) expect(activated.code).toBe("machine-mismatch");
   });
+
+  it("R5 §4A: mid gắn máy nhưng không đọc được mã máy → machine-unreadable (khác machine-mismatch)", async () => {
+    const r = await verifySignedLicense(tokenFor(payload()), null, NOW, TEST_KEYS);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.code).toBe("machine-unreadable");
+      expect(r.reason).toContain("Không đọc được mã máy");
+    }
+    const activated = await activateSignedLicense(tokenFor(payload()), null, NOW, TEST_KEYS);
+    expect(activated.ok).toBe(false);
+    if (!activated.ok) expect(activated.code).toBe("machine-unreadable");
+  });
+
+  it("QC-6: skipMachineCheck → verify chữ ký ngay cả khi không đọc được mã máy (chỉ bỏ qua so sánh mid)", async () => {
+    const r = await verifySignedLicense(tokenFor(payload()), null, NOW, TEST_KEYS, {
+      skipMachineCheck: true,
+    });
+    expect(r.ok).toBe(true);
+    const activated = await activateSignedLicense(tokenFor(payload()), null, NOW, TEST_KEYS, {
+      skipMachineCheck: true,
+    });
+    expect(activated.ok).toBe(true);
+    // Không bỏ qua bước nào khác: token bị sửa vẫn trượt chữ ký.
+    const [payloadPart, sigPart] = tokenFor(payload()).split(".");
+    const tampered = `${payloadPart ?? ""}.${(sigPart ?? "A")[0] === "A" ? "B" : "A"}${(sigPart ?? "").slice(1)}`;
+    const bad = await verifySignedLicense(tampered, null, NOW, TEST_KEYS, {
+      skipMachineCheck: true,
+    });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.code).toBe("bad-signature");
+  });
 });
 
 describe("LIC-04 — license hết hạn → Free + ngày hết hạn", () => {
@@ -216,6 +247,8 @@ describe("LIC-04 — license hết hạn → Free + ngày hết hạn", () => {
     if (!r.ok) {
       expect(r.code).toBe("expired");
       expect(r.reason).toContain("07/12/2026");
+      // R5 §4A: UI cần ngày hết hạn để định dạng theo ngôn ngữ (key lic.verifyExpired).
+      expect(r.expiresAtMs).toBe(NOW - DAY);
     }
   });
 });

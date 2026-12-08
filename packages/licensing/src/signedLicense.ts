@@ -241,10 +241,12 @@ export type VerifyCode =
   | "bad-signature"
   | "expired"
   | "machine-mismatch"
+  | "machine-unreadable"
   | "crypto-unavailable";
 
 export type VerifySignedLicenseResult =
-  { ok: true; license: SignedLicense } | { ok: false; code: VerifyCode; reason: string };
+  | { ok: true; license: SignedLicense }
+  | { ok: false; code: VerifyCode; reason: string; expiresAtMs?: number };
 
 function subtleCrypto(): SubtleCrypto | null {
   try {
@@ -267,12 +269,16 @@ function subtleCrypto(): SubtleCrypto | null {
  *   license gắn máy sẽ bị từ chối, license mid=null vẫn qua.
  * @param publicKeys — map kid → public key (mặc định key nhúng trong app;
  *   test truyền map khóa tạm).
+ * @param opts.skipMachineCheck — chỉ bỏ qua so sánh mid (QC-6: refresh
+ *   khi không đọc được mã máy vẫn verify chữ ký, không cần mã máy).
+ *   Không bỏ qua bất kỳ bước nào khác.
  */
 export async function verifySignedLicense(
   token: string,
   machineHash: string | null,
   nowMs: number,
   publicKeys: EmbeddedPublicKeys = EMBEDDED_PUBLIC_KEYS,
+  opts: { skipMachineCheck?: boolean } = {},
 ): Promise<VerifySignedLicenseResult> {
   const parsed = parseSignedLicenseToken(token);
   if (!parsed.ok) return { ok: false, code: "bad-format", reason: parsed.reason };
@@ -349,13 +355,16 @@ export async function verifySignedLicense(
       ok: false,
       code: "expired",
       reason: `License đã hết hạn ngày ${formatLicenseDate(payload.exp)} — hiện dùng gói Free.`,
+      expiresAtMs: payload.exp,
     };
   }
-  if (payload.mid !== null) {
+  if (payload.mid !== null && opts.skipMachineCheck !== true) {
     if (machineHash === null) {
+      // Khác machine-mismatch: mã máy đọc không được (không phải license
+      // gắn máy khác) — 1 mã = 1 lý do (R5 §5, ghi chú nhỏ).
       return {
         ok: false,
-        code: "machine-mismatch",
+        code: "machine-unreadable",
         reason: "Không đọc được mã máy trên máy này — kích hoạt cần bản desktop.",
       };
     }
@@ -372,23 +381,34 @@ export async function verifySignedLicense(
 }
 
 /** Kết quả kích hoạt bằng license đã ký. Thất bại giữ nguyên `code` của
- * verify để UI phân biệt lý do (vd. machine-mismatch → key lic.machineMismatch). */
+ * verify để UI phân biệt lý do (vd. machine-mismatch → key lic.machineMismatch),
+ * và `expiresAtMs` khi hết hạn để UI định dạng ngày theo ngôn ngữ. */
 export type SignedActivationResult =
-  { ok: true; license: LicenseState } | { ok: false; code: VerifyCode; reason: string };
+  | { ok: true; license: LicenseState }
+  | { ok: false; code: VerifyCode; reason: string; expiresAtMs?: number };
 
 /**
  * Kích hoạt license đã ký thành LicenseState (lưu qua LicenseStore).
  * lastVerifiedAtMs = null ở lát 1 (chưa có kiểm tra máy chủ — lát 2);
  * lastSeenMs = nowMs (mốc chống chỉnh đồng hồ, D-LIC-09).
+ * opts.skipMachineCheck xem verifySignedLicense() (QC-6).
  */
 export async function activateSignedLicense(
   token: string,
   machineHash: string | null,
   nowMs: number,
   publicKeys: EmbeddedPublicKeys = EMBEDDED_PUBLIC_KEYS,
+  opts: { skipMachineCheck?: boolean } = {},
 ): Promise<SignedActivationResult> {
-  const verified = await verifySignedLicense(token, machineHash, nowMs, publicKeys);
-  if (!verified.ok) return { ok: false, code: verified.code, reason: verified.reason };
+  const verified = await verifySignedLicense(token, machineHash, nowMs, publicKeys, opts);
+  if (!verified.ok) {
+    return {
+      ok: false,
+      code: verified.code,
+      reason: verified.reason,
+      ...(verified.expiresAtMs !== undefined ? { expiresAtMs: verified.expiresAtMs } : {}),
+    };
+  }
   const p = verified.license.payload;
   return {
     ok: true,

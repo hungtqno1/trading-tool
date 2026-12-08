@@ -54,10 +54,14 @@ function checksumOf(payload8: string): string {
   return out;
 }
 
+/** Mã lý do key ngắn (để UI/test phân biệt, reason là câu chữ cho người dùng). */
+export type ShortKeyCode =
+  "empty" | "bad-checksum" | "bad-format" | "old-key-retired" | "short-key-no-grant";
+
 /** Kết quả parse key: ok = đúng định dạng v2 + đúng checksum. */
 export type ParsedLicenseKey =
   | { ok: true; plan: Exclude<Plan, "free">; key: string }
-  | { ok: false; reason: string; retired?: boolean };
+  | { ok: false; code: ShortKeyCode; reason: string; retired?: boolean };
 
 const KEY_PATTERN_V2 = /^GP-(EX|PF|VIP)-([0-9A-Z]{4})-([0-9A-Z]{4})-([0-9A-Z]{4})$/;
 const KEY_PATTERN_V1 = /^GP-(PRO|VIP)-([0-9A-Z]{4})-([0-9A-Z]{4})-([0-9A-Z]{4})$/;
@@ -72,7 +76,7 @@ const KEY_PATTERN_V1 = /^GP-(PRO|VIP)-([0-9A-Z]{4})-([0-9A-Z]{4})-([0-9A-Z]{4})$
 export function parseLicenseKey(rawKey: string): ParsedLicenseKey {
   const key = rawKey.trim().toUpperCase();
   if (key.length === 0) {
-    return { ok: false, reason: "Chưa nhập license key." };
+    return { ok: false, code: "empty", reason: "Chưa nhập license key." };
   }
   const matchV2 = KEY_PATTERN_V2.exec(key);
   if (matchV2 !== null) {
@@ -82,7 +86,11 @@ export function parseLicenseKey(rawKey: string): ParsedLicenseKey {
     const payload8 = `${matchV2[2] ?? ""}${matchV2[3] ?? ""}`;
     const checksum = matchV2[4] ?? "";
     if (checksumOf(payload8) !== checksum) {
-      return { ok: false, reason: "Key sai checksum — kiểm tra lại từng ký tự đã nhập." };
+      return {
+        ok: false,
+        code: "bad-checksum",
+        reason: "Key sai checksum — kiểm tra lại từng ký tự đã nhập.",
+      };
     }
     return { ok: true, plan, key };
   }
@@ -92,19 +100,25 @@ export function parseLicenseKey(rawKey: string): ParsedLicenseKey {
     const checksum = matchV1[4] ?? "";
     if (checksumOf(payload8) === checksum) {
       // Key v1 checksum đúng — nhận diện để báo đúng lý do, không cấp quyền.
-      return { ok: false, reason: OLD_KEY_RETIRED_REASON, retired: true };
+      return { ok: false, code: "old-key-retired", reason: OLD_KEY_RETIRED_REASON, retired: true };
     }
-    return { ok: false, reason: "Key sai checksum — kiểm tra lại từng ký tự đã nhập." };
+    return {
+      ok: false,
+      code: "bad-checksum",
+      reason: "Key sai checksum — kiểm tra lại từng ký tự đã nhập.",
+    };
   }
   return {
     ok: false,
+    code: "bad-format",
     reason:
       "Key không đúng định dạng. Định dạng đúng: GP-EX-XXXX-XXXX-XXXX, GP-PF-XXXX-XXXX-XXXX hoặc GP-VIP-XXXX-XXXX-XXXX (X = chữ/số).",
   };
 }
 
 /** Kết quả kích hoạt key — lát 1 luôn thất bại (key ngắn không cấp quyền). */
-export type ActivationResult = { ok: true; license: LicenseState } | { ok: false; reason: string };
+export type ActivationResult =
+  { ok: true; license: LicenseState } | { ok: false; code: ShortKeyCode; reason: string };
 
 /**
  * Kích hoạt bằng key ngắn — LIC-HARD lát 1: KHÔNG còn cấp quyền từ
@@ -115,8 +129,8 @@ export type ActivationResult = { ok: true; license: LicenseState } | { ok: false
  */
 export function activateLicenseKey(rawKey: string): ActivationResult {
   const parsed = parseLicenseKey(rawKey);
-  if (!parsed.ok) return { ok: false, reason: parsed.reason };
-  return { ok: false, reason: SHORT_KEY_NO_GRANT_REASON };
+  if (!parsed.ok) return { ok: false, code: parsed.code, reason: parsed.reason };
+  return { ok: false, code: "short-key-no-grant", reason: SHORT_KEY_NO_GRANT_REASON };
 }
 
 /** Nhãn gói trong key (dùng khi hiển thị "key này mở gói Pro Execution"). */

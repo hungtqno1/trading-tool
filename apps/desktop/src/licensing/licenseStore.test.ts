@@ -184,10 +184,25 @@ describe("refreshStoredLicense — verify lại token đã lưu (LIC-12, LIC-06)
     expect(result).toEqual(NO_LICENSE);
   });
 
-  it("không đọc được mã máy (bản web) → giữ nguyên state (không verify được)", async () => {
+  it("QC-6: không đọc được mã máy (bản web) → vẫn verify chữ ký, token hợp lệ thì giữ nguyên state", async () => {
     const saved = await saveSignedToken(testToken());
     const result = await refreshStoredLicense(async () => null, NOW, TEST_KEYS_MAP);
     expect(result).toEqual(saved);
+  });
+
+  it("QC-6: không đọc được mã máy NHƯNG token bị sửa → verify chữ ký trượt → Free + xóa khỏi store", async () => {
+    await saveSignedToken(testToken());
+    const stored = JSON.parse(localStorage.getItem(LICENSE_STORAGE_KEY) ?? "{}") as Record<
+      string,
+      unknown
+    >;
+    const token = String(stored["token"] ?? "");
+    const tampered = `${token[0] === "A" ? "B" : "A"}${token.slice(1)}`;
+    localStorage.setItem(LICENSE_STORAGE_KEY, JSON.stringify({ ...stored, token: tampered }));
+    const result = await refreshStoredLicense(async () => null, NOW, TEST_KEYS_MAP);
+    expect(result).toEqual(NO_LICENSE);
+    expect(loadLicenseState()).toEqual(NO_LICENSE);
+    expect(localStorage.getItem(LICENSE_STORAGE_KEY)).toBeNull();
   });
 
   it("không có license đã ký → trả Free, không throw", async () => {

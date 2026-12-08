@@ -1,6 +1,7 @@
 # ADR-0058 — LIC-HARD lát 1: key đã ký Ed25519 + khóa máy (không máy chủ)
 
-> Trạng thái: **lát 1 đã code** (nhánh `lic-hard-slice-1`, nền main `33fb35f4`).
+> Trạng thái: **lát 1 đã code** (nhánh `lic-hard-slice-1`, nền main `539ed4d6`
+> — sau khi rebase lên main đã gồm PR #50 AI-ADV; code gốc trên `33fb35f4`).
 > Thiết kế: `Thiet-ke-LIC-HARD-Lam-cung-key-tra-phi-R3.md` (R3).
 > Founder chốt D-LIC-01..10 + O-LIC-1 + O-LIC-5 ngày 08/12 ~15:36
 > ("Duyệt hết, giao R4 code lát 1"); R6 giao R4 code lát 1 (§7 mục 1.1–1.10).
@@ -239,7 +240,9 @@
   - LIC-02: key v1 PRO checksum đúng → `retired=true`, lý do "key cũ…";
     `activateLicenseKey` từ chối mọi key ngắn (v2 → "key ngắn chỉ là mã
     định danh…").
-  - LIC-03: license máy A sang máy B → `machine-mismatch` + "máy khác".
+  - LIC-03: license máy A sang máy B → `machine-mismatch` + "máy khác";
+    không đọc được mã máy → `machine-unreadable` (tách khỏi
+    machine-mismatch, delta R5 §4A — 1 mã = 1 lý do).
   - LIC-04: license hết hạn → `expired` + ngày hết hạn.
   - LIC-05: lát 1 — `lastVerifiedAtMs` 15 ngày trước, còn hạn → VẪN Pro
     (grace là việc lát 2; xem § LIC-05).
@@ -273,13 +276,24 @@
   - `eslint.config.js`: thêm block `scripts/**/*.mjs` cho phép global
     Node (console/process/Buffer) — repo trước đây chưa có script Node.
   - Test V11-4b/V11-5/TPO/AI-ADV-A không đổi.
-- Full suite **213 files / 2034 tests, 0 fail** (nền main 33fb35f4:
-  209/1983 → **+4 files, +51 test**); typecheck root + desktop exit 0;
+- Full suite **215 files / 2083 tests, 0 fail** (nền main 539ed4d6:
+  211/2019 → **+4 files, +64 test** — lát 1 gốc +52 test, 2 delta i18n
+  +12 test); typecheck root + desktop exit 0;
   ESLint exit 0; Prettier pass trên file đổi; Vite build exit 0.
   Rust: **chưa biên dịch local** (VM không có cargo) — CI Windows là
   cổng bắt buộc; test Rust mới `fingerprint_is_stable_64_hex` chạy trên
   Windows CI. `Cargo.lock` không có trong repo nên CI tự resolve
   `sha2`/`winreg`.
+- Delta i18n R5 §4A (trước merge, R6 quyết sửa — 2 commit sau lát 1):
+  8 key `lic.*` (Phụ lục) + 29 key mới (verify/short-key/SettingsModal/
+  summary, tổng 37 key `lic.*`) vi+en + wiring toàn màn Gói & License
+  (§4A; §4B từ GD7 là follow-up riêng); ngày hết hạn theo ngôn ngữ
+  (vi dd/mm/yyyy, en "30 Dec 2026" — tiền lệ TPO formatSampleDate);
+  `formatLicenseSummary`/`formatVerifyMessage`/`formatShortKeyMessage`
+  map mã lỗi → key theo ngôn ngữ (package chỉ giữ `reason` tiếng Việt
+  làm fallback); QC-6: `refreshStoredLicense()` khi không đọc được mã
+  máy vẫn verify chữ ký (chỉ bỏ qua so sánh mid — `skipMachineCheck`)
+  nên token bị sửa vẫn bị phát hiện và xóa.
 - Founder kiểm tay trên máy thật (theo §9): phát hành 1 key test bằng
   công cụ + kích hoạt trên máy thật + thử key giả (sửa 1 ký tự) bị từ chối.
   **Trước khi bán Pro lần đầu: thay placeholder bằng public key thật**

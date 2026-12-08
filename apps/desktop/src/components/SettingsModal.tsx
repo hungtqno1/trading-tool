@@ -43,7 +43,12 @@ import {
   saveSessionState,
 } from "../licensing/licenseStore.js";
 import { getMachineFingerprint } from "../licensing/machineFingerprint.js";
-import { adminNote, formatLicenseSummary } from "../licensing/licenseUi.js";
+import {
+  adminNote,
+  formatLicenseSummary,
+  formatShortKeyMessage,
+  formatVerifyMessage,
+} from "../licensing/licenseUi.js";
 
 /**
  * Màn Cài đặt — Giai đoạn 5, nhóm D (FR-20, NFR-08).
@@ -231,34 +236,32 @@ export function SettingsModal() {
   async function handleActivateLicense(): Promise<void> {
     const pasted = licenseInput.trim();
     if (pasted === "") {
-      setLicenseMsg("Chưa nhập license — dán license đã ký mà người bán đã gửi.");
+      setLicenseMsg(t("lic.noLicenseEntered"));
       return;
     }
     // Dán nhầm key ngắn (GP-...) thì báo đúng lý do thay vì lỗi chung:
     // key v1 → "key cũ…", key v2 → "key ngắn chỉ là mã định danh…".
     if (pasted.toUpperCase().startsWith("GP-")) {
       const short = activateLicenseKey(pasted);
-      if (!short.ok) setLicenseMsg(short.reason);
+      if (!short.ok) setLicenseMsg(formatShortKeyMessage(short, language));
       return;
     }
     const hash = await getMachineFingerprint();
     if (hash === null) {
-      setLicenseMsg("Không đọc được mã máy trên máy này — kích hoạt cần bản desktop.");
+      setLicenseMsg(t("lic.machineUnreadable"));
       return;
     }
     const result = await activateSignedLicense(pasted, hash, Date.now());
     if (!result.ok) {
-      // LIC-HARD i18n (Phụ lục, O-LIC-8): license gắn máy khác dùng key
-      // lic.machineMismatch; các mã lỗi khác chưa có key trong Phụ lục nên
-      // giữ nguyên reason tiếng Việt từ package.
-      setLicenseMsg(result.code === "machine-mismatch" ? t("lic.machineMismatch") : result.reason);
+      // LIC-HARD i18n (R5 §4A): map mã lỗi verify → key lic.* theo ngôn ngữ.
+      setLicenseMsg(formatVerifyMessage(result, language));
       return;
     }
     saveLicenseState(result.license);
     setLicense(result.license);
     setLicenseInput("");
     setLicenseMsg(
-      `Đã kích hoạt gói ${PLAN_LABELS[result.license.plan]} — ` +
+      t("lic.activatedPlan").replace("{plan}", PLAN_LABELS[result.license.plan]) +
         formatLicenseSummary(result.license, Date.now(), language),
     );
   }
@@ -267,9 +270,9 @@ export function SettingsModal() {
     if (machineHash === null) return;
     try {
       await navigator.clipboard.writeText(machineHash);
-      setLicenseMsg("Đã sao chép mã máy đầy đủ — gửi cho người bán để nhận license.");
+      setLicenseMsg(t("lic.machineCopyOk"));
     } catch {
-      setLicenseMsg("Không sao chép được — bôi đen mã máy rồi sao chép tay.");
+      setLicenseMsg(t("lic.machineCopyFail"));
     }
   }
 
@@ -279,9 +282,7 @@ export function SettingsModal() {
     clearLicenseState();
     const cleared = loadLicenseState();
     setLicense(cleared);
-    setLicenseMsg(
-      "Đã hủy kích hoạt máy này — báo người bán để giải phóng suất máy trong sổ đăng ký.",
-    );
+    setLicenseMsg(t("lic.machineDeactivated"));
   }
 
   function handleToggleAdmin(): void {
@@ -439,7 +440,7 @@ export function SettingsModal() {
               Key tho KHONG luu ben; Admin la cong tac local cua chu may, chua
               phai he thong dang nhap server. */}
           <div className="gp-modal-section">
-            <strong>Gói &amp; License (Pro/VIP)</strong>
+            <strong>{t("lic.sectionTitle")}</strong>
             {license !== null && session !== null && (
               <>
                 <p className="gp-modal-note">
@@ -449,20 +450,18 @@ export function SettingsModal() {
                 <div className="gp-settings-row">
                   <span>
                     {machineLoading
-                      ? "Đang đọc mã máy…"
+                      ? t("lic.readingMachineCode")
                       : machineHash === null
-                        ? "Không đọc được mã máy trên máy này."
+                        ? t("lic.machineUnreadableShort")
                         : `${t("lic.machineCode")}: ${formatMachineCode(machineHash)}`}
                   </span>
                   {machineHash !== null && (
                     <button disabled={demo} onClick={() => void handleCopyMachineCode()}>
-                      Sao chép mã máy
+                      {t("lic.copyMachineCode")}
                     </button>
                   )}
                 </div>
-                <p className="gp-modal-note">
-                  Gửi mã máy (nút Sao chép lấy mã đầy đủ) cho người bán để nhận license.
-                </p>
+                <p className="gp-modal-note">{t("lic.sendMachineCode")}</p>
                 <div className="gp-settings-row">
                   <input
                     type="text"
@@ -480,11 +479,11 @@ export function SettingsModal() {
                     disabled={demo || licenseInput.trim() === ""}
                     onClick={() => void handleActivateLicense()}
                   >
-                    Kích hoạt license
+                    {t("lic.activateLicense")}
                   </button>
                   {license.status !== "none" && (
                     <button disabled={demo} onClick={handleDeactivateMachine}>
-                      Hủy kích hoạt máy này
+                      {t("lic.deactivateMachine")}
                     </button>
                   )}
                 </div>
@@ -501,10 +500,7 @@ export function SettingsModal() {
                     <span className="gp-settings-result--ok">ADMIN — toàn quyền</span>
                   )}
                 </div>
-                <p className="gp-modal-note">
-                  License đã ký Ed25519 (lát 1): key cũ (chỉ checksum) không còn dùng được; kỳ hạn
-                  tối đa 90 ngày; chưa có thu hồi thật — chỉ hết hạn + không gia hạn (ADR-0058).
-                </p>
+                <p className="gp-modal-note">{t("lic.slice1Note")}</p>
                 <div className="gp-settings-group">
                   <strong>Tính năng theo gói</strong>
                   {featureStatusList(ALL_FEATURES, license, session, Date.now()).map((s) => (
