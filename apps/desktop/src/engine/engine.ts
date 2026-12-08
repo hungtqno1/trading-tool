@@ -2741,7 +2741,7 @@ class Engine implements EngineHandle {
     const stats =
       decisionEvents === null
         ? null
-        : buildPlanStatsInput(decisionEvents, cell.symbol, tfMinutes, nowMs);
+        : buildPlanStatsInput(decisionEvents, cell.symbol, tfMinutes, nowMs, state.language);
     const tickSize = this.hub.contractSpec(cell.symbol)?.tickSize ?? null;
     const view = buildPlanOverlayView({
       overlay,

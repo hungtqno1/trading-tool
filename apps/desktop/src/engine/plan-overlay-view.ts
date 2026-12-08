@@ -172,8 +172,20 @@ function formatPrice(price: number, digits: number): string {
   return price.toFixed(digits);
 }
 
-/** Ngay dd/mm/yyyy theo gio dia phuong (dong mau §6.3). */
-export function formatSampleDate(ts: number): string {
+/**
+ * Ngay trong dong mau (dong mau §6.3), theo ngon ngu hien thi, gio dia phuong.
+ * vi: dd/mm/yyyy ("01/11/2026"). en: Intl en-GB "1 Nov 2026" (tien le
+ * formatDemoDateLabel, V11-4a) — ngay <= 12 khong doc nguoc duoc
+ * ("01/11/2026" doc thanh 11 thang 1 o My).
+ */
+export function formatSampleDate(ts: number, lang: Language): string {
+  if (lang === "en") {
+    return new Intl.DateTimeFormat("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }).format(new Date(ts));
+  }
   const d = new Date(ts);
   const dd = String(d.getDate()).padStart(2, "0");
   const mm = String(d.getMonth() + 1).padStart(2, "0");
@@ -546,6 +558,7 @@ export function buildPlanStatsInput(
   symbol: string,
   timeframeMinutes: number,
   nowMs: number,
+  lang: Language,
 ): PlanStatsView | null {
   const timeframe = `M${timeframeMinutes}`;
   const fromTs = nowMs - PLAN_STATS_WINDOW_MS;
@@ -606,7 +619,7 @@ export function buildPlanStatsInput(
     stats,
     symbol,
     timeframe,
-    sampleFromDate: formatSampleDate(sampleFromTs),
+    sampleFromDate: formatSampleDate(sampleFromTs, lang),
   };
 }
 

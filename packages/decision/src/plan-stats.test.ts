@@ -122,7 +122,7 @@ describe("computePlanStats — TPO §6.2 (D-TPO-05/06)", () => {
     expect(s.tp3).toBe(0);
   });
 
-  it("TPO-05: TOTAL >= 10 -> hien % (lam tron 1 chu so thap phan)", () => {
+  it("TPO-05: TOTAL >= 10 -> hien % (lam tron nguyen)", () => {
     const plans: PlanStatsPlanInput[] = [];
     for (let i = 0; i < 10; i++) {
       plans.push(

@@ -287,7 +287,7 @@ describe("plan-overlay-view — TPO-07 (thong ke tu DB)", () => {
     saveConfirm(store, T0 + 10 * TF_MS);
     saveCancel(store, T0 + 10 * TF_MS + 1000);
     saveConfirm(store, T0 + 11 * TF_MS); // moi nhat -> dang chay
-    const view = buildPlanStatsInput(store, "XAUUSD", TF_MIN, now);
+    const view = buildPlanStatsInput(store, "XAUUSD", TF_MIN, now, "vi");
     expect(view).not.toBeNull();
     expect(view?.stats.sampleCount).toBe(12);
     expect(view?.stats.total).toBe(10);
@@ -301,15 +301,15 @@ describe("plan-overlay-view — TPO-07 (thong ke tu DB)", () => {
     expect(view?.stats.cancelled).toBe(1);
     expect(view?.symbol).toBe("XAUUSD");
     expect(view?.timeframe).toBe("M15");
-    expect(view?.sampleFromDate).toBe(formatSampleDate(T0));
+    expect(view?.sampleFromDate).toBe(formatSampleDate(T0, "vi"));
   });
 
   it("chua co CONFIRM -> null; TOTAL < 10 -> % null + showPct false", () => {
     const store = seedStore();
-    expect(buildPlanStatsInput(store, "XAUUSD", TF_MIN, T0 + 20 * TF_MS)).toBeNull();
+    expect(buildPlanStatsInput(store, "XAUUSD", TF_MIN, T0 + 20 * TF_MS, "vi")).toBeNull();
     saveConfirm(store, T0);
     saveHit(store, T0, "TP1", T0 + TF_MS);
-    const view = buildPlanStatsInput(store, "XAUUSD", TF_MIN, T0 + 20 * TF_MS);
+    const view = buildPlanStatsInput(store, "XAUUSD", TF_MIN, T0 + 20 * TF_MS, "vi");
     expect(view?.stats.total).toBe(1);
     expect(view?.stats.showPct).toBe(false);
     expect(view?.stats.tp1Pct).toBeNull();
@@ -320,21 +320,38 @@ describe("plan-overlay-view — TPO-07 (thong ke tu DB)", () => {
     for (let i = 0; i < 150; i++) {
       saveConfirm(store, T0 + i * TF_MS);
     }
-    const view = buildPlanStatsInput(store, "XAUUSD", TF_MIN, T0 + 200 * TF_MS);
+    const view = buildPlanStatsInput(store, "XAUUSD", TF_MIN, T0 + 200 * TF_MS, "vi");
     expect(view?.stats.sampleCount).toBe(100);
     // 99 ke hoach cu hon bi CONFIRM moi thay the (chua cham gi) -> 'da
     // huy'; chi ke hoach moi nhat con dang chay (§4.2/§6.2).
     expect(view?.stats.running).toBe(1);
     expect(view?.stats.cancelled).toBe(99);
     // 100 ke hoach gan nhat: i=50..149 -> som nhat T0+50*TF.
-    expect(view?.sampleFromDate).toBe(formatSampleDate(T0 + 50 * TF_MS));
+    expect(view?.sampleFromDate).toBe(formatSampleDate(T0 + 50 * TF_MS, "vi"));
+  });
+
+  it("formatSampleDate theo ngon ngu: vi dd/mm/yyyy, en '1 Nov 2026' (ngay <= 12 khong doc nguoc)", () => {
+    // Moc trua UTC (tien le formatDemoDateLabel, V11-4a) — ngay on dinh o moi mui gio.
+    const nov1 = Date.UTC(2026, 10, 1, 12, 0, 0);
+    expect(formatSampleDate(nov1, "vi")).toBe("01/11/2026");
+    expect(formatSampleDate(nov1, "en")).toBe("1 Nov 2026");
+    const nov27 = Date.UTC(2026, 10, 27, 12, 0, 0);
+    expect(formatSampleDate(nov27, "vi")).toBe("27/11/2026");
+    expect(formatSampleDate(nov27, "en")).toBe("27 Nov 2026");
+    // Luong that: buildPlanStatsInput truyen lang vao dong mau.
+    const store = seedStore();
+    saveConfirm(store, nov1);
+    const viewEn = buildPlanStatsInput(store, "XAUUSD", TF_MIN, nov1 + 20 * TF_MS, "en");
+    expect(viewEn?.sampleFromDate).toBe("1 Nov 2026");
+    const viewVi = buildPlanStatsInput(store, "XAUUSD", TF_MIN, nov1 + 20 * TF_MS, "vi");
+    expect(viewVi?.sampleFromDate).toBe("01/11/2026");
   });
 
   it("ke hoach cu (tp3 null) -> legacyTp3Count 1, van dem TP1", () => {
     const store = seedStore();
     saveConfirm(store, T0, "BUY", null);
     saveHit(store, T0, "TP1", T0 + TF_MS);
-    const view = buildPlanStatsInput(store, "XAUUSD", TF_MIN, T0 + 20 * TF_MS);
+    const view = buildPlanStatsInput(store, "XAUUSD", TF_MIN, T0 + 20 * TF_MS, "vi");
     expect(view?.stats.legacyTp3Count).toBe(1);
     expect(view?.stats.tp1).toBe(1);
   });
@@ -343,7 +360,7 @@ describe("plan-overlay-view — TPO-07 (thong ke tu DB)", () => {
     const store = seedStore();
     saveConfirm(store, T0);
     saveConfirm(store, T0 + TF_MS); // thay the, khong cham gi
-    const view = buildPlanStatsInput(store, "XAUUSD", TF_MIN, T0 + 20 * TF_MS);
+    const view = buildPlanStatsInput(store, "XAUUSD", TF_MIN, T0 + 20 * TF_MS, "vi");
     expect(view?.stats.cancelled).toBe(1);
     expect(view?.stats.running).toBe(1);
     expect(view?.stats.total).toBe(0);
@@ -423,7 +440,7 @@ describe("plan-overlay-view — TPO-10/12 (khong repaint + hieu nang)", () => {
       saveHit(store, ts, i % 2 === 0 ? "TP1" : "SL", ts + TF_MS);
     }
     const start = performance.now();
-    const view = buildPlanStatsInput(store, "XAUUSD", TF_MIN, T0 + 200 * TF_MS);
+    const view = buildPlanStatsInput(store, "XAUUSD", TF_MIN, T0 + 200 * TF_MS, "vi");
     const elapsed = performance.now() - start;
     expect(view?.stats.total).toBe(100);
     expect(elapsed).toBeLessThan(5);
