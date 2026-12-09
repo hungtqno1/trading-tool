@@ -77,7 +77,7 @@
   WebCrypto đã đủ); lệnh Rust verify (thừa — verify là logic thuần,
   cần chạy cả trong test Node và bản web; Rust chỉ làm mã máy).
 
-### Khóa ký — PLACEHOLDER (lát 1)
+### Khóa ký — key thật của Founder (thay placeholder 09/12/2026)
 
 - `EMBEDDED_PUBLIC_KEYS` trong `packages/licensing/src/signedLicense.ts`
   hiện chỉ có **placeholder 32 byte 0** cho kid `lic-2026-01`, đặt tên
@@ -283,9 +283,9 @@
   - `eslint.config.js`: thêm block `scripts/**/*.mjs` cho phép global
     Node (console/process/Buffer) — repo trước đây chưa có script Node.
   - Test V11-4b/V11-5/TPO/AI-ADV-A không đổi.
-- Full suite **215 files / 2083 tests, 0 fail** (nền main 539ed4d6:
-  211/2019 → **+4 files, +64 test** — lát 1 gốc +52 test, 2 delta i18n
-  +12 test); typecheck root + desktop exit 0;
+- Full suite **215 files / 2084 tests, 0 fail** (nền main 539ed4d6:
+  211/2019 → **+4 files, +65 test** — lát 1 gốc +52 test, 2 delta i18n
+  +12 test, thay placeholder bằng public key thật +1 test); typecheck root + desktop exit 0;
   ESLint exit 0; Prettier pass trên file đổi; Vite build exit 0.
   Rust: **chưa biên dịch local** (VM không có cargo) — CI Windows là
   cổng bắt buộc; test Rust mới `fingerprint_is_stable_64_hex` chạy trên
