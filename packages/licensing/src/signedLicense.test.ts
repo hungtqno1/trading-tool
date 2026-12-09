@@ -22,6 +22,7 @@ import {
   FOUNDER_KEY_ID,
   isPlaceholderPublicKey,
   parseSignedLicenseToken,
+  PLACEHOLDER_PUBLIC_KEY_B64URL,
   verifySignedLicense,
   type EmbeddedPublicKeys,
   type SignedLicensePayload,
@@ -132,10 +133,24 @@ describe("verifySignedLicense — license hợp lệ", () => {
     expect(r.ok).toBe(true);
   });
 
-  it("public key nhúng mặc định vẫn là placeholder → mọi license đều bị từ chối", async () => {
+  it("public key nhúng mặc định là key thật của Founder, không còn placeholder", async () => {
     expect(EMBEDDED_PUBLIC_KEYS[FOUNDER_KEY_ID]).toBeDefined();
-    expect(isPlaceholderPublicKey(EMBEDDED_PUBLIC_KEYS[FOUNDER_KEY_ID] ?? "")).toBe(true);
+    expect(isPlaceholderPublicKey(EMBEDDED_PUBLIC_KEYS[FOUNDER_KEY_ID] ?? "")).toBe(false);
+    // Token ký bằng khóa test (không phải khóa Founder) → chữ ký không
+    // khớp key thật nên trượt bad-signature, KHÔNG còn placeholder-key.
     const r = await verifySignedLicense(tokenFor(payload()), MID_A, NOW);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.code).toBe("bad-signature");
+    }
+  });
+
+  it("nhận diện placeholder vẫn hoạt động khi map key chứa placeholder", async () => {
+    expect(isPlaceholderPublicKey(PLACEHOLDER_PUBLIC_KEY_B64URL)).toBe(true);
+    const placeholderKeys: EmbeddedPublicKeys = {
+      [FOUNDER_KEY_ID]: PLACEHOLDER_PUBLIC_KEY_B64URL,
+    };
+    const r = await verifySignedLicense(tokenFor(payload()), MID_A, NOW, placeholderKeys);
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.code).toBe("placeholder-key");

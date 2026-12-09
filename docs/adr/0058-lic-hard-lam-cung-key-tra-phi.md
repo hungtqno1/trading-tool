@@ -85,6 +85,13 @@
   `scripts/licensing/issue-license.mjs --gen-key` và thay placeholder
   TRƯỚC khi bán Pro lần đầu.** Khi còn placeholder, mọi license đều bị
   từ chối với lý do rõ (fail-closed).
+- **Cập nhật 09/12/2026: placeholder ĐÃ THAY bằng public key thật của
+  Founder** (kid `lic-2026-01`, hằng `FOUNDER_PUBLIC_KEY_B64URL` trong
+  `signedLicense.ts`; hằng `PLACEHOLDER_PUBLIC_KEY_B64URL` chỉ còn để
+  nhận diện trạng thái placeholder). Seed/khóa riêng chỉ Founder giữ,
+  không commit. Test đổi kỳ vọng theo đúng ngữ nghĩa mới (key nhúng
+  không còn placeholder; nhận diện placeholder vẫn test bằng map key
+  chứa placeholder).
 - Xoay khóa (LIC-15): app nhúng tối đa 2 public key (hiện tại + trước
   đó); license `kid` cũ vẫn verify được khi public key cũ còn nhúng.
 - Khóa riêng của Founder và khóa riêng của máy chủ (lát 2) là hai khóa
