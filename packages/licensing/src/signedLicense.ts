@@ -22,11 +22,13 @@
  * (không bao giờ fail-open thành Pro). Script phát hành (Node .mjs)
  * ký bằng node:crypto có sẵn — xem scripts/licensing/issue-license.mjs.
  *
- * KHÓA NHÚNG LÀ PLACEHOLDER (lát 1): public key thật do Founder sinh
- * và thay vào EMBEDDED_PUBLIC_KEYS TRƯỚC khi bán Pro lần đầu. Khi còn
- * placeholder, mọi license đều bị từ chối với lý do rõ — không license
- * nào kích hoạt được. Test dùng cặp khóa sinh tạm trong test (ephemeral),
- * không commit key test nào.
+ * KHÓA NHÚNG LÀ KEY THẬT của Founder (thay placeholder ngày 09/12/2026,
+ * trước khi bán Pro lần đầu): public key do Founder sinh bằng
+ * scripts/licensing/issue-license.mjs (--gen-key), seed chỉ Founder giữ,
+ * không commit seed/khóa riêng nào. Hằng PLACEHOLDER_PUBLIC_KEY_B64URL
+ * chỉ còn để nhận diện trạng thái placeholder (isPlaceholderPublicKey)
+ * — app không còn nhúng placeholder. Test dùng cặp khóa sinh tạm trong
+ * test (ephemeral), không commit key test nào.
  */
 
 import type { LicenseState } from "./entitlement.js";
@@ -40,22 +42,30 @@ export type EmbeddedPublicKeys = Readonly<Record<string, string>>;
 
 /**
  * 32 byte 0, base64url — PLACEHOLDER, KHÔNG PHẢI KEY THẬT.
- * Founder sinh cặp khóa thật bằng scripts/licensing/issue-license.mjs
- * (--gen-key) rồi thay giá trị này trong EMBEDDED_PUBLIC_KEYS.
+ * Chỉ còn để nhận diện trạng thái placeholder (isPlaceholderPublicKey);
+ * app không còn nhúng giá trị này (xem FOUNDER_PUBLIC_KEY_B64URL).
  */
 export const PLACEHOLDER_PUBLIC_KEY_B64URL = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" as const;
+
+/**
+ * Public key thật của Founder (kid lic-2026-01), base64url của 32 byte
+ * public key thô — sinh bằng scripts/licensing/issue-license.mjs
+ * (--gen-key), thay placeholder ngày 09/12/2026 trước khi bán Pro lần đầu.
+ * Chỉ public key được commit; seed/khóa riêng chỉ Founder giữ.
+ */
+export const FOUNDER_PUBLIC_KEY_B64URL = "LCMOjWZzcwF7N0GFROEH88RtqXKKcemMBedPMseNxNo" as const;
 
 export function isPlaceholderPublicKey(b64url: string): boolean {
   return b64url === PLACEHOLDER_PUBLIC_KEY_B64URL;
 }
 
 /**
- * Public key nhúng trong app (lát 1: CHỈ CÓ PLACEHOLDER).
+ * Public key nhúng trong app (key thật của Founder, kid lic-2026-01).
  * App nhúng tối đa 2 public key mỗi thế hệ (hiện tại + trước đó) để xoay
  * khóa không vô hiệu license cũ (LIC-15); lát 1 chỉ có 1 kid.
  */
 export const EMBEDDED_PUBLIC_KEYS: EmbeddedPublicKeys = {
-  [FOUNDER_KEY_ID]: PLACEHOLDER_PUBLIC_KEY_B64URL,
+  [FOUNDER_KEY_ID]: FOUNDER_PUBLIC_KEY_B64URL,
 } as const;
 
 /** Payload license đã ký (chuẩn §2.2 — KHÔNG tự đổi field). */
