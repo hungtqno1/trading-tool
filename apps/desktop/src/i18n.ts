@@ -302,6 +302,11 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "risk.settings.enforcedNote":
       "Giới hạn rủi ro chỉ được cưỡng chế ở gói Pro Full; gói Free chỉ hiển thị, không chặn thiết lập.",
     "risk.settings.mt5Note": "MT5 chỉ có ở v2.0 — chưa chọn được ở v1.x.",
+    // ADM-HIDE delta (R6 quyết 10/12, R5 chốt câu chữ): dòng policy mục
+    // Risk bỏ chủ ngữ Admin + thêm bản EN (trước đây hardcode tiếng Việt).
+    // EN nguyên văn đề xuất của R4, R5 chấp nhận (O-ADM-3).
+    "risk.policyAuditNote":
+      "Sửa policy cũng bị ghi log. Sửa policy KHÔNG bypass RiskGate — mọi lệnh mới vẫn phải qua RiskGate, hộp xác nhận và kill switch.",
     "contract.specMissing": "— (chưa có thông số hợp đồng đã xác nhận)",
     "contract.specMissingRisk": "— (chưa có thông số hợp đồng đã xác nhận)",
     "contract.specMissingExplain":
@@ -1187,6 +1192,12 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "risk.settings.enforcedNote":
       "Risk limits are only enforced on the Pro Full plan; on Free they are shown, not enforced.",
     "risk.settings.mt5Note": "MT5 is only available in v2.0 — not selectable in v1.x.",
+    // ADM-HIDE delta (R6 decided 10/12, R5 finalized wording): Risk
+    // policy line drops the Admin subject + gains an EN version
+    // (previously hardcoded Vietnamese). EN verbatim from R4's proposal,
+    // accepted by R5 (O-ADM-3).
+    "risk.policyAuditNote":
+      "Policy changes are also logged. Changing a policy does NOT bypass RiskGate — every new order still has to pass RiskGate, the confirmation dialog, and the kill switch.",
     "contract.specMissing": "— (no confirmed contract specs yet)",
     "contract.specMissingRisk": "— (no confirmed contract specs yet)",
     "contract.specMissingExplain":
