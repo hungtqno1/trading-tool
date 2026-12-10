@@ -12,9 +12,9 @@
  *   -> send() ma khong qua confirm; khong co flag/config/env nao tat
  *   confirm cho live. Live unlock S3 CHI tai khoan demo — tien that
  *   chan cung o Mt5LiveService (service nay chi doc context live).
- * - Admin KHONG bypass RiskGate / confirm / kill switch / daily loss
- *   (chi bypass license/thanh toan theo GD7 — bypass do ghi audit vao
- *   risk_events). Du lieu test cua admin gan isAdminTest = 1.
+ * - ADM-HIDE: khong con tai khoan Admin — khong co duong bypass
+ *   license; RiskGate / confirm / kill switch / daily loss van ap
+ *   dung cho moi nguoi dung. Co isAdminTest chi doc du lieu cu (D-ADM-04).
  * - Moi chuyen trang thai ghi order_events; moi su kien rui ro ghi
  *   risk_events. SENDING/SENT flush DB ngay (khong cho debounce 5s).
  * - Transport throw -> UNKNOWN, KHONG gui lai tu dong (chi nguoi dung
@@ -28,7 +28,7 @@
  *   soat. Daily loss Live co tracker rieng (seed tu journal live).
  *
  * Service nay chay trong Node test duoc (khong import React/Tauri):
- * moi phu thuoc ben ngoai (license, session, gia, ATR, market open,
+ * moi phu thuoc ben ngoai (license, gia, ATR, market open,
  * reliable, flush, notify) deu qua ExecutionServiceDeps.
  */
 

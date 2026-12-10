@@ -108,12 +108,13 @@ backtest/scanner logic, `plans.ts`, `machine.ts`, `scripts/licensing/*`.
 - Full suite **214 files / 2082 tests, 0 fail** (nền main 998d46e2:
   215/2084). Chênh −1 file / −2 test so với nền, giải trình đầy đủ,
   KHÔNG phải hồi quy: xóa `audit.test.ts` theo thiết kế (§8 — 1 file,
-  4 test) −4; trong các file còn lại thêm 19 test mới (migration xóa
+  4 test) −4; trong các file còn lại thêm 20 test mới (migration xóa
   key 5, `licenseTestNote` vi+en + ghim từ cấm 5, "không còn bypass" 4
-  - `featureStatusList` Free 1, O-d mới 1, execution-service mới 3)
-    và xóa 17 test cũ đã thay kỳ vọng (session store 3, session
+  - `featureStatusList` Free 1, O-d mới 1, execution-service mới 3,
+    đổi tên test ghim key lic.* 37→39: 1)
+    và xóa 18 test cũ đã thay kỳ vọng (session store 3, session
     licenseStore 3, adminNote 2, admin bypass 5, O-d cũ 1,
-    execution-service cũ 3) → ròng +2. Tổng: 2084 − 4 + 2 = 2082;
+    execution-service cũ 3, test ghim key lic.* cũ 37 key: 1) → ròng +2. Tổng: 2084 − 4 + 2 = 2082;
     files: 215 − 1 = 214. ✓
     typecheck root + desktop exit 0; ESLint exit 0; Prettier pass trên
     file đã đổi; Vite build exit 0 (built 7.33s).
