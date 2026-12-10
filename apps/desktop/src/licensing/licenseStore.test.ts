@@ -1,7 +1,13 @@
 /**
- * Test licenseStore desktop — LIC-HARD lát 1 (LIC-12).
+ * Test licenseStore desktop — ADM-HIDE (ADR-0059; LIC-HARD lát 1, LIC-12).
  *
- * ĐỔI KỲ VỌNG SO VỚI GD7 (ghi rõ — không lặng lẽ sửa test):
+ * ĐỔI KỲ VỌNG SO VỚI LIC-HARD LÁT 1 (ghi rõ — không lặng lẽ sửa test):
+ * - ADM-HIDE (D-ADM-01/03): phiên Admin BỎ HẲN — xóa toàn bộ describe
+ *   "createLocalSessionStore — vai trò Admin/User" cùng các import
+ *   SESSION_STORAGE_KEY / loadSessionState / saveSessionState /
+ *   USER_SESSION.
+ * - MỚI (D-ADM-03): migrateLegacyAdminSession() — xóa key phiên Admin
+ *   cũ `goldpulse.session.v1` ở lần chạy đầu tiên, trả true khi đã xóa.
  * - Khóa lưu trữ v2 ("goldpulse.license.v2"): dữ liệu v1 không còn được
  *   đọc (key v1 khai tử, LIC-02). Lưu license đã ký (token) thay cho
  *   plan+hạn rời; key thô không lưu (như cũ).
@@ -12,18 +18,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash, createPrivateKey, sign as nodeSign } from "node:crypto";
 import {
   LICENSE_STORAGE_KEY,
-  SESSION_STORAGE_KEY,
   clearLicenseState,
   createLocalLicenseStore,
   loadLicenseState,
-  loadSessionState,
+  migrateLegacyAdminSession,
   refreshStoredLicense,
   saveLicenseState,
-  saveSessionState,
 } from "./licenseStore.js";
 import {
   NO_LICENSE,
-  USER_SESSION,
   activateSignedLicense,
   base64UrlEncode,
   canonicalLicensePayload,
@@ -211,21 +214,48 @@ describe("refreshStoredLicense — verify lại token đã lưu (LIC-12, LIC-06)
   });
 });
 
-describe("createLocalSessionStore — vai trò Admin/User", () => {
-  it("trống thì về user thường", () => {
-    expect(loadSessionState()).toEqual(USER_SESSION);
+describe("migrateLegacyAdminSession — xóa key phiên Admin cũ một lần (ADM-HIDE, D-ADM-03)", () => {
+  // Tên key legacy (GD7) — test ghi trực tiếp vào localStorage như bản cũ.
+  const LEGACY_KEY = "goldpulse.session.v1";
+
+  it("key admin còn sót → xóa + trả true; gọi lại → false (chỉ hiện thông báo 1 lần)", () => {
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ role: "admin" }));
+    expect(migrateLegacyAdminSession()).toBe(true);
+    expect(localStorage.getItem(LEGACY_KEY)).toBeNull();
+    expect(migrateLegacyAdminSession()).toBe(false);
   });
 
-  it("save/load giữ vai trò admin", () => {
-    saveSessionState({ role: "admin" });
-    expect(loadSessionState()).toEqual({ role: "admin" });
-    expect(localStorage.getItem(SESSION_STORAGE_KEY)).toContain("admin");
-    saveSessionState({ role: "user" });
-    expect(loadSessionState()).toEqual({ role: "user" });
+  it("key user cũ cũng bị xóa (không giữ lén trạng thái phiên nào)", () => {
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ role: "user" }));
+    expect(migrateLegacyAdminSession()).toBe(true);
+    expect(localStorage.getItem(LEGACY_KEY)).toBeNull();
   });
 
-  it("dữ liệu hỏng thì về user, không throw", () => {
-    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ role: "super" }));
-    expect(loadSessionState()).toEqual(USER_SESSION);
+  it("không có key → false, không làm gì", () => {
+    expect(migrateLegacyAdminSession()).toBe(false);
+  });
+
+  it("giá trị hỏng vẫn bị xóa (không để sót key legacy)", () => {
+    localStorage.setItem(LEGACY_KEY, "{khong-phai-json");
+    expect(migrateLegacyAdminSession()).toBe(true);
+    expect(localStorage.getItem(LEGACY_KEY)).toBeNull();
+  });
+
+  it("xóa key phiên không đụng license đã lưu", () => {
+    localStorage.setItem(LEGACY_KEY, JSON.stringify({ role: "admin" }));
+    saveLicenseState({
+      plan: "vip",
+      expiresAtMs: NOW + 1000,
+      status: "active",
+      source: "signed",
+      keyId: "lic-2026-01",
+      machineHash: MID_A,
+      token: testToken(),
+      lastVerifiedAtMs: null,
+      lastSeenMs: NOW,
+    });
+    expect(migrateLegacyAdminSession()).toBe(true);
+    expect(loadLicenseState().plan).toBe("vip");
+    expect(localStorage.getItem(LICENSE_STORAGE_KEY)).not.toBeNull();
   });
 });

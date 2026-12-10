@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { countRunningAlerts, useAppStore } from "./store.js";
 import { useShortcuts } from "./shortcuts.js";
+import { useT } from "./i18n.js";
+import { migrateLegacyAdminSession } from "./licensing/licenseStore.js";
 import { TopBar } from "./components/TopBar.js";
 import { LeftToolbar } from "./components/LeftToolbar.js";
 import { ChartArea } from "./components/ChartArea.js";
@@ -17,6 +19,7 @@ import { useUpdateStore } from "./updater/updateStore.js";
 
 export default function App() {
   useShortcuts();
+  const t = useT();
   const notice = useAppStore((s) => s.notice);
   const noticeKind = useAppStore((s) => s.noticeKind);
   const setNotice = useAppStore((s) => s.setNotice);
@@ -58,6 +61,17 @@ export default function App() {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  // ADM-HIDE (ADR-0059, D-ADM-03): lan chay dau tien cua ban moi, xoa
+  // key phien Admin cu + hien thong bao chuyen doi MOT lan. Ham migrate
+  // tra false khi khong co key (da chuyen doi roi / chua tung bat Admin)
+  // nen effect idempotent — StrictMode goi 2 lan o dev cung chi hien 1 lan.
+  // Chi chay 1 lan khi mo app — khong chay lai khi doi ngon ngu.
+  useEffect(() => {
+    if (migrateLegacyAdminSession()) {
+      setNotice(t("lic.adminRemovedNotice"));
+    }
   }, []);
 
   return (

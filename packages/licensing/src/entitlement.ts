@@ -1,17 +1,16 @@
 /**
- * License + phiên + phân quyền — LIC-HARD lát 1 (ADR-0058; GD7 ADR-0028,
- * theo R3 §6 D2).
+ * License + phân quyền — ADM-HIDE (ADR-0059; LIC-HARD lát 1 ADR-0058;
+ * GD7 ADR-0028).
  *
  * Nguyên tắc (giữ từ GD7):
  * - License hết hạn => rớt về Free. KHÔNG có grace period ngầm: nếu
  *   sau này R1/R3 quyết định có grace thì phải sửa tường minh ở đây
  *   + cập nhật ADR, không được "tự hiểu" là còn dùng được.
- * - Admin bypass cổng LICENSE/thanh toán, CÓ GHI AUDIT — nhưng KHÔNG
- *   bypass cổng an toàn/rủi ro (RiskPolicy, xác nhận lệnh live,
- *   kill switch, paper mặc định). RiskGate là cổng RIÊNG, admin vẫn
- *   phải qua (R3 §6 D2). Trong GD7 chưa có RiskGate (là việc GD8) —
- *   việc này được ghi rõ trong ADR-0028; không được hiểu "admin
- *   allowed ở canUse()" nghĩa là admin được đặt lệnh live tự do.
+ * - ADM-HIDE (D-ADM-01, 10/12/2026): tài khoản Admin ĐÃ BỎ HẲN.
+ *   Không còn khái niệm phiên Admin, không còn đường bypass cổng
+ *   license: `canUse()` chỉ xét license. Mọi tính năng Pro/VIP đều
+ *   cần license đã ký còn hạn. Dữ liệu cũ (cờ `isAdminTest`, cột
+ *   `unlocked_by`) vẫn đọc được ở journal/store — xem D-ADM-04.
  * - `nowMs` luôn được truyền vào tường minh để test được (không đọc
  *   Date.now() ẩn trong logic phân quyền).
  *
@@ -44,7 +43,6 @@ import {
   type FeatureId,
   type Plan,
 } from "./plans.js";
-import { adminBypassEntry, type AdminAuditEntry, type AdminAuditLog } from "./audit.js";
 
 /**
  * Trạng thái license đã lưu.
@@ -86,24 +84,6 @@ export const NO_LICENSE: LicenseState = {
   lastVerifiedAtMs: null,
   lastSeenMs: null,
 } as const;
-
-/** Vai trò của phiên hiện tại. Admin = chủ máy (anh nguyễn). */
-export type SessionRole = "admin" | "user";
-
-/** Phiên làm việc: chỉ mang vai trò, không mang mật khẩu/token. */
-export interface Session {
-  role: SessionRole;
-}
-
-/** Phiên mặc định: người dùng thường. */
-export const USER_SESSION: Session = { role: "user" } as const;
-
-/** Phiên Admin: toàn quyền TÍNH NĂNG, không toàn quyền về rủi ro (R3 D2). */
-export const ADMIN_SESSION: Session = { role: "admin" } as const;
-
-export function isAdmin(session: Session): boolean {
-  return session.role === "admin";
-}
 
 /**
  * Đồng hồ local có đang lùi lại so với mốc tin cậy không (LIC-06).
@@ -173,13 +153,6 @@ export interface Entitlement {
   effectivePlan: Plan;
   /** Gói thấp nhất cần có để dùng tính năng. */
   requiredPlan: Plan;
-  /**
-   * Mục audit khi Admin bypass cổng license (null với user thường và
-   * với Admin dùng tính năng Free). Bên gọi có trách nhiệm ghi mục
-   * này vào AdminAuditLog (xem audit.ts) — canUse() không tự ghi
-   * vào store bền để giữ logic thuần, không side-effect ẩn.
-   */
-  audit: AdminAuditEntry | null;
 }
 
 function formatExpiry(expiresAtMs: number): string {
@@ -195,37 +168,15 @@ function formatExpiry(expiresAtMs: number): string {
  * gọi hàm này (R3 §2 nguyên tắc 1). Đây KHÔNG phải cổng an toàn:
  * lệnh live thật còn phải qua RiskGate + mở khóa live + xác nhận
  * từng lệnh (GD8/GD9) — xem ADR-0028.
- * Thứ tự: Admin bypass (có audit) trước, rồi mới xét license.
- * Chữ ký hàm GIỮ NGUYÊN (LIC-HARD không đổi canUse()).
  *
- * @param auditLog — nếu truyền vào, mục audit của lần bypass Admin
- *   sẽ được ghi ngay vào log đó; không truyền thì bên gọi tự ghi từ
- *   `result.audit`.
+ * ADM-HIDE (D-ADM-01/05): không còn tham số session, không còn
+ * đường bypass Admin — chỉ xét license. License Free / hết hạn /
+ * tạm dừng đều bị khóa tính năng Pro/VIP.
  */
-export function canUse(
-  feature: FeatureId,
-  license: LicenseState,
-  session: Session,
-  nowMs: number,
-  auditLog?: AdminAuditLog,
-): Entitlement {
+export function canUse(feature: FeatureId, license: LicenseState, nowMs: number): Entitlement {
   const required = requiredPlan(feature);
   const effective = effectivePlan(license, nowMs);
   const label = FEATURE_LABELS[feature];
-
-  if (isAdmin(session)) {
-    const audit = adminBypassEntry(feature, nowMs);
-    if (auditLog !== undefined) auditLog.record(audit);
-    return {
-      allowed: true,
-      reason:
-        "Tài khoản Admin — toàn quyền tính năng (bypass license), có ghi audit. " +
-        "Không bypass cổng an toàn/rủi ro (RiskGate, GD8).",
-      effectivePlan: effective,
-      requiredPlan: required,
-      audit,
-    };
-  }
 
   if (planIncludes(effective, feature)) {
     if (required === "free") {
@@ -234,7 +185,6 @@ export function canUse(
         reason: "Tính năng miễn phí — có sẵn trong mọi gói.",
         effectivePlan: effective,
         requiredPlan: required,
-        audit: null,
       };
     }
     return {
@@ -242,7 +192,6 @@ export function canUse(
       reason: `Đã bao gồm trong gói ${PLAN_LABELS[effective]}.`,
       effectivePlan: effective,
       requiredPlan: required,
-      audit: null,
     };
   }
 
@@ -255,7 +204,6 @@ export function canUse(
         `Tính năng "${label}" cần gói ${PLAN_LABELS[required]}.`,
       effectivePlan: effective,
       requiredPlan: required,
-      audit: null,
     };
   }
   if (normalized.status === "expired" && normalized.expiresAtMs !== null) {
@@ -268,7 +216,6 @@ export function canUse(
           `Tính năng "${label}" cần gói ${PLAN_LABELS[required]}.`,
         effectivePlan: effective,
         requiredPlan: required,
-        audit: null,
       };
     }
     return {
@@ -279,7 +226,6 @@ export function canUse(
         `Tính năng "${label}" cần gói ${PLAN_LABELS[required]}.`,
       effectivePlan: effective,
       requiredPlan: required,
-      audit: null,
     };
   }
 
@@ -290,7 +236,6 @@ export function canUse(
       `gói hiện tại: ${PLAN_LABELS[effective]}.`,
     effectivePlan: effective,
     requiredPlan: required,
-    audit: null,
   };
 }
 
@@ -303,15 +248,14 @@ export interface FeatureStatus {
   reason: string;
 }
 
-/** Toàn bộ tính năng kèm trạng thái khóa/mở cho phiên hiện tại. */
+/** Toàn bộ tính năng kèm trạng thái khóa/mở. */
 export function featureStatusList(
   features: readonly FeatureId[],
   license: LicenseState,
-  session: Session,
   nowMs: number,
 ): FeatureStatus[] {
   return features.map((feature) => {
-    const result = canUse(feature, license, session, nowMs);
+    const result = canUse(feature, license, nowMs);
     return {
       feature,
       label: FEATURE_LABELS[feature],
