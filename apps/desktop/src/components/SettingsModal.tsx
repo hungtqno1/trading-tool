@@ -32,22 +32,19 @@ import {
   formatMachineCode,
   featureStatusList,
   type LicenseState,
-  type Session,
 } from "@goldpulse/licensing";
 import {
   clearLicenseState,
   loadLicenseState,
-  loadSessionState,
   refreshStoredLicense,
   saveLicenseState,
-  saveSessionState,
 } from "../licensing/licenseStore.js";
 import { getMachineFingerprint } from "../licensing/machineFingerprint.js";
 import {
-  adminNote,
   formatLicenseSummary,
   formatShortKeyMessage,
   formatVerifyMessage,
+  licenseTestNote,
 } from "../licensing/licenseUi.js";
 
 /**
@@ -88,8 +85,8 @@ export function SettingsModal() {
   const [checking, setChecking] = useState<string | null>(null);
   const [results, setResults] = useState<Partial<Record<string, ConnectionCheckResult>>>({});
   // Gói & License — LIC-HARD lát 1 (ADR-0058): license đã ký, KHÔNG lưu key thô.
+  // ADM-HIDE (ADR-0059): tài khoản Admin đã bỏ hẳn — không còn session/toggle.
   const [license, setLicense] = useState<LicenseState | null>(null);
-  const [session, setSession] = useState<Session | null>(null);
   const [licenseInput, setLicenseInput] = useState("");
   const [licenseMsg, setLicenseMsg] = useState<string | null>(null);
   const [machineHash, setMachineHash] = useState<string | null>(null);
@@ -123,7 +120,6 @@ export function SettingsModal() {
       await refresh();
     })();
     setLicense(loadLicenseState());
-    setSession(loadSessionState());
     setLicenseMsg(null);
     setLicenseInput("");
     // LIC-HARD lát 1: verify lại license đã lưu + đọc mã máy để kích hoạt.
@@ -285,16 +281,6 @@ export function SettingsModal() {
     setLicenseMsg(t("lic.machineDeactivated"));
   }
 
-  function handleToggleAdmin(): void {
-    const next: Session = { role: session?.role === "admin" ? "user" : "admin" };
-    saveSessionState(next);
-    setSession(next);
-    setLicenseMsg(
-      next.role === "admin"
-        ? "Đã bật tài khoản Admin — toàn quyền, không bị giới hạn bởi license."
-        : "Đã tắt tài khoản Admin — về tài khoản thường.",
-    );
-  }
   // ---- /Gói & License ----
 
   return (
@@ -436,17 +422,18 @@ export function SettingsModal() {
               );
             })}
           </div>
-          {/* Goi & License (LIC-HARD lat 1, ADR-0058): license da ky Ed25519 + tai khoan Admin local.
-              Key tho KHONG luu ben; Admin la cong tac local cua chu may, chua
-              phai he thong dang nhap server. */}
+          {/* Goi & License (LIC-HARD lat 1, ADR-0058): license da ky Ed25519.
+              Key tho KHONG luu ben. ADM-HIDE (ADR-0059): tai khoan Admin
+              da bo han — khong con nut/badge Admin; chu may dung license
+              VIP test de kiem tra toan bo tinh nang. */}
           <div className="gp-modal-section">
             <strong>{t("lic.sectionTitle")}</strong>
-            {license !== null && session !== null && (
+            {license !== null && (
               <>
                 <p className="gp-modal-note">
                   {formatLicenseSummary(license, Date.now(), language)}
                 </p>
-                <p className="gp-modal-note">{adminNote(session)}</p>
+                <p className="gp-modal-note">{licenseTestNote(language)}</p>
                 <div className="gp-settings-row">
                   <span>
                     {machineLoading
@@ -490,20 +477,10 @@ export function SettingsModal() {
                 {licenseMsg !== null && (
                   <span className="gp-settings-result--ok">{licenseMsg}</span>
                 )}
-                <div className="gp-settings-row">
-                  <button disabled={demo} onClick={handleToggleAdmin}>
-                    {session.role === "admin"
-                      ? "Tắt tài khoản Admin (về User)"
-                      : "Bật tài khoản Admin"}
-                  </button>
-                  {session.role === "admin" && (
-                    <span className="gp-settings-result--ok">ADMIN — toàn quyền</span>
-                  )}
-                </div>
                 <p className="gp-modal-note">{t("lic.slice1Note")}</p>
                 <div className="gp-settings-group">
                   <strong>Tính năng theo gói</strong>
-                  {featureStatusList(ALL_FEATURES, license, session, Date.now()).map((s) => (
+                  {featureStatusList(ALL_FEATURES, license, Date.now()).map((s) => (
                     <div key={s.feature} className="gp-settings-field">
                       <span>
                         {s.allowed ? "[Mở] " : "[Khóa] "}

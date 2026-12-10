@@ -126,7 +126,7 @@ import {
 } from "./execution-service.js";
 import type { AlertConfirmOutcome, ExecutionServiceDeps } from "./execution-service.js";
 import { bindExecutionService, useExecutionStore } from "./executionStore.js";
-import { loadLicenseState, loadSessionState } from "../licensing/licenseStore.js";
+import { loadLicenseState } from "../licensing/licenseStore.js";
 import { createTauriFetch } from "../settings/tauriHttp.js";
 import { LocalTransport } from "@goldpulse/providers/src/mt5/local-transport.js";
 import { Mt5LiveService } from "./mt5-live.js";
@@ -1021,7 +1021,7 @@ class Engine implements EngineHandle {
 
   /**
    * Tao ExecutionService GD8 (1 lan, sau khi storage mo xong).
-   * FeatureGate doc license/session TUOI moi lan confirm (khong cache);
+   * FeatureGate doc license TUOI moi lan confirm (khong cache);
    * tin high-impact qua FxMacroData (keyless) bang Tauri http_fetch khi
    * chay desktop, fetch thuong khi chay web; loi mang -> fail-open.
    */
@@ -1032,7 +1032,6 @@ class Engine implements EngineHandle {
       store: storage.execution,
       killSwitchStore: storage.killSwitchStore,
       getLicense: () => loadLicenseState(),
-      getSession: () => loadSessionState(),
       getLastPrice: (symbol) => this.lastTickPrice.get(symbol) ?? this.lastM1Close(symbol),
       getAtr14: (symbol, tfMin) => this.indicatorSnapshot(symbol, tfMin)?.atr14 ?? null,
       // V11-1 (D-9): truyen gio hien tai (live = clock, demo = gio mo phong)
@@ -1110,7 +1109,6 @@ class Engine implements EngineHandle {
         return invoke(cmd, args);
       },
       isKillSwitchOn: () => this.killSwitchOn,
-      getSessionRole: () => loadSessionState().role,
       onSnapshot: () => {
         const s = this.mt5LiveService;
         if (s === null) return;
@@ -1530,12 +1528,11 @@ class Engine implements EngineHandle {
    * pro-execution/pro-full o v2.0 GĐ1 (Q2) thi thay bang feature
    * decision rieng. Day la phep doc quyen chi hien thi/cuong che
    * (khong phai hanh dong dat lenh) nen khong ghi audit; cong rui ro
-   * van ap dung cho ca admin (GD7: admin bypass license, khong
-   * bypass cong rui ro/an toan).
+   * van ap dung cho moi nguoi dung.
    */
   private isProFull(): boolean {
     try {
-      return canUse("scanner.realtime", loadLicenseState(), loadSessionState(), Date.now()).allowed;
+      return canUse("scanner.realtime", loadLicenseState(), Date.now()).allowed;
     } catch {
       return false;
     }

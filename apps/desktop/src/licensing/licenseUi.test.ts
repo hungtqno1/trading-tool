@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  adminNote,
   formatLicenseDate,
   formatLicenseSummary,
   formatShortKeyMessage,
   formatVerifyMessage,
+  licenseTestNote,
 } from "./licenseUi.js";
 import { STRINGS } from "../i18n.js";
 import {
@@ -203,9 +203,13 @@ describe("key lic.* du vi+en (R5 §4A, tien le PR #50: key ai.* du vi+en)", () =
     "lic.planExpires",
     "lic.planActive",
     "lic.sectionTitle",
+    // ADM-HIDE (ADR-0059): 2 key moi — thong bao chuyen doi + ghi chu
+    // thay adminNote (vi theo Phu luc thiet ke, en theo ban nhap R5).
+    "lic.adminRemovedNotice",
+    "lic.noAdminNote",
   ];
-  it("du 37 key vi+en, khong key nao rong", () => {
-    expect(KEYS).toHaveLength(37);
+  it("du 39 key vi+en, khong key nao rong", () => {
+    expect(KEYS).toHaveLength(39);
     for (const key of KEYS) {
       expect(STRINGS.vi[key], `thieu vi: ${key}`).toBeTruthy();
       expect(STRINGS.en[key], `thieu en: ${key}`).toBeTruthy();
@@ -442,17 +446,40 @@ describe("formatShortKeyMessage", () => {
   });
 });
 
-describe("adminNote", () => {
-  it("admin → ghi rõ toàn quyền + local, chưa phải đăng nhập server", () => {
-    const text = adminNote({ role: "admin" });
-    expect(text).toContain("ADMIN");
-    expect(text).toContain("toàn quyền");
-    expect(text).toContain("local");
+describe("licenseTestNote — ghi chú thay adminNote (ADM-HIDE, D-ADM-01/07)", () => {
+  it("vi: nguyên văn Phụ lục thiết kế — không còn Admin, dùng license VIP test", () => {
+    expect(licenseTestNote("vi")).toBe(
+      "Không có tài khoản Admin trong bản này. Chủ máy dùng license VIP test để kiểm tra toàn bộ tính năng.",
+    );
   });
 
-  it("user thường → ghi rõ Pro/VIP bị khóa theo license", () => {
-    const text = adminNote({ role: "user" });
-    expect(text).toContain("khóa");
-    expect(text).toContain("Admin");
+  it("en: nguyên văn bản nháp R5 (O-ADM-3)", () => {
+    expect(licenseTestNote("en")).toBe(
+      "There is no Admin account in this version. The machine owner uses a VIP test license to check all features.",
+    );
+  });
+
+  it("không quảng cáo nút Admin (bản user của adminNote cũ đã biến mất)", () => {
+    expect(licenseTestNote("vi")).not.toContain("Bật tài khoản Admin");
+    expect(licenseTestNote("en")).not.toContain("Enable the Admin account");
+  });
+
+  it("thông báo chuyển đổi vi+en khớp nguyên văn (key lic.adminRemovedNotice)", () => {
+    expect(STRINGS["vi"]["lic.adminRemovedNotice"]).toBe(
+      "Tài khoản Admin đã được gỡ ở bản này. Để dùng đủ tính năng, kích hoạt license VIP test do chính bạn phát hành (mục Gói & License).",
+    );
+    expect(STRINGS["en"]["lic.adminRemovedNotice"]).toBe(
+      "The Admin account has been removed in this version. To use all features, activate a VIP test license issued by yourself (in the Plan & License section).",
+    );
+  });
+
+  it("từ cấm D-LIC-10: không chuỗi i18n nào ghi 'không thể crack / bẻ khóa / uncrackable'", () => {
+    for (const lang of ["vi", "en"] as const) {
+      for (const [key, value] of Object.entries(STRINGS[lang])) {
+        expect(value, `key ${key} (${lang})`).not.toMatch(
+          /không thể crack|không thể bẻ khóa|uncrackable/i,
+        );
+      }
+    }
   });
 });

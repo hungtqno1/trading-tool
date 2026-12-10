@@ -264,6 +264,13 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "lic.planExpires": "Gói {plan} — hết hạn {date}.",
     "lic.planActive": "Gói {plan}.",
     "lic.sectionTitle": "Gói & License (Pro/VIP)",
+    // ADM-HIDE (ADR-0059, D-ADM-01/03): Admin bỏ hẳn — thông báo chuyển
+    // đổi hiện 1 lần sau nâng cấp + ghi chú thay adminNote. Câu chữ
+    // vi theo Phụ lục thiết kế, en theo bản nháp R5 (O-ADM-3).
+    "lic.adminRemovedNotice":
+      "Tài khoản Admin đã được gỡ ở bản này. Để dùng đủ tính năng, kích hoạt license VIP test do chính bạn phát hành (mục Gói & License).",
+    "lic.noAdminNote":
+      "Không có tài khoản Admin trong bản này. Chủ máy dùng license VIP test để kiểm tra toàn bộ tính năng.",
     "decision.assumptions": "Chi phí đã tính",
     "decision.spreadNotAdded": "không cộng spread (không có dữ liệu spread)",
     "decision.planFallback":
@@ -1141,6 +1148,13 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "lic.planExpires": "{plan} plan — expires {date}.",
     "lic.planActive": "{plan} plan.",
     "lic.sectionTitle": "Plan & License (Pro/VIP)",
+    // ADM-HIDE (ADR-0059, D-ADM-01/03): Admin removed — one-time
+    // migration notice + note replacing adminNote. EN verbatim from
+    // R5's draft (design Appendix, O-ADM-3).
+    "lic.adminRemovedNotice":
+      "The Admin account has been removed in this version. To use all features, activate a VIP test license issued by yourself (in the Plan & License section).",
+    "lic.noAdminNote":
+      "There is no Admin account in this version. The machine owner uses a VIP test license to check all features.",
     "decision.assumptions": "Costs included",
     "decision.spreadNotAdded": "no spread added (no spread data)",
     "decision.planFallback": "The plan uses ATR fallback levels (no nearby order-block zone).",

@@ -16,7 +16,6 @@ import {
   normalizeLicense,
   type ActivationResult,
   type LicenseState,
-  type Session,
   type SignedActivationResult,
   type VerifyCode,
 } from "@goldpulse/licensing";
@@ -147,17 +146,16 @@ export function formatShortKeyMessage(
   }
 }
 
-/** Ghi chú Admin hiển thị ở màn Gói & License. */
-export function adminNote(session: Session): string {
-  if (session.role === "admin") {
-    return (
-      "ADMIN — toàn quyền tính năng (bypass license, có ghi audit), " +
-      "không bypass cổng an toàn/rủi ro (RiskGate, GD8). Đây là tài khoản " +
-      "local của chủ máy, chưa phải hệ thống đăng nhập server (xem ADR-0028)."
-    );
-  }
-  return (
-    "Tài khoản thường: tính năng Pro/VIP bị khóa theo license. " +
-    "Chủ máy bật tài khoản Admin để thử toàn bộ tính năng."
+/**
+ * Ghi chú thay adminNote ở màn Gói & License — ADM-HIDE (ADR-0059,
+ * D-ADM-01): không còn tài khoản Admin trong bản này; chủ máy dùng
+ * license VIP test tự phát hành để kiểm tra toàn bộ tính năng.
+ * Câu chữ vi+en theo Phụ lục thiết kế (R5 chốt — O-ADM-3).
+ */
+export function licenseTestNote(lang: Language): string {
+  return lic(
+    lang,
+    "lic.noAdminNote",
+    "Không có tài khoản Admin trong bản này. Chủ máy dùng license VIP test để kiểm tra toàn bộ tính năng.",
   );
 }

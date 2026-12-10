@@ -32,7 +32,7 @@ import {
   type BacktestWorkerResponse,
 } from "../engine/backtest-worker-handler.js";
 import { canUse } from "@goldpulse/licensing";
-import { loadLicenseState, loadSessionState } from "../licensing/licenseStore.js";
+import { loadLicenseState } from "../licensing/licenseStore.js";
 
 /**
  * Man chay backtest — FR-18 / Giai doan 5 (doc muc 9, man hinh 6) +
@@ -354,7 +354,7 @@ export function BacktestPanel() {
   // Execution khong gom). Chi ap cho du lieu live/SQLite; du lieu
   // demo/mau luon chay duoc (Free).
   const realBacktestGate = useMemo(
-    () => canUse("backtest.live", loadLicenseState(), loadSessionState(), Date.now()),
+    () => canUse("backtest.live", loadLicenseState(), Date.now()),
     [],
   );
 
