@@ -724,15 +724,19 @@ fn write_session_file(path: &PathBuf, token: &str, port: u16) -> Result<(), Stri
 }
 
 /// Resolve the bundled EA file (Tauri resource, declared in
-/// `tauri.conf.json` bundle.resources). The declared path
-/// `../../mt5-ea/GoldPulseBridge.mq5` may land flat
-/// (`GoldPulseBridge.mq5`) or nested (`mt5-ea/...`) in the resource
-/// dir depending on the bundler — try both, and FAIL LOUDLY if
-/// neither exists (a wrong resource path must not fail silently).
+/// `tauri.conf.json` bundle.resources). The declared path is
+/// `../../../mt5-ea/GoldPulseBridge.mq5`; Tauri v2 packages each
+/// `..` segment as `_up_`, so the file lands at
+/// `_up_/_up_/_up_/mt5-ea/GoldPulseBridge.mq5` in the resource dir.
+/// Keep the flat (`GoldPulseBridge.mq5`) and nested (`mt5-ea/...`)
+/// candidates too, in case another bundler layout is used — try all,
+/// and FAIL LOUDLY if none exists (a wrong resource path must not
+/// fail silently).
 fn ea_resource_path(app: &AppHandle) -> Result<PathBuf, String> {
     let candidates = [
         MT5_EA_FILE_NAME.to_string(),
         format!("mt5-ea/{MT5_EA_FILE_NAME}"),
+        format!("_up_/_up_/_up_/mt5-ea/{MT5_EA_FILE_NAME}"),
     ];
     for name in &candidates {
         if let Ok(p) = app.path().resolve(name, BaseDirectory::Resource) {

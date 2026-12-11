@@ -89,7 +89,7 @@ export function Mt5SettingsSection() {
       await fn();
       if (okMsg !== undefined) setNotice(okMsg);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Lỗi không rõ");
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
