@@ -131,155 +131,157 @@ export function ConfirmOrderDialog() {
         <h2>
           {isLive ? tx(t, "mt5.confirmTitleLive", "Xác nhận lệnh Live") : "Xác nhận lệnh Paper"}
         </h2>
-        <p>
-          {isLive ? (
-            <strong className="gp-text-live">LIVE — LỆNH THẬT</strong>
-          ) : (
-            <strong>PAPER — GIẢ LẬP</strong>
-          )}
-          {/* V11-3b (D-37): gia khop tu du lieu demo — ghi nhan DEMO (spec §2.6). */}
-          {pendingConfirm.demo && (
-            <strong> • {tx(t, "execution.demoFill", "DEMO — dữ liệu mẫu")}</strong>
-          )}{" "}
-          • Còn <strong>{remaining}s</strong> để xác nhận
-        </p>
-        <div className="gp-alert-row">
-          <span>
-            Mã: <strong>{intent.symbol}</strong>
-          </span>
-          <span>
-            Hướng: <strong>{sideLabel(intent.side, language)}</strong>
-          </span>
-          <span>
-            Khung: <strong>{pendingConfirm.timeframe}</strong>
-          </span>
-        </div>
-        <p className="gp-alert-note">
-          Quy tắc: {pendingConfirm.ruleName} • Tài khoản: {pendingConfirm.accountLabel}
-        </p>
-        <div className="gp-alert-row">
-          <span>
-            Giá vào: <strong>{formatPrice(intent.entryPrice)}</strong>
-          </span>
-          <span>
-            Lot: <strong>{intent.lot !== null ? intent.lot : "—"}</strong>
-          </span>
-        </div>
-        <p className="gp-alert-note">
-          {isLive
-            ? tx(t, "mt5.confirmLiveNote", "Lệnh THẬT — gửi tới tài khoản MT5 demo.")
-            : "Giá khớp mô phỏng có thể lệch so với giá hiển thị."}
-        </p>
-        <div className="gp-alert-section">Cách tính lot</div>
-        <p className="gp-alert-note">
-          lot = equity × riskPct / rủi ro trên 1 lot — equity {formatUsd(pendingConfirm.equity)} •
-          riskPct {intent.riskPct !== null ? `${(intent.riskPct * 100).toFixed(2)}%` : "—"} • rủi ro
-          trên 1 lot {riskPer1Lot !== null ? formatUsd(riskPer1Lot) : "—"}
-        </p>
-        <div className="gp-alert-row">
-          <span>
-            SL:{" "}
-            <strong>
-              {formatPrice(effectiveSl)}
-              {slDistance !== null ? ` (${formatUsd(slDistance)})` : ""}
-            </strong>
-          </span>
-          <span>
-            TP:{" "}
-            <strong>
-              {formatPrice(effectiveTp)}
-              {tpDistance !== null ? ` (${formatUsd(tpDistance)})` : ""}
-            </strong>
-          </span>
-          <span>
-            R:R: <strong>{rr ?? "—"}</strong>
-          </span>
-        </div>
-        <div className="gp-alert-row">
-          <span>
-            Rủi ro lệnh:{" "}
-            <strong>
-              {formatUsd(intent.riskAmount)}
-              {intent.riskPct !== null ? ` (${(intent.riskPct * 100).toFixed(2)}% equity)` : ""}
-            </strong>
-          </span>
-          <span>
-            Ký quỹ ước tính:{" "}
-            <strong>
-              {pendingConfirm.estimatedMargin !== null
-                ? formatUsd(pendingConfirm.estimatedMargin)
-                : "—"}
-            </strong>{" "}
-            {pendingConfirm.marginLeverage !== null
-              ? isLive
-                ? `(đòn bẩy 1:${pendingConfirm.marginLeverage})`
-                : `(đòn bẩy 1:${pendingConfirm.marginLeverage}, mô phỏng)`
-              : "(chưa ước tính được)"}
-          </span>
-        </div>
-        <p className="gp-alert-note">
-          Lỗ trong ngày: {formatUsd(pendingConfirm.dailyLossUsed)} /{" "}
-          {formatUsd(pendingConfirm.dailyLossLimit)} (giới hạn)
-        </p>
-        {pendingConfirm.checks.length > 0 && (
-          <div className="gp-alert-section">Kiểm tra RiskGate đã qua</div>
-        )}
-        {pendingConfirm.checks.map((check) => (
-          <p key={check} className="gp-alert-note">
-            ✓ {check}
+        <div className="gp-alert-body">
+          <p>
+            {isLive ? (
+              <strong className="gp-text-live">LIVE — LỆNH THẬT</strong>
+            ) : (
+              <strong>PAPER — GIẢ LẬP</strong>
+            )}
+            {/* V11-3b (D-37): gia khop tu du lieu demo — ghi nhan DEMO (spec §2.6). */}
+            {pendingConfirm.demo && (
+              <strong> • {tx(t, "execution.demoFill", "DEMO — dữ liệu mẫu")}</strong>
+            )}{" "}
+            • Còn <strong>{remaining}s</strong> để xác nhận
           </p>
-        ))}
-        <p className="gp-alert-note">
-          Magic: {GOLD_PULSE_MAGIC} • Mã lệnh: {shortOrderId(intent.id)} • Tạo lúc:{" "}
-          {formatDateTime(intent.createdAt)}
-        </p>
-        {needsManualSl && (
-          <>
-            <p className="gp-alert-note">
-              Chưa có Stop Loss (ATR chưa đủ dữ liệu để gợi ý) — nhập SL tay bắt buộc.
+          <div className="gp-alert-row">
+            <span>
+              Mã: <strong>{intent.symbol}</strong>
+            </span>
+            <span>
+              Hướng: <strong>{sideLabel(intent.side, language)}</strong>
+            </span>
+            <span>
+              Khung: <strong>{pendingConfirm.timeframe}</strong>
+            </span>
+          </div>
+          <p className="gp-alert-note">
+            Quy tắc: {pendingConfirm.ruleName} • Tài khoản: {pendingConfirm.accountLabel}
+          </p>
+          <div className="gp-alert-row">
+            <span>
+              Giá vào: <strong>{formatPrice(intent.entryPrice)}</strong>
+            </span>
+            <span>
+              Lot: <strong>{intent.lot !== null ? intent.lot : "—"}</strong>
+            </span>
+          </div>
+          <p className="gp-alert-note">
+            {isLive
+              ? tx(t, "mt5.confirmLiveNote", "Lệnh THẬT — gửi tới tài khoản MT5 demo.")
+              : "Giá khớp mô phỏng có thể lệch so với giá hiển thị."}
+          </p>
+          <div className="gp-alert-section">Cách tính lot</div>
+          <p className="gp-alert-note">
+            lot = equity × riskPct / rủi ro trên 1 lot — equity {formatUsd(pendingConfirm.equity)} •
+            riskPct {intent.riskPct !== null ? `${(intent.riskPct * 100).toFixed(2)}%` : "—"} • rủi
+            ro trên 1 lot {riskPer1Lot !== null ? formatUsd(riskPer1Lot) : "—"}
+          </p>
+          <div className="gp-alert-row">
+            <span>
+              SL:{" "}
+              <strong>
+                {formatPrice(effectiveSl)}
+                {slDistance !== null ? ` (${formatUsd(slDistance)})` : ""}
+              </strong>
+            </span>
+            <span>
+              TP:{" "}
+              <strong>
+                {formatPrice(effectiveTp)}
+                {tpDistance !== null ? ` (${formatUsd(tpDistance)})` : ""}
+              </strong>
+            </span>
+            <span>
+              R:R: <strong>{rr ?? "—"}</strong>
+            </span>
+          </div>
+          <div className="gp-alert-row">
+            <span>
+              Rủi ro lệnh:{" "}
+              <strong>
+                {formatUsd(intent.riskAmount)}
+                {intent.riskPct !== null ? ` (${(intent.riskPct * 100).toFixed(2)}% equity)` : ""}
+              </strong>
+            </span>
+            <span>
+              Ký quỹ ước tính:{" "}
+              <strong>
+                {pendingConfirm.estimatedMargin !== null
+                  ? formatUsd(pendingConfirm.estimatedMargin)
+                  : "—"}
+              </strong>{" "}
+              {pendingConfirm.marginLeverage !== null
+                ? isLive
+                  ? `(đòn bẩy 1:${pendingConfirm.marginLeverage})`
+                  : `(đòn bẩy 1:${pendingConfirm.marginLeverage}, mô phỏng)`
+                : "(chưa ước tính được)"}
+            </span>
+          </div>
+          <p className="gp-alert-note">
+            Lỗ trong ngày: {formatUsd(pendingConfirm.dailyLossUsed)} /{" "}
+            {formatUsd(pendingConfirm.dailyLossLimit)} (giới hạn)
+          </p>
+          {pendingConfirm.checks.length > 0 && (
+            <div className="gp-alert-section">Kiểm tra RiskGate đã qua</div>
+          )}
+          {pendingConfirm.checks.map((check) => (
+            <p key={check} className="gp-alert-note">
+              ✓ {check}
             </p>
-            {pendingConfirm.slSuggestion !== null && (
+          ))}
+          <p className="gp-alert-note">
+            Magic: {GOLD_PULSE_MAGIC} • Mã lệnh: {shortOrderId(intent.id)} • Tạo lúc:{" "}
+            {formatDateTime(intent.createdAt)}
+          </p>
+          {needsManualSl && (
+            <>
               <p className="gp-alert-note">
-                Gợi ý: SL {formatPrice(pendingConfirm.slSuggestion.stopLoss)} • TP{" "}
-                {formatPrice(pendingConfirm.slSuggestion.takeProfit)}
+                Chưa có Stop Loss (ATR chưa đủ dữ liệu để gợi ý) — nhập SL tay bắt buộc.
               </p>
-            )}
-            <div className="gp-alert-row">
-              <label className="gp-alert-field">
-                Stop Loss (bắt buộc, &gt; 0)
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step="any"
-                  value={slInput}
-                  onChange={(e) => setSlInput(e.target.value)}
-                  placeholder="Nhập giá SL"
-                />
-              </label>
-              <label className="gp-alert-field">
-                Take Profit (tùy chọn)
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step="any"
-                  value={tpInput}
-                  onChange={(e) => setTpInput(e.target.value)}
-                  placeholder="Nhập giá TP (không bắt buộc)"
-                />
-              </label>
-            </div>
-            {needsManualSl && slInput !== "" && !manualSlValid && (
-              <p className="gp-alert-error">Stop Loss phải là số &gt; 0.</p>
-            )}
-            {tpInput !== "" && !manualTpValid && (
-              <p className="gp-alert-error">Take Profit (nếu nhập) phải là số &gt; 0.</p>
-            )}
-          </>
-        )}
-        {error !== null && <p className="gp-alert-error">{error}</p>}
-        <p className="gp-disclaimer">{tx(t, "disclaimer", "Không phải khuyến nghị đầu tư.")}</p>
+              {pendingConfirm.slSuggestion !== null && (
+                <p className="gp-alert-note">
+                  Gợi ý: SL {formatPrice(pendingConfirm.slSuggestion.stopLoss)} • TP{" "}
+                  {formatPrice(pendingConfirm.slSuggestion.takeProfit)}
+                </p>
+              )}
+              <div className="gp-alert-row">
+                <label className="gp-alert-field">
+                  Stop Loss (bắt buộc, &gt; 0)
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="any"
+                    value={slInput}
+                    onChange={(e) => setSlInput(e.target.value)}
+                    placeholder="Nhập giá SL"
+                  />
+                </label>
+                <label className="gp-alert-field">
+                  Take Profit (tùy chọn)
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="any"
+                    value={tpInput}
+                    onChange={(e) => setTpInput(e.target.value)}
+                    placeholder="Nhập giá TP (không bắt buộc)"
+                  />
+                </label>
+              </div>
+              {needsManualSl && slInput !== "" && !manualSlValid && (
+                <p className="gp-alert-error">Stop Loss phải là số &gt; 0.</p>
+              )}
+              {tpInput !== "" && !manualTpValid && (
+                <p className="gp-alert-error">Take Profit (nếu nhập) phải là số &gt; 0.</p>
+              )}
+            </>
+          )}
+          {error !== null && <p className="gp-alert-error">{error}</p>}
+          <p className="gp-disclaimer">{tx(t, "disclaimer", "Không phải khuyến nghị đầu tư.")}</p>
+        </div>
         <div className="gp-alert-actions">
           <button
             className="gp-btn-confirm"
