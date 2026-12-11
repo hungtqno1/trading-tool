@@ -101,12 +101,20 @@ export class GoldApiProvider implements IMarketDataProvider {
     return this.metals[s] ?? { metal: s.slice(0, 3), currency: s.slice(3) };
   }
 
-  /** Lay key tu store; null/rong thi throw loi ro rang, KHONG kem key. */
+  /**
+   * Lay key tu store; null/rong thi throw loi ro rang, KHONG kem key.
+   * Doc lai store moi lan fetch (khong dung cache) de key vua doi o
+   * Cai dat co hieu luc ngay cho doi chieu spot (SRC-MAP lat 2);
+   * cachedKey chi de subscribe() kiem tra da connect() chua.
+   */
   private async getKey(): Promise<string> {
-    if (this.cachedKey !== null) return this.cachedKey;
-    if (this.apiKeyStore === null) throw new Error(MISSING_KEY_MESSAGE);
+    if (this.apiKeyStore === null) {
+      if (this.cachedKey !== null) return this.cachedKey;
+      throw new Error(MISSING_KEY_MESSAGE);
+    }
     const key = await this.apiKeyStore.getKey(this.id);
     if (key === null || key.trim() === "") throw new Error(MISSING_KEY_MESSAGE);
+    this.cachedKey = key;
     return key;
   }
 
@@ -126,12 +134,29 @@ export class GoldApiProvider implements IMarketDataProvider {
     }
   }
 
+  /**
+   * Gia spot 1 symbol cho doi chieu nguon (SRC-MAP lat 2, R3 §3.3):
+   * be mat nho nhat tren fetchPrice, khong doi interface provider.
+   * Throw khi thieu key / loi mang / 429 — driver tu suy giam.
+   */
+  async fetchSpot(symbol: string): Promise<{ price: number; ts: number }> {
+    return this.fetchPrice(symbol);
+  }
+
   /** Gia spot 1 symbol: { price, ts (ms) }. timestamp API tra giay. */
   private async fetchPrice(symbol: string): Promise<{ price: number; ts: number }> {
     const key = await this.getKey();
     const { metal, currency } = this.toMetal(symbol);
     const url = `${this.restBase}/price/${encodeURIComponent(metal)}/${encodeURIComponent(currency)}`;
-    const data = await fetchJson(this.fetchImpl, url, { headers: { "X-API-Key": key } });
+    // retries: 0 — ngan sach Free 100 request/gio (SRC-MAP lat 2);
+    // loi/429 thi driver an dong doi chieu va cho ky poll sau, khong
+    // thu lai ngay de khong vuot han muc nha cung cap.
+    const data = await fetchJson(
+      this.fetchImpl,
+      url,
+      { headers: { "X-API-Key": key } },
+      { retries: 0 },
+    );
     const obj = data as { price?: unknown; timestamp?: unknown } | null;
     const price = Number(obj?.price);
     const tsSec = Number(obj?.timestamp);

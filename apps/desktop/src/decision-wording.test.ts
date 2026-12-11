@@ -442,6 +442,7 @@ describe("decision wording guard (V11-4b §10)", () => {
       openPositionsSameDirection: 0,
       contractSpec: { present: false, source: null, verifiedByUser: false },
       macro: null,
+      spotCheck: null,
       conditionAlerts: [],
     };
     for (const language of ["vi", "en"] as const) {

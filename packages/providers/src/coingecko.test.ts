@@ -224,4 +224,45 @@ describe("CoinGeckoProvider — history HTF (V11-1b §2.2: bucket theo khung, 1 
     expect(urls).toHaveLength(1);
     expect(h4).toEqual([{ ts: B4h, o: 67000, h: 67200, l: 67000, c: 67050, v: 0.5, closed: true }]);
   });
+
+  it("fetchSpot (lat 2): 1 request cho BTC+ETH, lay usd_24h_change, header Demo key", async () => {
+    const seen: { url: string; init?: RequestInit }[] = [];
+    const fetchImpl = async (url: string, init?: RequestInit) => {
+      seen.push({ url, init });
+      return jsonResponse(200, {
+        bitcoin: { usd: 97000, usd_24h_change: 1.25, last_updated_at: 1_700_000_000 },
+        ethereum: { usd: 3400, last_updated_at: 1_700_000_000 },
+      });
+    };
+    const p = makeProvider({ fetchImpl });
+    const out = await p.fetchSpot(["BTCUSDT", "ETHUSDT"]);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.url).toContain("/simple/price?ids=bitcoin%2Cethereum");
+    expect(seen[0]?.url).toContain("include_24hr_change=true");
+    expect((seen[0]?.init?.headers as Record<string, string>)["x-cg-demo-api-key"]).toBe(TEST_KEY);
+    expect(out["BTCUSDT"]).toEqual({ price: 97000, ts: 1_700_000_000_000, change24hPct: 1.25 });
+    // API khong tra usd_24h_change -> null, khong bia so.
+    expect(out["ETHUSDT"]?.change24hPct).toBeNull();
+  });
+
+  it("fetchSpot keyless: khong header key, van chay; 429 khong retry", async () => {
+    const seen: { init?: RequestInit }[] = [];
+    let status = 200;
+    const fetchImpl = async (_url: string, init?: RequestInit) => {
+      seen.push({ init });
+      return status === 200
+        ? jsonResponse(200, { bitcoin: { usd: 97000, usd_24h_change: -0.5, last_updated_at: 1 } })
+        : jsonResponse(429, {}, "60");
+    };
+    const p = makeProvider({ store: null, fetchImpl });
+    const out = await p.fetchSpot(["BTCUSDT"]);
+    expect(out["BTCUSDT"]?.price).toBe(97000);
+    expect(seen[0]?.init?.headers).toEqual({});
+    status = 429;
+    await expect(p.fetchSpot(["BTCUSDT"])).rejects.toMatchObject({
+      name: "HttpError",
+      status: 429,
+    });
+    expect(seen).toHaveLength(2);
+  });
 });

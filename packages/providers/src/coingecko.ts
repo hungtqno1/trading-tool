@@ -103,9 +103,12 @@ export class CoinGeckoProvider implements IMarketDataProvider {
     return this.coinIds[symbol.toUpperCase()] ?? symbol.toUpperCase().toLowerCase();
   }
 
-  /** Key Demo la optional: khong co store / khong co key thi chay keyless. */
+  /**
+   * Key Demo la optional: khong co store / khong co key thi chay
+   * keyless. Doc lai store moi lan fetch de key vua luu o Cai dat
+   * (keyless -> co key) co hieu luc ngay cho doi chieu (lat 2).
+   */
   private async getKeyOptional(): Promise<string | null> {
-    if (this.cachedKey !== undefined) return this.cachedKey;
     if (this.apiKeyStore === null) {
       this.cachedKey = null;
       return null;
@@ -150,25 +153,51 @@ export class CoinGeckoProvider implements IMarketDataProvider {
     return entry.ts;
   }
 
+  /**
+   * Gia spot + thay doi 24 gio cho doi chieu nguon (SRC-MAP lat 2,
+   * R3 §3.4): 1 request /simple/price cho tat ca symbol truyen vao.
+   * Be mat nho nhat tren fetchSimplePrice, khong doi interface
+   * provider. Throw khi loi mang / 429 — driver tu suy giam.
+   * change24hPct null khi API khong tra usd_24h_change (khong bia).
+   */
+  async fetchSpot(
+    symbols: string[],
+  ): Promise<Record<string, { price: number; ts: number; change24hPct: number | null }>> {
+    return this.fetchSimplePrice(symbols);
+  }
+
   private async fetchSimplePrice(
     symbols: string[],
-  ): Promise<Record<string, { price: number; ts: number }>> {
+  ): Promise<Record<string, { price: number; ts: number; change24hPct: number | null }>> {
     const ids = symbols.map((s) => this.toCoinId(s)).join(",");
     const url =
       `${this.restBase}/simple/price?ids=${encodeURIComponent(ids)}` +
       `&vs_currencies=usd&include_24hr_change=true&include_last_updated_at=true`;
-    const data = await fetchJson(this.fetchImpl, url, { headers: await this.headers() });
-    const out: Record<string, { price: number; ts: number }> = {};
+    // retries: 0 — ngan sach doi chieu 12 request/gio (SRC-MAP lat 2);
+    // loi/429 thi driver an dong doi chieu va cho ky poll sau, khong
+    // thu lai ngay de khong vuot han muc nha cung cap.
+    const data = await fetchJson(
+      this.fetchImpl,
+      url,
+      { headers: await this.headers() },
+      { retries: 0 },
+    );
+    const out: Record<string, { price: number; ts: number; change24hPct: number | null }> = {};
     for (const symbol of symbols) {
-      const row = (data as Record<string, { usd?: unknown; last_updated_at?: unknown } | null>)[
-        this.toCoinId(symbol)
-      ];
+      const row = (
+        data as Record<
+          string,
+          { usd?: unknown; usd_24h_change?: unknown; last_updated_at?: unknown } | null
+        >
+      )[this.toCoinId(symbol)];
       if (!row || typeof row !== "object") continue;
       const price = Number(row.usd);
       const updatedSec = Number(row.last_updated_at);
+      const change24h = Number(row.usd_24h_change);
       out[symbol] = {
         price,
         ts: Number.isFinite(updatedSec) ? updatedSec * 1000 : Date.now(),
+        change24hPct: Number.isFinite(change24h) ? change24h : null,
       };
     }
     return out;

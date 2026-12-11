@@ -150,6 +150,7 @@ function fullView(): DecisionPanelView {
     openPositionsSameDirection: 0,
     contractSpec: { present: false, source: null, verifiedByUser: false },
     macro: null,
+    spotCheck: null,
     conditionAlerts: [{ ruleId: "r1", ruleName: "Test rule", state: "ARMED", enabled: true }],
   };
 }
@@ -240,6 +241,7 @@ function emptyView(): DecisionPanelView {
     openPositionsSameDirection: 0,
     contractSpec: { present: false, source: null, verifiedByUser: false },
     macro: null,
+    spotCheck: null,
     conditionAlerts: [],
   };
 }
@@ -265,10 +267,11 @@ function primeInitial(opts: {
   view?: DecisionPanelView | null;
   language?: "vi" | "en";
   rightTab?: "watchlist" | "signals";
+  symbol?: string;
 }): void {
   const initial = useAppStore.getInitialState();
   initial.language = opts.language ?? "vi";
-  initial.decisionPanels = opts.view ? { XAUUSD: opts.view } : {};
+  initial.decisionPanels = opts.view ? { [opts.symbol ?? "XAUUSD"]: opts.view } : {};
   initial.rightTab = opts.rightTab ?? "watchlist";
 }
 
@@ -363,6 +366,13 @@ const DECISION_KEYS = [
   "macroChangeUnit",
   "macroDataDate",
   "macroAlertPrefix",
+  "spotCheckTitle",
+  "spotCheckGoldApi",
+  "spotCheckCoinGecko",
+  "spotDiff",
+  "spotVsMain",
+  "spotChange24h",
+  "spotDivergenceAlert",
 ];
 
 describe("DecisionPanel render V11-3", () => {
@@ -971,5 +981,77 @@ describe("DecisionPanel — the Boi canh vi mo FRED (SRC-MAP lat 1, R3 §3.2)", 
     const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
     expect(html).not.toContain("Bối cảnh vĩ mô");
     expect(html).not.toContain("Federal Reserve Bank of St. Louis");
+  });
+});
+
+describe("DecisionPanel — dong doi chieu spot (SRC-MAP lat 2, R3 §3.3/§3.4)", () => {
+  afterEach(() => {
+    restoreInitial();
+  });
+
+  function goldSpotView(): DecisionPanelView {
+    const view = fullView();
+    view.spotCheck = {
+      symbol: "XAUUSD",
+      spotSource: "goldApi.dev",
+      mainSource: "Twelve Data",
+      spotPrice: 3788.5,
+      mainPrice: 3788.7,
+      diff: -0.2,
+      diffPct: (-0.2 / 3788.7) * 100,
+      change24hPct: null,
+      polledAtMs: new Date(2026, 11, 11, 12, 4, 30).getTime(),
+    };
+    return view;
+  }
+
+  function cryptoSpotView(): DecisionPanelView {
+    const view = fullView();
+    view.symbol = "BTCUSDT";
+    view.spotCheck = {
+      symbol: "BTCUSDT",
+      spotSource: "CoinGecko",
+      mainSource: "Binance",
+      spotPrice: 96950,
+      mainPrice: 97000,
+      diff: -50,
+      diffPct: (-50 / 97000) * 100,
+      change24hPct: 1.25,
+      polledAtMs: new Date(2026, 11, 11, 12, 4, 30).getTime(),
+    };
+    return view;
+  }
+
+  it("vi vang: hien spot + lech co dau + % + nguon chinh + gio poll", () => {
+    primeInitial({ view: goldSpotView() });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain("Đối chiếu giá");
+    expect(html).toContain("Spot đối chiếu (goldApi.dev)");
+    expect(html).toContain("3.788,5 — lệch -0,2 (-0,01%) so với Twelve Data · 12:04:30");
+    expect(html).not.toContain("Data provided by CoinGecko");
+  });
+
+  it("en vang: hien bang tieng Anh", () => {
+    primeInitial({ view: goldSpotView(), language: "en" });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain("Price cross-check");
+    expect(html).toContain("Cross-check spot (goldApi.dev)");
+    expect(html).toContain("3,788.5 — difference -0.2 (-0.01%) vs Twelve Data · 12:04:30");
+  });
+
+  it("vi coin: lech so voi Binance + thay doi 24 gio + attribution CoinGecko", () => {
+    primeInitial({ view: cryptoSpotView(), symbol: "BTCUSDT" });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "BTCUSDT" }));
+    expect(html).toContain("Giá đối chiếu (CoinGecko)");
+    expect(html).toContain("so với Binance");
+    expect(html).toContain("24 giờ +1,3%");
+    expect(html).toContain("Data provided by CoinGecko");
+  });
+
+  it("khong du lieu (spotCheck null) -> khong muc doi chieu", () => {
+    primeInitial({ view: fullView() });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).not.toContain("Đối chiếu giá");
+    expect(html).not.toContain("goldApi.dev");
   });
 });

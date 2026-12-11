@@ -117,6 +117,14 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "decision.macroChangeUnit": "điểm %",
     "decision.macroDataDate": "số liệu ngày",
     "decision.macroAlertPrefix": "Số liệu mới",
+    "decision.spotCheckTitle": "Đối chiếu giá",
+    "decision.spotCheckGoldApi": "Spot đối chiếu (goldApi.dev)",
+    "decision.spotCheckCoinGecko": "Giá đối chiếu (CoinGecko)",
+    "decision.spotDiff": "lệch",
+    "decision.spotVsMain": "so với {source}",
+    "decision.spotChange24h": "24 giờ",
+    "decision.spotDivergenceAlert":
+      "{symbol}: Giá hai nguồn lệch nhau ({mainSource} {mainPrice} / {spotSource} {spotPrice}) — kiểm tra kết nối trước khi vào lệnh.",
     "decision.conditionAlerts": "Cảnh báo điều kiện",
     "decision.conditionExplain":
       "Đây là cảnh báo theo quy tắc bạn tự dựng. Nó không phải thiết lập MUA/BÁN đạt chuẩn, không có điểm số và không có kế hoạch giao dịch kèm theo.",
@@ -1037,6 +1045,14 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "decision.macroChangeUnit": "pp",
     "decision.macroDataDate": "data as of",
     "decision.macroAlertPrefix": "New data",
+    "decision.spotCheckTitle": "Price cross-check",
+    "decision.spotCheckGoldApi": "Cross-check spot (goldApi.dev)",
+    "decision.spotCheckCoinGecko": "Cross-check price (CoinGecko)",
+    "decision.spotDiff": "difference",
+    "decision.spotVsMain": "vs {source}",
+    "decision.spotChange24h": "24h",
+    "decision.spotDivergenceAlert":
+      "{symbol}: Prices from the two sources diverge ({mainSource} {mainPrice} / {spotSource} {spotPrice}) — check your connection before placing an order.",
     "decision.conditionAlerts": "Condition alerts",
     "decision.conditionExplain":
       "This is an alert from a rule you built yourself. It is not a qualified setup and has no score and no plan attached.",
