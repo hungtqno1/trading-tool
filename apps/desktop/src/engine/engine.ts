@@ -395,6 +395,14 @@ export function formatAlertPopup(event: AlertEvent, rule: AlertRule): string {
       .replace("{name}", rule.name)
       .replace("{where}", where);
   }
+  const remaining = event.payload?.["remainingSec"];
+  const remainingPart =
+    event.stage === "PRE" && typeof remaining === "number"
+      ? engineTx("alert.popupRemaining", " — còn {sec} giây").replace(
+          "{sec}",
+          String(Math.round(remaining)),
+        )
+      : "";
   const priceThreshold = priceThresholdCondition(rule);
   if (priceThreshold !== null) {
     const { op, threshold } = priceThreshold;
@@ -413,7 +421,7 @@ export function formatAlertPopup(event: AlertEvent, rule: AlertRule): string {
               : "alert.popupAtThreshold";
     return engineTx(
       "alert.popupPriceThreshold",
-      "Cảnh báo điều kiện ({stage}): {name} — {direction} {threshold}, hiện tại {price} ({distance}; {pct}) — Không phải khuyến nghị đầu tư.",
+      "Cảnh báo điều kiện ({stage}): {name} — {direction} {threshold}, hiện tại {price} ({distance}; {pct}){remaining} — Không phải khuyến nghị đầu tư.",
     )
       .replace("{stage}", stage)
       .replace("{name}", rule.name)
@@ -421,16 +429,9 @@ export function formatAlertPopup(event: AlertEvent, rule: AlertRule): string {
       .replace("{threshold}", formatAlertThreshold(threshold, lang))
       .replace("{price}", formatAlertPrice(event.price, lang))
       .replace("{distance}", distance)
-      .replace("{pct}", pct ?? "—");
+      .replace("{pct}", pct ?? "—")
+      .replace("{remaining}", remainingPart);
   }
-  const remaining = event.payload?.["remainingSec"];
-  const remainingPart =
-    event.stage === "PRE" && typeof remaining === "number"
-      ? engineTx("alert.popupRemaining", " — còn {sec} giây").replace(
-          "{sec}",
-          String(Math.round(remaining)),
-        )
-      : "";
   return engineTx(
     "alert.popupCondition",
     "Cảnh báo điều kiện ({stage}): {name} — {where}{remaining} — Không phải khuyến nghị đầu tư.",

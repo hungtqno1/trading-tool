@@ -285,6 +285,12 @@ describe("formatAlertPopup — 2 nhanh (V11-4a §2)", () => {
     };
     expect(formatAlertPopup(confirm, crossRule)).toContain("đã cắt lên trên ngưỡng 3.583");
 
+    // Sớm giá-ngưỡng kèm đếm ngược như nhánh chung (R5 rà lại 2026-12-11).
+    const pre = event("PRE", { price: 3730.36893, payload: { remainingSec: 37 } });
+    expect(formatAlertPopup(pre, priceRule)).toBe(
+      "Cảnh báo điều kiện (Sớm): Cảnh báo giá XAUUSD @ 3583 — giá trên ngưỡng 3.583, hiện tại 3.730,4 (+147,4; +4,11%) — còn 37 giây — Không phải khuyến nghị đầu tư.",
+    );
+
     useAppStore.getState().setLanguage("en");
     try {
       expect(formatAlertPopup(confirm, priceRule)).toBe(
