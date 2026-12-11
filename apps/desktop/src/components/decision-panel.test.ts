@@ -1036,7 +1036,7 @@ describe("DecisionPanel — dong doi chieu spot (SRC-MAP lat 2, R3 §3.3/§3.4)"
     const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
     expect(html).toContain("Price cross-check");
     expect(html).toContain("Cross-check spot (goldApi.dev)");
-    expect(html).toContain("3,788.5 — diff -0.2 (-0.01%) vs Twelve Data · 12:04:30");
+    expect(html).toContain("3,788.5 — difference -0.2 (-0.01%) vs Twelve Data · 12:04:30");
   });
 
   it("vi coin: lech so voi Binance + thay doi 24 gio + attribution CoinGecko", () => {

@@ -1048,7 +1048,7 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "decision.spotCheckTitle": "Price cross-check",
     "decision.spotCheckGoldApi": "Cross-check spot (goldApi.dev)",
     "decision.spotCheckCoinGecko": "Cross-check price (CoinGecko)",
-    "decision.spotDiff": "diff",
+    "decision.spotDiff": "difference",
     "decision.spotVsMain": "vs {source}",
     "decision.spotChange24h": "24h",
     "decision.spotDivergenceAlert":
