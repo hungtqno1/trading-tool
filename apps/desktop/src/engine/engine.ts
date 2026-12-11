@@ -43,7 +43,13 @@ import type {
 import type { AlertChannel } from "@goldpulse/alerts";
 import {
   AlertEngine,
+  alertDirectionPhrase,
+  formatAlertDistance,
+  formatAlertDistancePct,
+  formatAlertPrice,
+  formatAlertThreshold,
   NotificationDispatcher,
+  priceThresholdCondition,
   RuleStore,
   SwitchableAlertLog,
   TelegramChannel,
@@ -366,11 +372,16 @@ function alertStageLabel(stage: AlertEventStage): string {
  *   + PRE them " — còn {n} giây". Khong MUA/BAN.
  * - decision (co producer emitDecisionEvents, §10.3): "Thiết lập {tăng/giảm} đạt chuẩn
  *   ({giai đoạn}): {tên rule} — ..." (D-51: side Tang/Giam, khong MUA/BAN).
+ *
+ * Mau R5 2026-12-11 §4: rule gia-nguong (1 dieu kien price vs so) ghi
+ * huong + nguong + gia hien tai + khoang cach gon; cac nhanh con lai
+ * chi dinh dang so gia theo ngon ngu.
  */
 export function formatAlertPopup(event: AlertEvent, rule: AlertRule): string {
   const kind = event.kind ?? "condition";
   const stage = alertStageLabel(event.stage);
-  const where = `${rule.symbol} (${rule.timeframe}) @ ${event.price}`;
+  const lang = useAppStore.getState().language;
+  const where = `${rule.symbol} (${rule.timeframe}) @ ${formatAlertPrice(event.price, lang)}`;
   if (kind === "decision") {
     // D-51: popup quyet dinh dung huong Tang/Giam, khong MUA/BAN.
     const sideKey = rule.side === "BUY" ? "alert.popupSideUp" : "alert.popupSideDown";
@@ -383,6 +394,34 @@ export function formatAlertPopup(event: AlertEvent, rule: AlertRule): string {
       .replace("{stage}", stage)
       .replace("{name}", rule.name)
       .replace("{where}", where);
+  }
+  const priceThreshold = priceThresholdCondition(rule);
+  if (priceThreshold !== null) {
+    const { op, threshold } = priceThreshold;
+    const diff = event.price - threshold;
+    const distance = formatAlertDistance(diff, event.price, lang);
+    const pct = formatAlertDistancePct(diff, threshold, lang);
+    const directionKey =
+      op === ">=" || op === ">"
+        ? "alert.popupAboveThreshold"
+        : op === "<=" || op === "<"
+          ? "alert.popupBelowThreshold"
+          : op === "crossAbove"
+            ? "alert.popupCrossedAboveThreshold"
+            : op === "crossBelow"
+              ? "alert.popupCrossedBelowThreshold"
+              : "alert.popupAtThreshold";
+    return engineTx(
+      "alert.popupPriceThreshold",
+      "Cảnh báo điều kiện ({stage}): {name} — {direction} {threshold}, hiện tại {price} ({distance}; {pct}) — Không phải khuyến nghị đầu tư.",
+    )
+      .replace("{stage}", stage)
+      .replace("{name}", rule.name)
+      .replace("{direction}", engineTx(directionKey, alertDirectionPhrase(op, "vi")))
+      .replace("{threshold}", formatAlertThreshold(threshold, lang))
+      .replace("{price}", formatAlertPrice(event.price, lang))
+      .replace("{distance}", distance)
+      .replace("{pct}", pct ?? "—");
   }
   const remaining = event.payload?.["remainingSec"];
   const remainingPart =
@@ -929,6 +968,9 @@ class Engine implements EngineHandle {
         telegram: this.telegramChannel,
       },
       log: this.alertLog,
+      // Mau text R5 2026-12-11 §6: Telegram/toast theo ngon ngu app
+      // tai thoi diem gui (doc store nhu popup sender).
+      language: () => useAppStore.getState().language,
       // Telegram (slice telegram-tauri-fetch): gui loi thi ghi diagnostic
       // (chi channel + retryable — KHONG ghi token/chatId/noi dung tin)
       // thay vi nuot im lang nhu truoc.
