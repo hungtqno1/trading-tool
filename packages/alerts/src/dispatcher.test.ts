@@ -168,6 +168,78 @@ describe("NotificationDispatcher", () => {
     expect(delivered).toEqual(["toast"]);
   });
 
+  it("telegram lỗi mạng (fetch throw, CORS preflight bị chặn) → onChannelError 1 lần, retryable:true, không delivered", async () => {
+    const telegram = new TelegramChannel({
+      store: { getCredentials: async () => ({ botToken: "tok", chatId: "chat" }) },
+      fetchImpl: (async () => {
+        throw new TypeError("Failed to fetch");
+      }) as typeof fetch,
+      baseDelayMs: 1,
+    });
+    const errors: Array<{ channel: AlertChannel; retryable: boolean }> = [];
+    const d = new NotificationDispatcher({
+      senders: { toast: () => undefined, telegram },
+      onChannelError: (channel, info) => {
+        errors.push({ channel, retryable: info.retryable });
+      },
+    });
+    const delivered = await d.dispatch(makeEvent("PRE"), makeRule(["toast", "telegram"]));
+    expect(delivered).toEqual(["toast"]);
+    expect(errors).toEqual([{ channel: "telegram", retryable: true }]);
+  });
+
+  it("telegram 401 → onChannelError 1 lần, retryable:false", async () => {
+    const telegram = new TelegramChannel({
+      store: { getCredentials: async () => ({ botToken: "bad", chatId: "chat" }) },
+      fetchImpl: (async () =>
+        new Response(JSON.stringify({ ok: false, error_code: 401 }), {
+          status: 401,
+        })) as typeof fetch,
+      baseDelayMs: 1,
+    });
+    const errors: Array<{ channel: AlertChannel; retryable: boolean }> = [];
+    const d = new NotificationDispatcher({
+      senders: { telegram },
+      onChannelError: (channel, info) => {
+        errors.push({ channel, retryable: info.retryable });
+      },
+    });
+    const delivered = await d.dispatch(makeEvent("CONFIRM"), makeRule(["telegram"]));
+    expect(delivered).toEqual([]);
+    expect(errors).toEqual([{ channel: "telegram", retryable: false }]);
+  });
+
+  it("telegram gửi ok → onChannelError KHÔNG gọi", async () => {
+    let calls = 0;
+    const d = new NotificationDispatcher({
+      senders: { telegram: okTelegram() },
+      onChannelError: () => {
+        calls += 1;
+      },
+    });
+    const delivered = await d.dispatch(makeEvent("PRE"), makeRule(["telegram"]));
+    expect(delivered).toEqual(["telegram"]);
+    expect(calls).toBe(0);
+  });
+
+  it("kênh khác lỗi (popup throw) → onChannelError KHÔNG gọi", async () => {
+    let calls = 0;
+    const d = new NotificationDispatcher({
+      senders: {
+        popup: () => {
+          throw new Error("popup failed");
+        },
+        telegram: okTelegram(),
+      },
+      onChannelError: () => {
+        calls += 1;
+      },
+    });
+    const delivered = await d.dispatch(makeEvent("PRE"), makeRule(["popup", "telegram"]));
+    expect(delivered).toEqual(["telegram"]);
+    expect(calls).toBe(0);
+  });
+
   it("formatText (condition, V11-4a): đủ mã, giá, giai đoạn, tên rule, thời gian; 'còn N giây' chỉ ở PRE; không MUA/BÁN; kết thúc bằng disclaimer", () => {
     const d = new NotificationDispatcher({ senders: {} });
     const rule = makeRule(["popup"]);

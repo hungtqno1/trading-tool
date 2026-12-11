@@ -26,6 +26,12 @@ export interface DispatcherOptions {
   log?: AlertLog;
   /** Đồng hồ (mặc định Date.now). Truyền vào để test xác định. */
   now?: () => number;
+  /**
+   * Callback tùy chọn khi kênh Telegram gửi lỗi (send trả ok:false) —
+   * dùng để ghi diagnostic, không chặn kênh khác. Chỉ gọi cho Telegram;
+   * các kênh khác giữ nguyên (lỗi thì chỉ bỏ qua, không gọi callback).
+   */
+  onChannelError?: (channel: AlertChannel, info: { retryable: boolean }) => void;
 }
 
 /** Cooldown mặc định: 60 giây cho cùng rule + stage (TC-08). */
@@ -61,6 +67,8 @@ export class NotificationDispatcher {
   private readonly cooldownMs: number;
   private readonly log: AlertLog | undefined;
   private readonly now: () => number;
+  private readonly onChannelError:
+    ((channel: AlertChannel, info: { retryable: boolean }) => void) | undefined;
   /** Lần gửi gần nhất theo "ruleId:stage" (epoch ms). */
   private readonly lastSentByKey = new Map<string, number>();
 
@@ -69,6 +77,7 @@ export class NotificationDispatcher {
     this.cooldownMs = opts.cooldownMs ?? DEFAULT_DISPATCH_COOLDOWN_MS;
     this.log = opts.log;
     this.now = opts.now ?? Date.now;
+    this.onChannelError = opts.onChannelError;
   }
 
   /**
@@ -243,7 +252,13 @@ export class NotificationDispatcher {
           const telegram = this.senders.telegram;
           if (telegram === undefined) continue;
           const result = await telegram.send(text);
-          if (result.ok) delivered.push(channel);
+          if (result.ok) {
+            delivered.push(channel);
+          } else {
+            // Telegram gửi lỗi (vd. preflight CORS bị chặn, hết retry):
+            // báo cho engine ghi diagnostic, không tính là delivered.
+            this.onChannelError?.(channel, { retryable: result.retryable });
+          }
           continue;
         }
         const sender = this.senders[channel];
