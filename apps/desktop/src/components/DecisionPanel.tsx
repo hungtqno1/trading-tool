@@ -170,11 +170,28 @@ function formatPctPoints(value: number, lang: string): string {
   });
 }
 
-/** Ngay so lieu FRED "YYYY-MM-DD" -> "DD/MM/YYYY" (vi) / "MM/DD/YYYY" (en). */
+/** Ngay so lieu FRED "YYYY-MM-DD" -> "DD/MM/YYYY" (vi) / "D Mon YYYY" (en, tranh doc nham thang/ngay). */
+const EN_MONTH_ABBR = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
 function formatMacroDate(iso: string, lang: string): string {
   const [y, m, d] = iso.split("-");
   if (y === undefined || m === undefined || d === undefined) return iso;
-  return lang === "vi" ? `${d}/${m}/${y}` : `${m}/${d}/${y}`;
+  if (lang === "vi") return `${d}/${m}/${y}`;
+  const month = EN_MONTH_ABBR[Number(m) - 1];
+  return month === undefined ? iso : `${Number(d)} ${month} ${y}`;
 }
 
 /** Gia tri 1 chi so vi mo: "4,32% · kỳ trước 4,28% (+0,04) · số liệu ngày 10/12/2026". */
@@ -182,9 +199,10 @@ function macroValueText(t: (key: string) => string, ind: MacroIndicator, lang: s
   const parts = [`${formatPctPoints(ind.value, lang)}%`];
   if (ind.previous !== null) {
     const prevWord = tx(t, "decision.macroPrevious", "kỳ trước");
+    const changeUnit = tx(t, "decision.macroChangeUnit", "điểm %");
     const change =
       ind.change !== null
-        ? ` (${ind.change > 0 ? "+" : ""}${formatPctPoints(ind.change, lang)})`
+        ? ` (${ind.change > 0 ? "+" : ""}${formatPctPoints(ind.change, lang)} ${changeUnit})`
         : "";
     parts.push(`${prevWord} ${formatPctPoints(ind.previous, lang)}%${change}`);
   }
@@ -675,7 +693,7 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
             value={macroValueText(t, view.macro.cpi12m, language)}
           />
           <Row
-            label={tx(t, "decision.macroUnemployment", "Thất nghiệp Mỹ")}
+            label={tx(t, "decision.macroUnemployment", "Tỷ lệ thất nghiệp Mỹ")}
             value={macroValueText(t, view.macro.unemployment, language)}
           />
           <div className="gp-decision-note">{FRED_ATTRIBUTION}</div>

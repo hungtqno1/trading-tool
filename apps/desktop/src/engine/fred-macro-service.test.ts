@@ -213,7 +213,7 @@ describe("FredMacroService — canh bao so lieu moi", () => {
     if (snap === null) return;
     const text = formatMacroAlert(snap, ["cpi12m", "unemployment"], "en");
     expect(text).toContain("New data: CPI inflation (12-month)");
-    expect(text).toContain("US unemployment 4.2% (previous 4.1%)");
+    expect(text).toContain("US unemployment rate 4.2% (previous 4.1%)");
     expect(containsForbiddenAiWording([text])).toBe(false);
     const lower = text.toLowerCase();
     for (const banned of ["buy", "sell", "leverage", "lot"]) {

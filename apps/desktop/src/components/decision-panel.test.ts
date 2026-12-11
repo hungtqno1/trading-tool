@@ -360,6 +360,7 @@ const DECISION_KEYS = [
   "macroCpi12m",
   "macroUnemployment",
   "macroPrevious",
+  "macroChangeUnit",
   "macroDataDate",
   "macroAlertPrefix",
 ];
@@ -944,11 +945,11 @@ describe("DecisionPanel — the Boi canh vi mo FRED (SRC-MAP lat 1, R3 §3.2)", 
     expect(html).toContain("Bối cảnh vĩ mô");
     expect(html).toContain("Lợi suất trái phiếu Mỹ 10 năm");
     expect(html).toContain("4,32%");
-    expect(html).toContain("kỳ trước 4,28% (+0,04)");
+    expect(html).toContain("kỳ trước 4,28% (+0,04 điểm %)");
     expect(html).toContain("Lãi suất Fed");
     expect(html).toContain("Lạm phát CPI 12 tháng");
     expect(html).toContain("2,7%");
-    expect(html).toContain("Thất nghiệp Mỹ");
+    expect(html).toContain("Tỷ lệ thất nghiệp Mỹ");
     expect(html).toContain("số liệu ngày 10/12/2026");
     expect(html).toContain("Source: Federal Reserve Bank of St. Louis (FRED)");
   });
@@ -959,9 +960,9 @@ describe("DecisionPanel — the Boi canh vi mo FRED (SRC-MAP lat 1, R3 §3.2)", 
     expect(html).toContain("Macro context");
     expect(html).toContain("US 10-year Treasury yield");
     expect(html).toContain("4.32%");
-    expect(html).toContain("previous 4.28% (+0.04)");
+    expect(html).toContain("previous 4.28% (+0.04 pp)");
     expect(html).toContain("CPI inflation (12-month)");
-    expect(html).toContain("data as of 12/10/2026");
+    expect(html).toContain("data as of 10 Dec 2026");
     expect(html).toContain("Source: Federal Reserve Bank of St. Louis (FRED)");
   });
 
