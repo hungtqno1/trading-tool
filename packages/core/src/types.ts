@@ -69,7 +69,7 @@ export interface CircuitState {
   cooldownMs: number;
 }
 
-/** Loai su kien chan doan luu ben (hotfix WS, ADR-0050, migration v4). S3 (ADR-0052): them "mt5-late-response" — response EA ve sau khi request da timeout (LocalTransport bo qua + ghi log, khong doi trang thai intent). Hotfix watchdog im lang WS: them "ws-silence" — socket bi watchdog ep dong (qua 30s khong co price luc thi truong mo). Slice H1/D1 §10 (b): them "htf-load-failed" — tai lich su HTF loi (ghi ly do de dieu tra, khong im lang). S3 buoc 6 (ADR-0052 §5): them "mt5-ea-disconnect" — EA ngat ket noi (ghi code/reason de dieu tra). Delta is_demo tren PR C (R3 07/12, ADR-0052 §5.1): them "mt5-trade-mode-changed" — tradeMode cua cung account doi giua cac lan poll (thu hoi mo khoa). Slice telegram-tauri-fetch: them "telegram-send-failed" — gui canh bao qua Telegram loi (chi ghi channel + retryable, khong ghi token/chatId/noi dung tin). */
+/** Loai su kien chan doan luu ben (hotfix WS, ADR-0050, migration v4). S3 (ADR-0052): them "mt5-late-response" — response EA ve sau khi request da timeout (LocalTransport bo qua + ghi log, khong doi trang thai intent). Hotfix watchdog im lang WS: them "ws-silence" — socket bi watchdog ep dong (qua 30s khong co price luc thi truong mo). Slice H1/D1 §10 (b): them "htf-load-failed" — tai lich su HTF loi (ghi ly do de dieu tra, khong im lang). S3 buoc 6 (ADR-0052 §5): them "mt5-ea-disconnect" — EA ngat ket noi (ghi code/reason de dieu tra). Delta is_demo tren PR C (R3 07/12, ADR-0052 §5.1): them "mt5-trade-mode-changed" — tradeMode cua cung account doi giua cac lan poll (thu hoi mo khoa). Slice telegram-tauri-fetch: them "telegram-send-failed" — gui canh bao qua Telegram loi (chi ghi channel + retryable, khong ghi token/chatId/noi dung tin). D-WARM-03: them "htf-load-short" — tai lich su HTF xong ma thieu (< 600 nen), khong loi (ghi tf + so nen + nguong de dieu tra, khong im lang). */
 export type DiagnosticEventKind =
   | "ws-close"
   | "ws-silence"
@@ -77,6 +77,7 @@ export type DiagnosticEventKind =
   | "chart-cleared"
   | "mt5-late-response"
   | "htf-load-failed"
+  | "htf-load-short"
   | "mt5-ea-disconnect"
   | "mt5-trade-mode-changed"
   | "telegram-send-failed";

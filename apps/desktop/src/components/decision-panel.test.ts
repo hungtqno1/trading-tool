@@ -82,11 +82,41 @@ function fullView(): DecisionPanelView {
       candleCount: 1440,
     },
     warmup: [
-      { tf: "H1", closedCount: 600, required: 600, ready: true, failed: false, lastError: null },
-      { tf: "H4", closedCount: 600, required: 600, ready: true, failed: false, lastError: null },
-      { tf: "D1", closedCount: 120, required: 600, ready: false, failed: false, lastError: null },
+      {
+        tf: "H1",
+        closedCount: 600,
+        required: 600,
+        ready: true,
+        failed: false,
+        short: false,
+        shortRetryPending: false,
+        lastError: null,
+      },
+      {
+        tf: "H4",
+        closedCount: 600,
+        required: 600,
+        ready: true,
+        failed: false,
+        short: false,
+        shortRetryPending: false,
+        lastError: null,
+      },
+      {
+        tf: "D1",
+        closedCount: 600,
+        required: 600,
+        ready: true,
+        failed: false,
+        short: false,
+        shortRetryPending: false,
+        lastError: null,
+      },
     ],
     warmupRetrying: false,
+    historyFailed: false,
+    m1Retrying: false,
+    m1AutoRetryPending: false,
     volume: {
       kind: "tick",
       lastVolume: 1234,
@@ -160,11 +190,41 @@ function emptyView(): DecisionPanelView {
     dataQuality: null,
     fingerprint: null,
     warmup: [
-      { tf: "H1", closedCount: 0, required: 600, ready: false, failed: false, lastError: null },
-      { tf: "H4", closedCount: 0, required: 600, ready: false, failed: false, lastError: null },
-      { tf: "D1", closedCount: 0, required: 600, ready: false, failed: false, lastError: null },
+      {
+        tf: "H1",
+        closedCount: 0,
+        required: 600,
+        ready: false,
+        failed: false,
+        short: false,
+        shortRetryPending: false,
+        lastError: null,
+      },
+      {
+        tf: "H4",
+        closedCount: 0,
+        required: 600,
+        ready: false,
+        failed: false,
+        short: false,
+        shortRetryPending: false,
+        lastError: null,
+      },
+      {
+        tf: "D1",
+        closedCount: 0,
+        required: 600,
+        ready: false,
+        failed: false,
+        short: false,
+        shortRetryPending: false,
+        lastError: null,
+      },
     ],
     warmupRetrying: false,
+    historyFailed: false,
+    m1Retrying: false,
+    m1AutoRetryPending: false,
     volume: null,
     credit: {
       hasKey: false,
@@ -248,6 +308,12 @@ const DECISION_KEYS = [
   "circuitOpen",
   "warmup",
   "warmupFailed",
+  "warmupShort",
+  "warmupShortRetrying",
+  "m1HistoryFailed",
+  "m1HistoryFailedNoRetry",
+  "retryM1",
+  "retryingM1",
   "retryHtf",
   "retryingHtf",
   "volume",
@@ -355,10 +421,30 @@ describe("DecisionPanel render V11-3", () => {
           required: 600,
           ready: false,
           failed: true,
+          short: false,
+          shortRetryPending: false,
           lastError: "fake history 1h loi",
         },
-        { tf: "H4", closedCount: 600, required: 600, ready: true, failed: false, lastError: null },
-        { tf: "D1", closedCount: 600, required: 600, ready: true, failed: false, lastError: null },
+        {
+          tf: "H4",
+          closedCount: 600,
+          required: 600,
+          ready: true,
+          failed: false,
+          short: false,
+          shortRetryPending: false,
+          lastError: null,
+        },
+        {
+          tf: "D1",
+          closedCount: 600,
+          required: 600,
+          ready: true,
+          failed: false,
+          short: false,
+          shortRetryPending: false,
+          lastError: null,
+        },
       ],
       warmupRetrying: false,
     };
@@ -373,6 +459,154 @@ describe("DecisionPanel render V11-3", () => {
     const htmlRetrying = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
     expect(htmlRetrying).toContain("đang tải lại...");
     expect(htmlRetrying).toContain("disabled");
+  });
+
+  it("D-WARM-03: khung short -> dong giai thich + nut 'Tai lai lich su'; dang cho tu thu lai -> them cau 5 phut", () => {
+    const shortView: DecisionPanelView = {
+      ...fullView(),
+      warmup: [
+        {
+          tf: "H1",
+          closedCount: 438,
+          required: 600,
+          ready: false,
+          failed: false,
+          short: true,
+          shortRetryPending: false,
+          lastError: null,
+        },
+        {
+          tf: "H4",
+          closedCount: 600,
+          required: 600,
+          ready: true,
+          failed: false,
+          short: false,
+          shortRetryPending: false,
+          lastError: null,
+        },
+        {
+          tf: "D1",
+          closedCount: 600,
+          required: 600,
+          ready: true,
+          failed: false,
+          short: false,
+          shortRetryPending: false,
+          lastError: null,
+        },
+      ],
+      warmupRetrying: false,
+    };
+    primeInitial({ view: shortView });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain("Đã tải H1 438/600 — chưa đủ 600 nến, quyết định chưa chạy.");
+    expect(html).not.toContain("Đang thử tải lại sau 5 phút.");
+    expect(html).toContain("Tải lại lịch sử");
+    // Dang cho tu thu lai: them cau 5 phut.
+    const pendingView: DecisionPanelView = {
+      ...shortView,
+      warmup: shortView.warmup.map((w) => (w.tf === "H1" ? { ...w, shortRetryPending: true } : w)),
+    };
+    primeInitial({ view: pendingView });
+    const htmlPending = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(htmlPending).toContain("Đang thử tải lại sau 5 phút.");
+    expect(htmlPending).toContain("Tải lại lịch sử");
+  });
+
+  it("D-WARM-03 (en): khung short hien cau tieng Anh, khong con chuoi Viet o dong warm-up", () => {
+    const shortView: DecisionPanelView = {
+      ...fullView(),
+      warmup: [
+        {
+          tf: "H1",
+          closedCount: 438,
+          required: 600,
+          ready: false,
+          failed: false,
+          short: true,
+          shortRetryPending: true,
+          lastError: null,
+        },
+        {
+          tf: "H4",
+          closedCount: 600,
+          required: 600,
+          ready: true,
+          failed: false,
+          short: false,
+          shortRetryPending: false,
+          lastError: null,
+        },
+        {
+          tf: "D1",
+          closedCount: 600,
+          required: 600,
+          ready: true,
+          failed: false,
+          short: false,
+          shortRetryPending: false,
+          lastError: null,
+        },
+      ],
+      warmupRetrying: false,
+    };
+    primeInitial({ view: shortView, language: "en" });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain(
+      "Loaded H1 438/600 — not enough 600 candles yet, no decision yet. Retrying in 5 minutes.",
+    );
+    expect(html).not.toContain("chưa đủ 600 nến");
+  });
+
+  it("D-WARM-04: M1 preload loi -> note + nut 'Tai lai lich su M1'; dang retry -> disabled", () => {
+    // Khong loi M1: khong co note/nut.
+    const htmlOk = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(htmlOk).not.toContain("Chưa tải được lịch sử M1");
+    expect(htmlOk).not.toContain("Tải lại lịch sử M1");
+    // Con luot tu thu: note dai ("dang thu tai lai").
+    primeInitial({
+      view: { ...fullView(), historyFailed: true, m1Retrying: false, m1AutoRetryPending: true },
+    });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain("Chưa tải được lịch sử M1 — đang thử tải lại.");
+    expect(html).toContain("Tải lại lịch sử M1");
+    expect(html).not.toContain("đang tải lại M1...");
+    primeInitial({
+      view: { ...fullView(), historyFailed: true, m1Retrying: true, m1AutoRetryPending: true },
+    });
+    const htmlRetrying = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(htmlRetrying).toContain("đang tải lại M1...");
+    expect(htmlRetrying).toContain("disabled");
+  });
+
+  it("D-WARM-04 (R5 §4): M1 het luot tu thu -> note ngan, khong con 'dang thu tai lai'; nut tay van hien", () => {
+    // Da het luot (khong timer dang cho, khong luot dang chay): note
+    // ngan — khong hua hen mot luot thu khong bao gio den.
+    primeInitial({
+      view: { ...fullView(), historyFailed: true, m1Retrying: false, m1AutoRetryPending: false },
+    });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain("Chưa tải được lịch sử M1.");
+    expect(html).not.toContain("đang thử tải lại");
+    expect(html).toContain("Tải lại lịch sử M1");
+    // EN: cau ngan tuong ung, cung khong co "retrying".
+    primeInitial({
+      view: { ...fullView(), historyFailed: true, m1Retrying: false, m1AutoRetryPending: false },
+      language: "en",
+    });
+    const htmlEn = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(htmlEn).toContain("M1 history not loaded yet.");
+    expect(htmlEn).not.toContain("retrying");
+    expect(htmlEn).toContain("Reload M1 history");
+    // Con luot (EN): note dai co "retrying".
+    primeInitial({
+      view: { ...fullView(), historyFailed: true, m1Retrying: false, m1AutoRetryPending: true },
+      language: "en",
+    });
+    const htmlEnPending = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(htmlEnPending).toContain("M1 history not loaded yet — retrying.");
+    expect(htmlEnPending).toContain("Reload M1 history");
   });
 
   it("i18n: moi key decision.* dung trong component deu co du vi+en, khong lech tap", () => {

@@ -68,6 +68,14 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "decision.warmupFailed": "chưa tải được lịch sử",
     "decision.retryHtf": "Tải lại lịch sử",
     "decision.retryingHtf": "đang tải lại...",
+    "decision.warmupShort":
+      "Đã tải {tf} {closed}/{required} — chưa đủ {required} nến, quyết định chưa chạy.",
+    "decision.warmupShortRetrying":
+      "Đã tải {tf} {closed}/{required} — chưa đủ {required} nến, quyết định chưa chạy. Đang thử tải lại sau 5 phút.",
+    "decision.m1HistoryFailed": "Chưa tải được lịch sử M1 — đang thử tải lại.",
+    "decision.m1HistoryFailedNoRetry": "Chưa tải được lịch sử M1.",
+    "decision.retryM1": "Tải lại lịch sử M1",
+    "decision.retryingM1": "đang tải lại M1...",
     "decision.volume": "Volume",
     "decision.obvUnavailable": "OBV: Không khả dụng — không có dữ liệu volume phù hợp.",
     "decision.mfiUnavailable": "MFI: Không khả dụng — không có dữ liệu volume phù hợp.",
@@ -970,6 +978,14 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "decision.warmupFailed": "history not loaded yet",
     "decision.retryHtf": "Reload history",
     "decision.retryingHtf": "reloading...",
+    "decision.warmupShort":
+      "Loaded {tf} {closed}/{required} — not enough {required} candles yet, no decision yet.",
+    "decision.warmupShortRetrying":
+      "Loaded {tf} {closed}/{required} — not enough {required} candles yet, no decision yet. Retrying in 5 minutes.",
+    "decision.m1HistoryFailed": "M1 history not loaded yet — retrying.",
+    "decision.m1HistoryFailedNoRetry": "M1 history not loaded yet.",
+    "decision.retryM1": "Reload M1 history",
+    "decision.retryingM1": "reloading M1...",
     "decision.volume": "Volume",
     "decision.obvUnavailable": "OBV: Not available — no suitable volume data.",
     "decision.mfiUnavailable": "MFI: Not available — no suitable volume data.",

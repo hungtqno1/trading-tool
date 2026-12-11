@@ -35,6 +35,26 @@ function tx(t: (key: string) => string, key: string, fallback: string): string {
   return v === key ? fallback : v;
 }
 
+/**
+ * D-WARM-03: cau giai thich cho khung warm-up short (tai xong ma
+ * thieu, khong loi) — 2 bien the: dang cho tu thu lai sau 5 phut
+ * hay da het luot tu thu. Placeholder {tf}/{closed}/{required}
+ * theo mau indicator.* (PR #55) — R5 ra chu sau (O-WARM-4).
+ */
+function warmupShortText(
+  t: (key: string) => string,
+  w: { tf: string; closedCount: number; required: number; shortRetryPending: boolean },
+): string {
+  const key = w.shortRetryPending ? "decision.warmupShortRetrying" : "decision.warmupShort";
+  const fallback = w.shortRetryPending
+    ? "Đã tải {tf} {closed}/{required} — chưa đủ {required} nến, quyết định chưa chạy. Đang thử tải lại sau 5 phút."
+    : "Đã tải {tf} {closed}/{required} — chưa đủ {required} nến, quyết định chưa chạy.";
+  return tx(t, key, fallback)
+    .replaceAll("{tf}", w.tf)
+    .replaceAll("{closed}", String(w.closedCount))
+    .replaceAll("{required}", String(w.required));
+}
+
 /** Nhan trang thai may canh bao (giong alertStateLabel o RightPanel). */
 function conditionStateLabel(t: (key: string) => string, st: AlertState): string {
   switch (st) {
@@ -263,6 +283,7 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
   const [showSetupNudge, setShowSetupNudge] = useState(false);
   /** Slice H1/D1 §10 (c) T3: nut "Tai lai lich su" dang chay (disable ngay khi bam, truoc khi view 1s cap nhat). */
   const [retryingHtf, setRetryingHtf] = useState(false);
+  const [retryingM1, setRetryingM1] = useState(false);
   const setupState = view?.setupState ?? "NONE";
 
   // V11-6 Buoc 5: tooltip nhac lai lan dau thay thiet lap MUA/BAN trong
@@ -308,7 +329,9 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
 
   /**
    * Slice H1/D1 §10 (c) T3: retry thu cong cac khung HTF dang fail
-   * (nut "Tai lai lich su") — vuot ngan sach tu dong. Disable ngay
+   * (nut "Tai lai lich su") — vuot ngan sach tu dong. D-WARM-03:
+   * nut nay cung hien khi co khung short (tai xong ma thieu) va
+   * tai lai ca khung short (tai toan bo, khong seed). Disable ngay
    * khi bam (state local) + theo view.warmupRetrying (cap nhat 1s).
    * Hub chong chay trung nen bam dup cung khong tao 2 call history.
    */
@@ -317,8 +340,24 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
     setRetryingHtf(true);
     try {
       await getEngine().retryFailedHtf(symbol);
+      await getEngine().reloadShortHtf(symbol);
     } finally {
       setRetryingHtf(false);
+    }
+  }
+
+  /**
+   * D-WARM-04 (T3 cho M1): retry thu cong lich su M1 khi preload loi
+   * (nut "Tai lai lich su M1") — vuot ngan sach tu dong. Disable
+   * ngay khi bam (state local) + theo view.m1Retrying (cap nhat 1s).
+   */
+  async function handleRetryM1(): Promise<void> {
+    if (retryingM1 || view === undefined) return;
+    setRetryingM1(true);
+    try {
+      await getEngine().retryFailedM1(symbol);
+    } finally {
+      setRetryingM1(false);
     }
   }
 
@@ -858,12 +897,14 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
                 value={
                   w.failed
                     ? `${tx(t, "decision.warmupFailed", "chưa tải được lịch sử")} ${w.tf}`
-                    : `${w.closedCount}/${w.required}`
+                    : w.short
+                      ? warmupShortText(t, w)
+                      : `${w.closedCount}/${w.required}`
                 }
               />
             ))}
-            {/* Slice H1/D1 §10 (c) T3: 1 nut tai lai cho tat ca khung dang fail + ly do tu htfLastError. */}
-            {view.warmup.some((w) => w.failed) && (
+            {/* Slice H1/D1 §10 (c) T3: 1 nut tai lai cho tat ca khung dang fail + ly do tu htfLastError. D-WARM-03: nut cung hien khi co khung short (tai xong ma thieu). */}
+            {view.warmup.some((w) => w.failed || w.short) && (
               <>
                 {view.warmup
                   .filter((w) => w.failed && w.lastError !== null)
@@ -880,6 +921,31 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
                   {retryingHtf || view.warmupRetrying
                     ? tx(t, "decision.retryingHtf", "đang tải lại...")
                     : tx(t, "decision.retryHtf", "Tải lại lịch sử")}
+                </button>
+              </>
+            )}
+            {/* D-WARM-04: lich su M1 preload loi — note + nut tai lai rieng (vuot ngan sach tu dong). */}
+            {view.historyFailed && (
+              <>
+                <div className="gp-decision-note">
+                  {tx(
+                    t,
+                    view.m1AutoRetryPending
+                      ? "decision.m1HistoryFailed"
+                      : "decision.m1HistoryFailedNoRetry",
+                    view.m1AutoRetryPending
+                      ? "Chưa tải được lịch sử M1 — đang thử tải lại."
+                      : "Chưa tải được lịch sử M1.",
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleRetryM1()}
+                  disabled={retryingM1 || view.m1Retrying}
+                >
+                  {retryingM1 || view.m1Retrying
+                    ? tx(t, "decision.retryingM1", "đang tải lại M1...")
+                    : tx(t, "decision.retryM1", "Tải lại lịch sử M1")}
                 </button>
               </>
             )}
