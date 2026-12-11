@@ -51,6 +51,23 @@ describe("ErrorBoundary — phong thu man hinh den", () => {
     expect(html).toContain("Retry");
   });
 
+  it("fallback cap app dung chu rieng (khong noi 'phan con lai van hoat dong' / 'go chi bao')", () => {
+    const boundary = new ErrorBoundary({
+      boundary: "app",
+      children: createElement("div", null, "CHILD"),
+    });
+    boundary.state = ErrorBoundary.getDerivedStateFromError();
+    const html = renderToStaticMarkup(boundary.render() as never);
+    expect(html).toContain("Ứng dụng gặp lỗi hiển thị");
+    expect(html).toContain("khởi động lại ứng dụng");
+    expect(html).not.toContain("Các phần còn lại");
+    expect(html).not.toContain("gỡ chỉ báo");
+    useAppStore.setState({ language: "en" });
+    const htmlEn = renderToStaticMarkup(boundary.render() as never);
+    expect(htmlEn).toContain("The app hit a display error");
+    expect(htmlEn).toContain("restart the app");
+  });
+
   it("componentDidCatch khong throw khi engine chua khoi tao (diagnostic an toan)", () => {
     const boundary = makeBoundary();
     expect(() =>

@@ -68,10 +68,18 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     if (!this.state.hasError) return this.props.children;
     const language = useAppStore.getState().language;
     const t = (key: string): string => STRINGS[language]?.[key] ?? key;
+    // Cap toan app: fallback la toan bo giao dien — chu cap o ("cac
+    // phan con lai van hoat dong", "go chi bao") sai su that o day
+    // (ra chu R5 2026-12-11), dung ban app rieng.
+    const isApp = this.props.boundary === "app";
     return (
       <div className="gp-error-boundary" role="alert">
-        <div className="gp-error-boundary-title">{t("errorBoundary.title")}</div>
-        <div className="gp-error-boundary-body">{t("errorBoundary.body")}</div>
+        <div className="gp-error-boundary-title">
+          {t(isApp ? "errorBoundary.appTitle" : "errorBoundary.title")}
+        </div>
+        <div className="gp-error-boundary-body">
+          {t(isApp ? "errorBoundary.appBody" : "errorBoundary.body")}
+        </div>
         <button type="button" className="primary" onClick={this.retry}>
           {t("errorBoundary.retry")}
         </button>
