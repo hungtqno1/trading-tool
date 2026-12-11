@@ -856,6 +856,11 @@ class Engine implements EngineHandle {
 
     this.telegramChannel = new TelegramChannel({
       store: createTelegramCredentialStore(getCredentialStore()),
+      // Telegram (slice telegram-tauri-fetch): POST JSON qua browser fetch
+      // cua WebView2 bi preflight CORS chan (api.telegram.org tra 501 cho
+      // OPTIONS) nen gui that bai im lang; chay trong Tauri thi di qua
+      // Rust http_fetch (khong chiu CORS), web thi giu fetch trinh duyet.
+      fetchImpl: isTauriRuntime() ? createTauriFetch() : fetch,
     });
     this.dispatcher = new NotificationDispatcher({
       senders: {
@@ -900,6 +905,17 @@ class Engine implements EngineHandle {
         telegram: this.telegramChannel,
       },
       log: this.alertLog,
+      // Telegram (slice telegram-tauri-fetch): gui loi thi ghi diagnostic
+      // (chi channel + retryable — KHONG ghi token/chatId/noi dung tin)
+      // thay vi nuot im lang nhu truoc.
+      onChannelError: (channel, info) => {
+        if (channel === "telegram") {
+          this.logDiagnostic("telegram-send-failed", {
+            channel,
+            retryable: info.retryable,
+          });
+        }
+      },
     });
 
     this.unsubscribes.push(
