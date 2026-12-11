@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
+import { candleVolumeKind, timeframeToMs } from "@goldpulse/core";
 import { INDICATOR_REGISTRY, MAX_INDICATORS_PER_CHART } from "@goldpulse/indicators";
 import type { IndicatorGroup } from "@goldpulse/indicators";
-import { useAppStore } from "../store.js";
+import { useAppStore, type ChartCellState } from "../store.js";
+import { getEngine } from "../engine/engine.js";
 import "./chart.css";
 
 /** Nhom B — Modal thu vien chi bao (GD3, dac ta muc 6). */
@@ -15,6 +17,29 @@ const GROUPS: readonly IndicatorGroup[] = [
   "Cấu trúc",
   "AI",
 ];
+
+/**
+ * Ghi diagnostic khi them chi bao (phong thu man hinh den: de lai dau
+ * vet neu app treo ngay sau khi them — defId/ma/khung/nguon/so nen/
+ * volumeKind nen moi nhat). Khong ghi key/token. Loi ghi thi bo qua.
+ */
+function logIndicatorAdded(cell: ChartCellState, defId: string): void {
+  try {
+    const engine = getEngine();
+    const candles = engine.candles(cell.symbol, timeframeToMs(cell.timeframe) / 60000);
+    const last = candles[candles.length - 1];
+    engine.logDiagnostic("indicator-added", {
+      defId,
+      symbol: cell.symbol,
+      timeframe: cell.timeframe,
+      sourceMode: useAppStore.getState().sourceMode,
+      candleCount: candles.length,
+      volumeKind: last === undefined ? null : candleVolumeKind(last),
+    });
+  } catch {
+    // Engine chua khoi tao / diagnostic loi: khong chan viec them chi bao.
+  }
+}
 
 export function IndicatorLibrary() {
   const libraryOpen = useAppStore((s) => s.libraryOpen);
@@ -119,7 +144,9 @@ export function IndicatorLibrary() {
                   disabled={meta.unavailableReason !== undefined}
                   title={meta.unavailableReason !== undefined ? meta.unavailableReason : undefined}
                   onClick={() => {
-                    if (activeCell !== undefined) addIndicator(activeCell.id, meta.id);
+                    if (activeCell !== undefined && addIndicator(activeCell.id, meta.id)) {
+                      logIndicatorAdded(activeCell, meta.id);
+                    }
                   }}
                 >
                   Thêm

@@ -44,6 +44,56 @@ export interface IndicatorParamsError {
   ok: false;
   /** Key tham so so loi (dung de lay nhan dich cho bao loi, R5 §3). */
   key: string;
+  /** Ly do loi de chon cau bao loi (mac dinh "number"). */
+  reason?: "number" | "integer" | "positive" | "nonNegative" | "range" | "thresholdOrder";
+  /** Can duoi cho reason "integer"/"range" (hien trong cau bao loi). */
+  min?: number;
+  /** Can tren cho reason "range". */
+  max?: number;
+}
+
+/**
+ * Rang buoc gia tri theo key tham so, khop validateParams cua tung def
+ * trong packages/indicators (phong thu man hinh den: period 0/am/thap
+ * phan luu duoc se lam createIndicatorEngine nem khi ve). Key so khong
+ * co trong bang chi can huu han (vd. threshold ADX).
+ */
+const INTEGER_PARAM_MIN: Readonly<Record<string, number>> = {
+  period: 1,
+  atrPeriod: 1,
+  kPeriod: 1,
+  dPeriod: 1,
+  smooth: 1,
+  fast: 1,
+  slow: 1,
+  signal: 1,
+  signalMa: 1,
+  fractal: 3,
+};
+const POSITIVE_PARAM_KEYS: ReadonlySet<string> = new Set([
+  "multiplier",
+  "displacementAtr",
+  "step",
+  "max",
+]);
+const NON_NEGATIVE_PARAM_KEYS: ReadonlySet<string> = new Set(["af", "stdDev"]);
+const THRESHOLD_PARAM_KEYS: ReadonlySet<string> = new Set(["overbought", "oversold"]);
+
+function validateNumericParam(key: string, n: number): IndicatorParamsError | null {
+  const intMin = INTEGER_PARAM_MIN[key];
+  if (intMin !== undefined && (!Number.isInteger(n) || n < intMin)) {
+    return { ok: false, key, reason: "integer", min: intMin };
+  }
+  if (POSITIVE_PARAM_KEYS.has(key) && n <= 0) {
+    return { ok: false, key, reason: "positive" };
+  }
+  if (NON_NEGATIVE_PARAM_KEYS.has(key) && n < 0) {
+    return { ok: false, key, reason: "nonNegative" };
+  }
+  if (THRESHOLD_PARAM_KEYS.has(key) && (n < 0 || n > 100)) {
+    return { ok: false, key, reason: "range", min: 0, max: 100 };
+  }
+  return null;
 }
 
 /**
@@ -63,11 +113,20 @@ export function parseIndicatorParams(
     const defaultValue = defaults[key];
     if (typeof defaultValue === "number") {
       const n = Number(raw);
-      if (raw.trim() === "" || !Number.isFinite(n)) return { ok: false, key };
+      if (raw.trim() === "" || !Number.isFinite(n)) return { ok: false, key, reason: "number" };
+      const invalid = validateNumericParam(key, n);
+      if (invalid !== null) return invalid;
       parsed[key] = n;
     } else {
       parsed[key] = raw;
     }
+  }
+  // RSI/Stochastic: can 0 <= oversold < overbought <= 100 (validateParams
+  // cua def) — kiem cheo sau khi tung key da qua kiem rieng.
+  const overbought = parsed["overbought"];
+  const oversold = parsed["oversold"];
+  if (typeof overbought === "number" && typeof oversold === "number" && overbought <= oversold) {
+    return { ok: false, key: "overbought", reason: "thresholdOrder" };
   }
   for (const key of HIDDEN_PARAM_KEYS) {
     const kept = currentParams[key];
@@ -132,11 +191,31 @@ export function IndicatorSettings({ initialTab = "params" }: IndicatorSettingsPr
     const result = parseIndicatorParams(meta.defaults, draft, inst.params);
     if (!result.ok) {
       const label = tx(t, paramLabelKey(result.key), result.key);
+      const template =
+        result.reason === "integer"
+          ? tx(t, "indicator.errorMustBeInteger", 'Tham số "{label}" phải là số nguyên ≥ {min}.')
+          : result.reason === "positive"
+            ? tx(t, "indicator.errorMustBePositive", 'Tham số "{label}" phải lớn hơn 0.')
+            : result.reason === "nonNegative"
+              ? tx(t, "indicator.errorMustBeNonNegative", 'Tham số "{label}" phải ≥ 0.')
+              : result.reason === "range"
+                ? tx(
+                    t,
+                    "indicator.errorOutOfRange",
+                    'Tham số "{label}" phải nằm trong khoảng {min}–{max}.',
+                  )
+                : result.reason === "thresholdOrder"
+                  ? tx(
+                      t,
+                      "indicator.errorThresholdOrder",
+                      'Tham số "{label}" phải lớn hơn ngưỡng Quá bán và không quá 100.',
+                    )
+                  : tx(t, "indicator.errorMustBeNumber", 'Tham số "{label}" phải là số.');
       setError(
-        tx(t, "indicator.errorMustBeNumber", 'Tham số "{label}" phải là số.').replace(
-          "{label}",
-          label,
-        ),
+        template
+          .replace("{label}", label)
+          .replace("{min}", String(result.min ?? ""))
+          .replace("{max}", String(result.max ?? "")),
       );
       setSaved(false);
       return;
