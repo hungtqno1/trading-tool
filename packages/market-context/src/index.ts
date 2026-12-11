@@ -8,4 +8,5 @@ export * from "./guards.js";
 export * from "./marketaux.js";
 export * from "./fxmacrodata.js";
 export * from "./fred.js";
+export * from "./macro.js";
 export * from "./context.js";

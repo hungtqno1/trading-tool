@@ -62,6 +62,7 @@ import {
   nearestSupportBottom,
   nearestSupportLevelBelow,
   skillCostContext,
+  skillMacroContext,
   skillMarketContext,
   skillRegimeContext,
   skillRiskContext,
@@ -114,6 +115,8 @@ import { formatDemoDateLabel, loadDemoCandles } from "./demo-data.js";
 import { openDesktopStorage, type DesktopStorage } from "./sqlite-store.js";
 import type { BacktestReportStore } from "@goldpulse/backtest";
 import type { DecisionPanelView } from "./decision-panel-view.js";
+import { FredMacroContextSource } from "@goldpulse/market-context";
+import { FredMacroService } from "./fred-macro-service.js";
 import {
   buildPlanOverlayView,
   buildPlanStatsInput,
@@ -837,6 +840,8 @@ class Engine implements EngineHandle {
   /** true khi CredentialStore co key Twelve Data (vang live mo duoc). */
   private hasTwelveDataKey = false;
   private readonly dispatcher: NotificationDispatcher;
+  /** SRC-MAP lat 1 (FRED): poll boi canh vi mo 4 req/ngay, cache snapshot. */
+  private readonly fredMacro: FredMacroService;
   /** 1 AlertEngine + 1 RuleStore + 1 provider cho moi (symbol, timeframe). */
   private readonly alertEngines = new Map<string, AlertEngine>();
   private readonly alertRuleStores = new Map<string, RuleStore>();
@@ -932,6 +937,38 @@ class Engine implements EngineHandle {
       },
     });
 
+    // SRC-MAP lat 1 (phan FRED, R3 §3.2): nguon vi mo FRED — key qua
+    // ApiKeyStore, fetch qua Tauri khi chay desktop (CORS, nhu Telegram).
+    // Poll 1 lan/ngay/series o FredMacroService; loi/khong key thi an
+    // the, khong chan engine (D-SRC-03). Canh bao so lieu moi la canh
+    // bao he thong (khong phai rule alert) nen di popup notice +
+    // TelegramChannel.send truc tiep, khong qua Dispatcher rule-based
+    // va khong ghi nhat ky canh bao dieu kien/quyet dinh.
+    this.fredMacro = new FredMacroService({
+      source: new FredMacroContextSource({
+        apiKeyStore: createApiKeyStore(getCredentialStore()),
+        fetchImpl: isTauriRuntime() ? createTauriFetch() : fetch,
+      }),
+      hasKey: async () => (await getCredentialStore().get("fred")) !== null,
+      language: () => useAppStore.getState().language,
+      notify: (text) => {
+        useAppStore.getState().setNotice(text, "info");
+        void this.telegramChannel
+          .send(text)
+          .then((r) => {
+            if (!r.ok && r.retryable) {
+              this.logDiagnostic("telegram-send-failed", {
+                channel: "telegram",
+                retryable: r.retryable,
+              });
+            }
+          })
+          .catch(() => {
+            // Gui Telegram loi khong duoc lam hong engine (D-SRC-03).
+          });
+      },
+    });
+
     this.unsubscribes.push(
       this.bus.on("tick", (t) => {
         // Bug 1 (v0.2.1): replay demo phat 83 tick/giay; setWatchTick moi
@@ -1008,6 +1045,9 @@ class Engine implements EngineHandle {
     // GD5 (nhom D): kiem tra key Twelve Data luc khoi dong de note
     // thieu key chinh xac ngay tu dau (khong doi toi luc startSymbol).
     void this.refreshCredentialStatus();
+    // SRC-MAP lat 1 (FRED): fetch luc start + timer ngay (khong chan
+    // khoi dong; chua co key thi service tu bo qua, khong goi mang).
+    this.fredMacro.start();
     void this.requestSync();
   }
 
@@ -1444,6 +1484,13 @@ class Engine implements EngineHandle {
           // S3: giai doan A chua co luong su kien kinh te da xac minh
           // (events rong — xem O-AI-7 o ADR-0057); chi co dong phien.
           ...skillMarketContext({ nowMs: now, events: [], lang }),
+          // S6 (SRC-MAP lat 1, FRED): dong so vi mo mo ta thuan; chua
+          // co snapshot (khong key/loi) thi skill tra [] — khong bia so.
+          ...skillMacroContext({
+            treasury10y: this.fredMacro.current()?.treasury10y ?? null,
+            cpi12m: this.fredMacro.current()?.cpi12m ?? null,
+            lang,
+          }),
           ...skillCostContext({ plan: aiPlan, lang }),
         ];
       })(),
@@ -1539,6 +1586,9 @@ class Engine implements EngineHandle {
               killSwitchOn: execState.killSwitchOn,
             },
       openPositionsSameDirection,
+      // SRC-MAP lat 1 (FRED): the Boi canh vi mo doc tu cache poll;
+      // null (chua co key/loi/429) -> panel an the (D-SRC-03).
+      macro: this.fredMacro.current(),
       contractSpec: {
         present: usableSpec !== null,
         source: spec?.source ?? null,
@@ -2984,6 +3034,10 @@ class Engine implements EngineHandle {
     if (hadKey !== this.hasTwelveDataKey) {
       await this.resyncGoldSymbols();
     }
+    // SRC-MAP lat 1 (FRED): key FRED vua luu/xoa o Cai dat -> co key
+    // ma chua co snapshot thi fetch ngay, mat key thi an the ngay.
+    // Khong throw (service tu nuot loi — D-SRC-03).
+    await this.fredMacro.onCredentialChanged();
   }
 
   /**
@@ -3270,6 +3324,7 @@ class Engine implements EngineHandle {
 
   dispose(): void {
     this.disposed = true;
+    this.fredMacro.dispose();
     clearInterval(this.timer);
     if (this.candlesChangedTrailing !== null) {
       clearTimeout(this.candlesChangedTrailing);

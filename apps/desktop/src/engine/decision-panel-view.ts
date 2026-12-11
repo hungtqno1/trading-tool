@@ -2,6 +2,7 @@ import type { AlertState } from "@goldpulse/alerts";
 import type { ContractSpec, VolumeKind, WsCloseInfo } from "@goldpulse/core";
 import type { Decision, RiskAccountSource, ScoreBreakdown, TradePlan } from "@goldpulse/decision";
 import type { Regime } from "@goldpulse/regime";
+import type { MacroSnapshot } from "@goldpulse/market-context";
 
 /**
  * View-model Decision Panel (V11-3 §4.2, R3) — engine xay tu Hub +
@@ -228,6 +229,13 @@ export interface DecisionPanelView {
     source: ContractSpec["source"] | null;
     verifiedByUser: boolean;
   };
+
+  /**
+   * SRC-MAP lat 1 (FRED, R3 §3.2): snapshot boi canh vi mo dung chung
+   * moi ma (DGS10 / FEDFUNDS / CPI 12 thang / UNRATE). null khi chua
+   * co key FRED / loi fetch / 429 -> the an han (D-SRC-03, khong bia so).
+   */
+  macro: MacroSnapshot | null;
 
   /** Canh bao dieu kien (v1.0) cua ma — khong dung chu MUA/BAN (R5 §1.2, S-4). */
   conditionAlerts: {

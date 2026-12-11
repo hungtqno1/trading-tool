@@ -63,9 +63,14 @@ export class FredMacroContextSource implements IMacroContextSource {
     // KHONG log URL: chua api_key.
     params.set("api_key", key);
 
+    // retries: 0 — poll vi mo chi 1 lan/ngay/series (SRC-MAP lat 1,
+    // R3 §3.2); loi/429 thi driver an the va cho ky sau, khong thu lai
+    // ngay de khong vuot ngan sach request / gioi han nha cung cap.
     const data = await fetchJson(
       this.fetchImpl,
       `${this.baseUrl}/series/observations?${params.toString()}`,
+      undefined,
+      { retries: 0 },
     );
     const root = asRecord(data);
     const rows = root ? asArray(root["observations"]) : [];

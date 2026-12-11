@@ -388,3 +388,59 @@ export function skillCostContext(input: CostContextInput): string[] {
       : `R:R ${rr} is after costs — ${parts.join(", ")} already subtracted.`,
   ];
 }
+
+// --- S6: Boi canh vi mo FRED (SRC-MAP lat 1, thiet ke R3 §3.2) ---
+
+/**
+ * Dau vao S6: so lieu vi mo da tinh san (don vi %, vd. 4.32 = 4,32%).
+ * Driver (desktop engine) map tu MacroSnapshot cua market-context —
+ * decision khong import market-context de tranh lien ket package.
+ * null = khong co du lieu (chua co key / loi fetch) -> khong dong.
+ */
+export interface MacroContextInput {
+  /** Loi suat trai phieu My 10 nam (DGS10) + ky truoc. */
+  treasury10y: { value: number; previous: number | null } | null;
+  /** Lam phat CPI 12 thang + ky truoc. */
+  cpi12m: { value: number; previous: number | null } | null;
+  lang: AiExplanationLanguage;
+}
+
+/**
+ * S6 — Boi canh vi mo: MOT dong so thuan (loi suat 10 nam + CPI 12
+ * thang, kem ky truoc khi co), KHONG ham y huong gia, khong khuyen
+ * nghi (D-AI-02 / D-SRC-01: mo ta, khong lam dac trung mo hinh).
+ * Thieu ca hai so -> []; thieu mot so -> chi noi so con lai.
+ */
+export function skillMacroContext(input: MacroContextInput): string[] {
+  const vi = input.lang === "vi";
+  const parts: string[] = [];
+  const t10 = input.treasury10y;
+  if (t10 !== null && Number.isFinite(t10.value)) {
+    const prev =
+      t10.previous !== null && Number.isFinite(t10.previous)
+        ? vi
+          ? ` (kỳ trước ${fmtPct(t10.previous, input.lang)}%)`
+          : ` (previous ${fmtPct(t10.previous, input.lang)}%)`
+        : "";
+    parts.push(
+      vi
+        ? `Lợi suất trái phiếu Mỹ 10 năm: ${fmtPct(t10.value, input.lang)}%${prev}.`
+        : `US 10-year Treasury yield: ${fmtPct(t10.value, input.lang)}%${prev}.`,
+    );
+  }
+  const cpi = input.cpi12m;
+  if (cpi !== null && Number.isFinite(cpi.value)) {
+    const prev =
+      cpi.previous !== null && Number.isFinite(cpi.previous)
+        ? vi
+          ? ` (kỳ trước ${fmtPct(cpi.previous, input.lang)}%)`
+          : ` (previous ${fmtPct(cpi.previous, input.lang)}%)`
+        : "";
+    parts.push(
+      vi
+        ? `Lạm phát CPI 12 tháng: ${fmtPct(cpi.value, input.lang)}%${prev}.`
+        : `CPI inflation (12-month): ${fmtPct(cpi.value, input.lang)}%${prev}.`,
+    );
+  }
+  return parts.length === 0 ? [] : [parts.join(" ")];
+}

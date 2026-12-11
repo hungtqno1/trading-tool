@@ -149,6 +149,7 @@ function fullView(): DecisionPanelView {
     },
     openPositionsSameDirection: 0,
     contractSpec: { present: false, source: null, verifiedByUser: false },
+    macro: null,
     conditionAlerts: [{ ruleId: "r1", ruleName: "Test rule", state: "ARMED", enabled: true }],
   };
 }
@@ -238,6 +239,7 @@ function emptyView(): DecisionPanelView {
     risk: null,
     openPositionsSameDirection: 0,
     contractSpec: { present: false, source: null, verifiedByUser: false },
+    macro: null,
     conditionAlerts: [],
   };
 }
@@ -352,6 +354,14 @@ const DECISION_KEYS = [
   "m1note",
   "m1noteTip",
   "contextualWarnings",
+  "macroTitle",
+  "macroTreasury10y",
+  "macroFedFunds",
+  "macroCpi12m",
+  "macroUnemployment",
+  "macroPrevious",
+  "macroDataDate",
+  "macroAlertPrefix",
 ];
 
 describe("DecisionPanel render V11-3", () => {
@@ -909,5 +919,56 @@ describe("DecisionPanel — muc AI giai thich (AI-ADV giai doan A)", () => {
       expect(STRINGS.vi[key], `thieu vi: ${key}`).toBeTruthy();
       expect(STRINGS.en[key], `thieu en: ${key}`).toBeTruthy();
     }
+  });
+});
+
+describe("DecisionPanel — the Boi canh vi mo FRED (SRC-MAP lat 1, R3 §3.2)", () => {
+  afterEach(() => {
+    restoreInitial();
+  });
+
+  function macroView(): DecisionPanelView {
+    const view = fullView();
+    view.macro = {
+      treasury10y: { value: 4.32, previous: 4.28, change: 0.04, date: "2026-12-10" },
+      fedFunds: { value: 4.08, previous: 4.33, change: -0.25, date: "2026-11-01" },
+      cpi12m: { value: 2.7, previous: 2.9, change: -0.2, date: "2026-10-01" },
+      unemployment: { value: 4.2, previous: 4.1, change: 0.1, date: "2026-11-01" },
+    };
+    return view;
+  }
+
+  it("vi: hien the + 4 chi so + ky truoc + ngay so lieu + attribution FRED", () => {
+    primeInitial({ view: macroView() });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain("Bối cảnh vĩ mô");
+    expect(html).toContain("Lợi suất trái phiếu Mỹ 10 năm");
+    expect(html).toContain("4,32%");
+    expect(html).toContain("kỳ trước 4,28% (+0,04)");
+    expect(html).toContain("Lãi suất Fed");
+    expect(html).toContain("Lạm phát CPI 12 tháng");
+    expect(html).toContain("2,7%");
+    expect(html).toContain("Thất nghiệp Mỹ");
+    expect(html).toContain("số liệu ngày 10/12/2026");
+    expect(html).toContain("Source: Federal Reserve Bank of St. Louis (FRED)");
+  });
+
+  it("en: hien the bang tieng Anh + attribution", () => {
+    primeInitial({ view: macroView(), language: "en" });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain("Macro context");
+    expect(html).toContain("US 10-year Treasury yield");
+    expect(html).toContain("4.32%");
+    expect(html).toContain("previous 4.28% (+0.04)");
+    expect(html).toContain("CPI inflation (12-month)");
+    expect(html).toContain("data as of 12/10/2026");
+    expect(html).toContain("Source: Federal Reserve Bank of St. Louis (FRED)");
+  });
+
+  it("khong du lieu (macro null) -> khong the, khong attribution", () => {
+    primeInitial({ view: fullView() });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).not.toContain("Bối cảnh vĩ mô");
+    expect(html).not.toContain("Federal Reserve Bank of St. Louis");
   });
 });
