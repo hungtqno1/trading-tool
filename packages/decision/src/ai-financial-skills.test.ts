@@ -10,6 +10,7 @@
 import { describe, expect, it } from "vitest";
 import {
   skillCostContext,
+  skillMacroContext,
   skillMarketContext,
   skillRegimeContext,
   skillRiskContext,
@@ -329,5 +330,63 @@ describe("skill — guard tu ngu AI-03 tren moi dong skill (vi/en)", () => {
     }
     expect(all.length).toBeGreaterThan(0);
     expect(containsForbiddenAiWording(all)).toBe(false);
+  });
+});
+
+describe("skillMacroContext — S6 boi canh vi mo FRED (SRC-MAP lat 1, R3 §3.2)", () => {
+  it("S6 vi: mot dong so thuan kem ky truoc, dung mau thiet ke", () => {
+    expect(
+      skillMacroContext({
+        treasury10y: { value: 4.32, previous: 4.28 },
+        cpi12m: { value: 2.7, previous: 2.9 },
+        lang: "vi",
+      }),
+    ).toEqual([
+      "Lợi suất trái phiếu Mỹ 10 năm: 4,32% (kỳ trước 4,28%). Lạm phát CPI 12 tháng: 2,7% (kỳ trước 2,9%).",
+    ]);
+  });
+
+  it("S6 en: mot dong so thuan kem ky truoc", () => {
+    expect(
+      skillMacroContext({
+        treasury10y: { value: 4.32, previous: 4.28 },
+        cpi12m: { value: 2.7, previous: null },
+        lang: "en",
+      }),
+    ).toEqual([
+      "US 10-year Treasury yield: 4.32% (previous 4.28%). CPI inflation (12-month): 2.7%.",
+    ]);
+  });
+
+  it("S6: khong co du lieu -> khong dong; thieu mot so -> chi noi so con lai", () => {
+    expect(skillMacroContext({ treasury10y: null, cpi12m: null, lang: "vi" })).toEqual([]);
+    expect(
+      skillMacroContext({ treasury10y: null, cpi12m: { value: 2.7, previous: 2.9 }, lang: "vi" }),
+    ).toEqual(["Lạm phát CPI 12 tháng: 2,7% (kỳ trước 2,9%)."]);
+  });
+
+  it("AI-15 mo rong: dong S6 khong khuyen nghi / khoi luong / don bay / gia vao ra / hua ket qua", () => {
+    for (const lang of ["vi", "en"] as const) {
+      const lines = skillMacroContext({
+        treasury10y: { value: 4.32, previous: 4.28 },
+        cpi12m: { value: 2.7, previous: 2.9 },
+        lang,
+      });
+      expect(containsForbiddenAiWording(lines)).toBe(false);
+      const text = lines.join(" ").toLowerCase();
+      for (const banned of [
+        "mua",
+        "bán",
+        "buy",
+        "sell",
+        "đòn bẩy",
+        "leverage",
+        "lot",
+        "lời",
+        "lãi chắc",
+      ]) {
+        expect(text).not.toContain(banned);
+      }
+    }
   });
 });

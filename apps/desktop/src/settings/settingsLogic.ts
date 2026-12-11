@@ -66,7 +66,7 @@ export const CREDENTIAL_FIELD_DEFS: readonly CredentialFieldDef[] = [
     id: "fred",
     provider: "FRED",
     label: "API key FRED",
-    hint: "Dữ liệu vĩ mô (CPI, thất nghiệp, lãi suất). App hiện chưa gọi nguồn này. Cần ghi attribution khi hiển thị.",
+    hint: "Dữ liệu vĩ mô (CPI, thất nghiệp, lãi suất, lợi suất 10 năm) — hiện ở thẻ Bối cảnh vĩ mô trong tab Quyết định. Cần ghi attribution khi hiển thị.",
     secret: true,
     placeholder: "Nhập API key FRED…",
   },

@@ -15,6 +15,7 @@ import { useAppStore } from "../store.js";
 import { useT } from "../i18n.js";
 import { getEngine } from "../engine/engine.js";
 import { ContractSpecForm } from "./ContractSpecForm.js";
+import { FRED_ATTRIBUTION, type MacroIndicator } from "@goldpulse/market-context";
 
 /** localStorage: ngay da hien tooltip thiet lap lan dau / nhac nhe trong ngay. */
 const FIRST_SETUP_TIP_KEY = "goldpulse.onboarding.firstSetupTip.v1";
@@ -159,6 +160,55 @@ function formatScore(value: number, lang: string): string {
   return value.toLocaleString(lang === "vi" ? "vi-VN" : "en-US", {
     maximumFractionDigits: 1,
   });
+}
+
+/** So % dang diem phan tram (4.32 -> "4,32" vi / "4.32" en) — khac formatPct (phan so). */
+function formatPctPoints(value: number, lang: string): string {
+  return value.toLocaleString(lang === "vi" ? "vi-VN" : "en-US", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+}
+
+/** Ngay so lieu FRED "YYYY-MM-DD" -> "DD/MM/YYYY" (vi) / "D Mon YYYY" (en, tranh doc nham thang/ngay). */
+const EN_MONTH_ABBR = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+function formatMacroDate(iso: string, lang: string): string {
+  const [y, m, d] = iso.split("-");
+  if (y === undefined || m === undefined || d === undefined) return iso;
+  if (lang === "vi") return `${d}/${m}/${y}`;
+  const month = EN_MONTH_ABBR[Number(m) - 1];
+  return month === undefined ? iso : `${Number(d)} ${month} ${y}`;
+}
+
+/** Gia tri 1 chi so vi mo: "4,32% · kỳ trước 4,28% (+0,04) · số liệu ngày 10/12/2026". */
+function macroValueText(t: (key: string) => string, ind: MacroIndicator, lang: string): string {
+  const parts = [`${formatPctPoints(ind.value, lang)}%`];
+  if (ind.previous !== null) {
+    const prevWord = tx(t, "decision.macroPrevious", "kỳ trước");
+    const changeUnit = tx(t, "decision.macroChangeUnit", "điểm %");
+    const change =
+      ind.change !== null
+        ? ` (${ind.change > 0 ? "+" : ""}${formatPctPoints(ind.change, lang)} ${changeUnit})`
+        : "";
+    parts.push(`${prevWord} ${formatPctPoints(ind.previous, lang)}%${change}`);
+  }
+  const dateWord = tx(t, "decision.macroDataDate", "số liệu ngày");
+  parts.push(`${dateWord} ${formatMacroDate(ind.date, lang)}`);
+  return parts.join(" · ");
 }
 
 function fillTemplate(template: string, vars: Record<string, string>): string {
@@ -622,6 +672,31 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
               "Độ chính xác đo được: 40,7% (held-out, +2,66 điểm so với đoán lớp đa số) — chưa đạt chuẩn 80% để làm tín hiệu.",
             )}
           </div>
+        </Section>
+      )}
+
+      {/* 2a2. Bối cảnh vĩ mô FRED (SRC-MAP lát 1, R3 §3.2) — số thuần
+          mô tả, kèm attribution bắt buộc; không có dữ liệu (chưa có
+          key/lỗi) thì ẩn hẳn thẻ (D-SRC-03). */}
+      {view.macro !== null && (
+        <Section title={tx(t, "decision.macroTitle", "Bối cảnh vĩ mô")}>
+          <Row
+            label={tx(t, "decision.macroTreasury10y", "Lợi suất trái phiếu Mỹ 10 năm")}
+            value={macroValueText(t, view.macro.treasury10y, language)}
+          />
+          <Row
+            label={tx(t, "decision.macroFedFunds", "Lãi suất Fed")}
+            value={macroValueText(t, view.macro.fedFunds, language)}
+          />
+          <Row
+            label={tx(t, "decision.macroCpi12m", "Lạm phát CPI 12 tháng")}
+            value={macroValueText(t, view.macro.cpi12m, language)}
+          />
+          <Row
+            label={tx(t, "decision.macroUnemployment", "Tỷ lệ thất nghiệp Mỹ")}
+            value={macroValueText(t, view.macro.unemployment, language)}
+          />
+          <div className="gp-decision-note">{FRED_ATTRIBUTION}</div>
         </Section>
       )}
 
