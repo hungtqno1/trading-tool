@@ -147,4 +147,31 @@ describe("GoldApiProvider", () => {
     expect(ticks).toEqual([{ symbol: "XAUUSD", ts: 1_700_000_000_000, last: 2651 }]);
     off();
   });
+
+  it("fetchSpot (lat 2): dung URL /price/XAU/USD + header X-API-Key, tra price/ts", async () => {
+    const seen: { url: string; init?: RequestInit }[] = [];
+    const fetchImpl = async (url: string, init?: RequestInit) => {
+      seen.push({ url, init });
+      return jsonResponse(200, { price: 3788.5, timestamp: 1_700_000_000 });
+    };
+    const p = makeProvider({ fetchImpl });
+    await expect(p.fetchSpot("XAUUSD")).resolves.toEqual({
+      price: 3788.5,
+      ts: 1_700_000_000_000,
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.url).toBe("https://goldapi.dev/api/v1/price/XAU/USD");
+    expect((seen[0]?.init?.headers as Record<string, string>)["X-API-Key"]).toBe(TEST_KEY);
+  });
+
+  it("fetchSpot loi 429: khong retry (ngan sach Free), throw HttpError 429", async () => {
+    let calls = 0;
+    const fetchImpl = async () => {
+      calls += 1;
+      return jsonResponse(429, {}, "60");
+    };
+    const p = makeProvider({ fetchImpl });
+    await expect(p.fetchSpot("XAGUSD")).rejects.toMatchObject({ name: "HttpError", status: 429 });
+    expect(calls).toBe(1);
+  });
 });

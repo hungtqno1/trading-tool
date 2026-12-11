@@ -117,6 +117,9 @@ import type { BacktestReportStore } from "@goldpulse/backtest";
 import type { DecisionPanelView } from "./decision-panel-view.js";
 import { FredMacroContextSource } from "@goldpulse/market-context";
 import { FredMacroService } from "./fred-macro-service.js";
+import { GoldApiProvider } from "@goldpulse/providers/src/goldapi.js";
+import { CoinGeckoProvider } from "@goldpulse/providers/src/coingecko.js";
+import { SpotCheckService } from "./spot-check-service.js";
 import {
   buildPlanOverlayView,
   buildPlanStatsInput,
@@ -842,6 +845,8 @@ class Engine implements EngineHandle {
   private readonly dispatcher: NotificationDispatcher;
   /** SRC-MAP lat 1 (FRED): poll boi canh vi mo 4 req/ngay, cache snapshot. */
   private readonly fredMacro: FredMacroService;
+  /** SRC-MAP lat 2: doi chieu spot goldApi/CoinGecko, canh bao lech nguon. */
+  private readonly spotCheck: SpotCheckService;
   /** 1 AlertEngine + 1 RuleStore + 1 provider cho moi (symbol, timeframe). */
   private readonly alertEngines = new Map<string, AlertEngine>();
   private readonly alertRuleStores = new Map<string, RuleStore>();
@@ -937,13 +942,30 @@ class Engine implements EngineHandle {
       },
     });
 
+    // Canh bao he thong SRC-MAP (so lieu moi FRED, lech nguon spot):
+    // popup notice + TelegramChannel.send truc tiep, khong qua
+    // Dispatcher rule-based, khong ghi nhat ky canh bao dieu kien.
+    const notifySystem = (text: string): void => {
+      useAppStore.getState().setNotice(text, "info");
+      void this.telegramChannel
+        .send(text)
+        .then((r) => {
+          if (!r.ok && r.retryable) {
+            this.logDiagnostic("telegram-send-failed", {
+              channel: "telegram",
+              retryable: r.retryable,
+            });
+          }
+        })
+        .catch(() => {
+          // Gui Telegram loi khong duoc lam hong engine (D-SRC-03).
+        });
+    };
+
     // SRC-MAP lat 1 (phan FRED, R3 §3.2): nguon vi mo FRED — key qua
     // ApiKeyStore, fetch qua Tauri khi chay desktop (CORS, nhu Telegram).
     // Poll 1 lan/ngay/series o FredMacroService; loi/khong key thi an
-    // the, khong chan engine (D-SRC-03). Canh bao so lieu moi la canh
-    // bao he thong (khong phai rule alert) nen di popup notice +
-    // TelegramChannel.send truc tiep, khong qua Dispatcher rule-based
-    // va khong ghi nhat ky canh bao dieu kien/quyet dinh.
+    // the, khong chan engine (D-SRC-03).
     this.fredMacro = new FredMacroService({
       source: new FredMacroContextSource({
         apiKeyStore: createApiKeyStore(getCredentialStore()),
@@ -951,22 +973,39 @@ class Engine implements EngineHandle {
       }),
       hasKey: async () => (await getCredentialStore().get("fred")) !== null,
       language: () => useAppStore.getState().language,
-      notify: (text) => {
-        useAppStore.getState().setNotice(text, "info");
-        void this.telegramChannel
-          .send(text)
-          .then((r) => {
-            if (!r.ok && r.retryable) {
-              this.logDiagnostic("telegram-send-failed", {
-                channel: "telegram",
-                retryable: r.retryable,
-              });
-            }
-          })
-          .catch(() => {
-            // Gui Telegram loi khong duoc lam hong engine (D-SRC-03).
-          });
-      },
+      notify: notifySystem,
+    });
+
+    // SRC-MAP lat 2 (R3 §3.3/§3.4): doi chieu spot goldApi.dev
+    // (vang/bac, 60s, chi khi live + symbol mo + thi truong mo + co
+    // key) va CoinGecko (BTC/ETH, 5 phut, key Demo tuy chon). Provider
+    // tao moi moi lan poll de key vua doi o Cai dat co hieu luc ngay;
+    // fetch qua Tauri khi chay desktop (CORS). Bac: nguon chinh chet
+    // han (404 goi Basic / key loi) thi mainPrice null -> khong poll,
+    // khong hien dong bac (khong so voi gia cu).
+    this.spotCheck = new SpotCheckService({
+      fetchMetalSpot: (symbol) =>
+        new GoldApiProvider({
+          apiKeyStore: createApiKeyStore(getCredentialStore()),
+          fetchImpl: isTauriRuntime() ? createTauriFetch() : fetch,
+        }).fetchSpot(symbol),
+      fetchCryptoSpot: (symbols) =>
+        new CoinGeckoProvider({
+          apiKeyStore: createApiKeyStore(getCredentialStore()),
+          fetchImpl: isTauriRuntime() ? createTauriFetch() : fetch,
+        }).fetchSpot(symbols),
+      hasGoldApiKey: async () => (await getCredentialStore().get("goldapi")) !== null,
+      wantedSymbols: () => this.wantedSymbols(),
+      context: (symbol) => ({
+        live: this.sourceFor(symbol) === "live" && this.running.has(symbol),
+        marketOpen: this.hub.marketStatus(symbol, this.clock.now()) === "open",
+        mainPrice:
+          symbol === "XAGUSD" && (this.silverPollPlanError || this.silverPollKeyError)
+            ? null
+            : (this.lastTickPrice.get(symbol) ?? this.lastM1Close(symbol)),
+      }),
+      language: () => useAppStore.getState().language,
+      notify: notifySystem,
     });
 
     this.unsubscribes.push(
@@ -1035,6 +1074,8 @@ class Engine implements EngineHandle {
       for (const symbol of this.wantedSymbols()) this.refreshSourceState(symbol);
       // V11-3 §1.4: poll bac tren timer 1s hien co (khong tao timer rieng).
       void this.pollSilver();
+      // SRC-MAP lat 2: doi chieu spot tu gate chu ky trong service.
+      void this.spotCheck.tick();
       // V11-3 §4.2: lam moi Decision Panel 1 lan/giay (khong can tick-by-tick).
       this.refreshDecisionPanels();
     }, 1000);
@@ -1589,6 +1630,9 @@ class Engine implements EngineHandle {
       // SRC-MAP lat 1 (FRED): the Boi canh vi mo doc tu cache poll;
       // null (chua co key/loi/429) -> panel an the (D-SRC-03).
       macro: this.fredMacro.current(),
+      // SRC-MAP lat 2: dong doi chieu spot cua ma dang xem doc tu
+      // cache poll; null (demo/dong/thieu key/loi) -> an (D-SRC-03).
+      spotCheck: this.spotCheck.current(symbol),
       contractSpec: {
         present: usableSpec !== null,
         source: spec?.source ?? null,
@@ -3038,6 +3082,9 @@ class Engine implements EngineHandle {
     // ma chua co snapshot thi fetch ngay, mat key thi an the ngay.
     // Khong throw (service tu nuot loi — D-SRC-03).
     await this.fredMacro.onCredentialChanged();
+    // SRC-MAP lat 2: key goldapi/CoinGecko vua luu/xoa -> mat key
+    // goldapi thi an dong kim loai ngay, co key thi poll som.
+    await this.spotCheck.onCredentialChanged();
   }
 
   /**
@@ -3325,6 +3372,7 @@ class Engine implements EngineHandle {
   dispose(): void {
     this.disposed = true;
     this.fredMacro.dispose();
+    this.spotCheck.dispose();
     clearInterval(this.timer);
     if (this.candlesChangedTrailing !== null) {
       clearTimeout(this.candlesChangedTrailing);

@@ -3,6 +3,7 @@ import type { ContractSpec, VolumeKind, WsCloseInfo } from "@goldpulse/core";
 import type { Decision, RiskAccountSource, ScoreBreakdown, TradePlan } from "@goldpulse/decision";
 import type { Regime } from "@goldpulse/regime";
 import type { MacroSnapshot } from "@goldpulse/market-context";
+import type { SpotCheck } from "./spot-check-service.js";
 
 /**
  * View-model Decision Panel (V11-3 §4.2, R3) — engine xay tu Hub +
@@ -236,6 +237,15 @@ export interface DecisionPanelView {
    * co key FRED / loi fetch / 429 -> the an han (D-SRC-03, khong bia so).
    */
   macro: MacroSnapshot | null;
+
+  /**
+   * SRC-MAP lat 2 (R3 §3.3/§3.4): doi chieu spot cua ma dang xem
+   * (goldApi.dev cho vang/bac, CoinGecko cho BTC/ETH) so voi gia
+   * nguon chinh tai thoi diem poll. null khi demo / thi truong dong
+   * / chua co key goldapi / loi fetch / chua co gia chinh -> an
+   * dong doi chieu (D-SRC-03, khong bia so).
+   */
+  spotCheck: SpotCheck | null;
 
   /** Canh bao dieu kien (v1.0) cua ma — khong dung chu MUA/BAN (R5 §1.2, S-4). */
   conditionAlerts: {

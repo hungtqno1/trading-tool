@@ -16,6 +16,12 @@ import { useT } from "../i18n.js";
 import { getEngine } from "../engine/engine.js";
 import { ContractSpecForm } from "./ContractSpecForm.js";
 import { FRED_ATTRIBUTION, type MacroIndicator } from "@goldpulse/market-context";
+import {
+  formatSpotDiff,
+  formatSpotPct,
+  formatSpotPrice,
+  type SpotCheck,
+} from "../engine/spot-check-service.js";
 
 /** localStorage: ngay da hien tooltip thiet lap lan dau / nhac nhe trong ngay. */
 const FIRST_SETUP_TIP_KEY = "goldpulse.onboarding.firstSetupTip.v1";
@@ -208,6 +214,37 @@ function macroValueText(t: (key: string) => string, ind: MacroIndicator, lang: s
   }
   const dateWord = tx(t, "decision.macroDataDate", "số liệu ngày");
   parts.push(`${dateWord} ${formatMacroDate(ind.date, lang)}`);
+  return parts.join(" · ");
+}
+
+/**
+ * Dong doi chieu spot (SRC-MAP lat 2, R3 §3.3): "3.788,5 — lệch
+ * +0,3 (+0,01%) so với Twelve Data · 12:04:30"; crypto kem thay
+ * doi 24 gio khi CoinGecko tra ve. So thuan, khong ham y huong.
+ */
+function spotCheckValueText(
+  t: (key: string) => string,
+  check: SpotCheck,
+  lang: "vi" | "en",
+): string {
+  const diffWord = tx(t, "decision.spotDiff", "lệch");
+  const vsWord = fillTemplate(tx(t, "decision.spotVsMain", "so với {source}"), {
+    source: check.mainSource,
+  });
+  const time = new Date(check.polledAtMs).toLocaleTimeString(lang === "vi" ? "vi-VN" : "en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+  const parts = [
+    `${formatSpotPrice(check.spotPrice, lang)} — ${diffWord} ${formatSpotDiff(check.diff, check.mainPrice, lang)} (${formatSpotPct(check.diffPct, lang)}) ${vsWord}`,
+  ];
+  if (check.change24hPct !== null) {
+    const changeWord = tx(t, "decision.spotChange24h", "24 giờ");
+    parts.push(`${changeWord} ${formatSpotPct(check.change24hPct, lang, 1)}`);
+  }
+  parts.push(time);
   return parts.join(" · ");
 }
 
@@ -697,6 +734,34 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
             value={macroValueText(t, view.macro.unemployment, language)}
           />
           <div className="gp-decision-note">{FRED_ATTRIBUTION}</div>
+        </Section>
+      )}
+
+      {/* 2a3. Đối chiếu spot (SRC-MAP lát 2, R3 §3.3/§3.4) — giá
+          nguồn phụ so với nguồn chính tại thời điểm poll, kèm mốc
+          giờ; không có dữ liệu (demo/đóng/thiếu key/lỗi) thì ẩn
+          hẳn (D-SRC-03). Cảnh báo lệch là chất lượng dữ liệu. */}
+      {view.spotCheck !== null && (
+        <Section title={tx(t, "decision.spotCheckTitle", "Đối chiếu giá")}>
+          <Row
+            label={
+              view.spotCheck.spotSource === "CoinGecko"
+                ? tx(t, "decision.spotCheckCoinGecko", "Giá đối chiếu (CoinGecko)")
+                : tx(t, "decision.spotCheckGoldApi", "Spot đối chiếu (goldApi.dev)")
+            }
+            value={spotCheckValueText(t, view.spotCheck, language)}
+          />
+          {view.spotCheck.spotSource === "CoinGecko" ? (
+            <div className="gp-decision-note">Data provided by CoinGecko</div>
+          ) : (
+            // Dieu khoan goldApi.dev Free: dung thuong mai voi dieu
+            // kien hien thi LINK toi goldapi.dev gan cho hien thi gia.
+            <div className="gp-decision-note">
+              <a href="https://goldapi.dev" target="_blank" rel="noreferrer">
+                goldapi.dev
+              </a>
+            </div>
+          )}
         </Section>
       )}
 
