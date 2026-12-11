@@ -24,6 +24,7 @@ import type {
   Tick,
   WsCloseInfo,
 } from "./types.js";
+import { isWeekendFillerCandle } from "./weekend-filler.js";
 import { ReplayProvider } from "../../providers/src/replay.js";
 
 const FIXTURES = fileURLToPath(new URL("../../../fixtures/", import.meta.url));
@@ -1171,6 +1172,10 @@ describe("V11-1b — HTF + warm-start + TC-30 (D-27/D-26/D-29)", () => {
       required: 600,
       ready: false,
       failed: false,
+      // D-WARM-03: tai xong 10 nen (< 600), khong loi -> short=true,
+      // dang cho 1 lan tu thu lai sau 5 phut.
+      short: true,
+      shortRetryPending: true,
       lastError: null,
     });
     expect(hub.htfCandles("XAUUSD", "H1")).toHaveLength(10);
@@ -1471,8 +1476,11 @@ describe("Slice H1/D1 — retry khung HTF fail (§10, R3)", () => {
       expect(hub.warmupStatus("XAUUSD", "H1")).toMatchObject({ failed: true, closedCount: 0 });
       const lastError = hub.warmupStatus("XAUUSD", "H1")?.lastError;
       expect(lastError).toContain("fake history 1h loi");
-      expect(diagnostics).toHaveLength(1);
-      expect(diagnostics[0]).toEqual({
+      // D-WARM-03: H4/D1 tai xong chi 10/5 nen (< 600) nen ghi them
+      // 2 diagnostic "htf-load-short" — dem rieng theo kind.
+      const failures = diagnostics.filter((d) => d.kind === "htf-load-failed");
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toEqual({
         kind: "htf-load-failed",
         symbol: "XAUUSD",
         detail: { tf: "H1", error: lastError },
@@ -1652,6 +1660,240 @@ describe("Slice H1/D1 — retry khung HTF fail (§10, R3)", () => {
   });
 });
 
+describe("D-WARM — short HTF + retry M1 (Founder duyet 10:35, thiet ke R3)", () => {
+  const H1 = 3_600_000;
+  // Thu Hai 30/11/2026 12:00 UTC — thi truong mo, tranh loc filler cuoi tuan (GĐ6).
+  const NOW = Date.UTC(2026, 10, 30, 12, 0, 0);
+
+  function setup(provider: FakeHtfProvider) {
+    provider.serverTimeValue = NOW;
+    const { bus, hub } = makeHub();
+    return { bus, hub };
+  }
+
+  const callsFor = (provider: FakeHtfProvider, tf: HistoryTimeframe) =>
+    provider.calls.filter((c) => c.tf === tf);
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("TC-30a: seed 1000 bucket H1 (da loc cuoi tuan nhu store) -> closed >= 600, ready=true", async () => {
+    const provider = new FakeHtfProvider();
+    const { hub } = setup(provider);
+    // Store chi luu nen da loc o lan tai truoc — mo phong dung noi
+    // dung store sau 1 lan tai 1000 bucket: 1000 nen lien tuc tru
+    // filler cuoi tuan (M-01).
+    const window1000 = htfCandles(NOW - 1000 * H1, 1000, H1);
+    const seed = window1000.filter((c) => !isWeekendFillerCandle("XAUUSD", c.ts, H1));
+    expect(seed.length).toBeGreaterThanOrEqual(600);
+    provider.historyByTf["1h"] = [];
+    provider.historyByTf["4h"] = [];
+    provider.historyByTf["1day"] = [];
+    await hub.start("XAUUSD", provider, { seededHtf: { H1: seed } });
+    const w = hub.warmupStatus("XAUUSD", "H1");
+    expect(w).toMatchObject({ ready: true, failed: false, short: false });
+    expect(w?.closedCount).toBeGreaterThanOrEqual(600);
+    await hub.stop("XAUUSD");
+  });
+
+  it("TC-30b: seed 599 nen giao dich -> ready=false, short=true (giu bien 599/600)", async () => {
+    const provider = new FakeHtfProvider();
+    const { hub } = setup(provider);
+    const seed599 = htfCandles(NOW - 599 * H1, 599, H1);
+    await hub.start("XAUUSD", provider, { seededHtf: { H1: seed599 } });
+    expect(hub.warmupStatus("XAUUSD", "H1")).toMatchObject({
+      closedCount: 599,
+      ready: false,
+      failed: false,
+      short: true,
+    });
+    await hub.stop("XAUUSD");
+  });
+
+  it("TC-30c: tai truc tiep cua so 1000 bucket -> du >= 600 nen (khong con tai hien 438), moi khung 1 call", async () => {
+    const provider = new FakeHtfProvider();
+    const { hub } = setup(provider);
+    provider.historyByTf["1h"] = htfCandles(NOW - 1000 * H1, 1000, H1);
+    provider.historyByTf["4h"] = htfCandles(NOW - 1000 * 4 * H1, 1000, 4 * H1);
+    provider.historyByTf["1day"] = htfCandles(NOW - 1000 * 24 * H1, 1000, 24 * H1);
+    await hub.start("XAUUSD", provider);
+    // Cua so tai dung 1000 bucket/khung (D-WARM-01).
+    const bucketMsFor: Record<"1h" | "4h" | "1day", number> = {
+      "1h": H1,
+      "4h": 4 * H1,
+      "1day": 24 * H1,
+    };
+    for (const tf of ["1h", "4h", "1day"] as const) {
+      const call = callsFor(provider, tf)[0];
+      expect(call).toBeDefined();
+      expect(call!.to - call!.from).toBe(1000 * bucketMsFor[tf]);
+    }
+    // Moi khung 1 call (WARM-6: cold start khong ton them credit).
+    expect(provider.calls.map((c) => c.tf)).toEqual(["1m", "1h", "4h", "1day"]);
+    for (const tf of ["H1", "H4", "D1"] as const) {
+      const w = hub.warmupStatus("XAUUSD", tf);
+      expect(w?.closedCount).toBeGreaterThanOrEqual(600);
+      expect(w).toMatchObject({ ready: true, failed: false, short: false });
+    }
+    await hub.stop("XAUUSD");
+  });
+
+  it("WARM-1: tai xong short (500 nen -> < 600, khong loi) -> diagnostic htf-load-short + 1 lan tu thu lai sau 5 phut voi cua so 1500", async () => {
+    vi.useFakeTimers();
+    const provider = new FakeHtfProvider();
+    // 500 nen H1 lien tuc (09/11 -> 30/11): loc cuoi tuan con ~368 — mo
+    // phong provider tra thieu nhu cua so cu (438/600).
+    provider.historyByTf["1h"] = htfCandles(NOW - 500 * H1, 500, H1);
+    provider.historyByTf["4h"] = [];
+    provider.historyByTf["1day"] = [];
+    const { bus, hub } = setup(provider);
+    const diagnostics: DiagnosticEventPayload[] = [];
+    bus.on("diagnostic", (p) => diagnostics.push(p));
+    try {
+      await hub.start("XAUUSD", provider);
+      const w = hub.warmupStatus("XAUUSD", "H1");
+      expect(w?.closedCount).toBeGreaterThan(0);
+      expect(w?.closedCount).toBeLessThan(600);
+      expect(w).toMatchObject({ ready: false, failed: false, short: true });
+      const shorts = diagnostics.filter((d) => d.kind === "htf-load-short");
+      expect(shorts).toHaveLength(1);
+      expect(shorts[0]).toEqual({
+        kind: "htf-load-short",
+        symbol: "XAUUSD",
+        detail: { tf: "H1", closedCount: w?.closedCount, required: 600 },
+      });
+      // Chua toi 5 phut: chua tu thu lai.
+      await vi.advanceTimersByTimeAsync(299_000);
+      expect(callsFor(provider, "1h")).toHaveLength(1);
+      // Sau 5 phut: 1 lan tu thu lai, cua so leo thang 1500 bucket.
+      await vi.advanceTimersByTimeAsync(1_000);
+      const h1Calls = callsFor(provider, "1h");
+      expect(h1Calls).toHaveLength(2);
+      expect(h1Calls[1]!.to - h1Calls[1]!.from).toBe(1500 * H1);
+      // Van short sau lan tu thu lai.
+      expect(hub.warmupStatus("XAUUSD", "H1")).toMatchObject({
+        ready: false,
+        failed: false,
+        short: true,
+      });
+    } finally {
+      await hub.stop("XAUUSD");
+    }
+  });
+
+  it("WARM-2: short van short sau lan tu thu lai -> khong tu thu lan 3; nut tay van chay, tai toan bo (khong seed)", async () => {
+    vi.useFakeTimers();
+    const provider = new FakeHtfProvider();
+    provider.historyByTf["1h"] = htfCandles(NOW - 500 * H1, 500, H1);
+    provider.historyByTf["4h"] = [];
+    provider.historyByTf["1day"] = [];
+    const { hub } = setup(provider);
+    try {
+      await hub.start("XAUUSD", provider);
+      expect(callsFor(provider, "1h")).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(300_000); // 1 lan tu thu lai (1500)
+      expect(callsFor(provider, "1h")).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(600_000); // them 10 phut — khong con timer tu dong
+      expect(callsFor(provider, "1h")).toHaveLength(2);
+      // Nut tay (T3 cho short): tai toan bo voi cua so 1000 — from =
+      // now - 1000h (khong phai lastTs+bucket cua duong seed).
+      await hub.reloadShortHtf("XAUUSD");
+      const h1Calls = callsFor(provider, "1h");
+      expect(h1Calls).toHaveLength(3);
+      expect(h1Calls[2]!.to - h1Calls[2]!.from).toBe(1000 * H1);
+      expect(hub.warmupStatus("XAUUSD", "H1")).toMatchObject({ short: true });
+    } finally {
+      await hub.stop("XAUUSD");
+    }
+  });
+
+  it("WARM-3: M1 loi luc start -> historyFailed=true; tu thu lai sau 60s thanh cong -> historyFailed=false", async () => {
+    vi.useFakeTimers();
+    const provider = new FakeHtfProvider();
+    provider.throwsTf.add("1m");
+    provider.historyByTf["1m"] = m1Candles(NOW - 10 * MIN, 10, 4000);
+    const { hub } = setup(provider);
+    try {
+      await hub.start("XAUUSD", provider);
+      expect(hub.getSourceState("XAUUSD").historyFailed).toBe(true);
+      expect(callsFor(provider, "1m")).toHaveLength(1);
+      // Timer tu thu da len lich -> con luot (R5 §4: note dai).
+      expect(hub.m1AutoRetryPending("XAUUSD")).toBe(true);
+      // Het loi truoc 60s; chua toi moc retry.
+      provider.throwsTf.delete("1m");
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(callsFor(provider, "1m")).toHaveLength(1);
+      // Lan retry 1 (60s tu luc fail) thanh cong.
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(callsFor(provider, "1m")).toHaveLength(2);
+      expect(hub.getSourceState("XAUUSD").historyFailed).toBe(false);
+      expect(hub.candles("XAUUSD", 1)).toHaveLength(10);
+      // Thanh cong roi: khong con timer retry M1 nao nua.
+      expect(hub.m1AutoRetryPending("XAUUSD")).toBe(false);
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(callsFor(provider, "1m")).toHaveLength(2);
+    } finally {
+      await hub.stop("XAUUSD");
+    }
+  });
+
+  it("WARM-4: M1 loi + reconnect thanh cong -> thu tai lai M1 ngay (T2 tieu 1 luot ngan sach)", async () => {
+    vi.useFakeTimers();
+    const provider = new FakeHtfProvider();
+    provider.throwsTf.add("1m");
+    provider.historyByTf["1m"] = m1Candles(NOW - 10 * MIN, 10, 4000);
+    const { hub } = setup(provider);
+    try {
+      await hub.start("XAUUSD", provider);
+      expect(hub.getSourceState("XAUUSD").historyFailed).toBe(true);
+      expect(callsFor(provider, "1m")).toHaveLength(1);
+      // Het loi truoc khi reconnect; reconnect chay T2 ngay.
+      provider.throwsTf.delete("1m");
+      provider.emitStatus("reconnecting");
+      await vi.advanceTimersByTimeAsync(0);
+      provider.emitStatus("connected");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(callsFor(provider, "1m")).toHaveLength(2);
+      expect(hub.getSourceState("XAUUSD").historyFailed).toBe(false);
+      // Lan 1 da bi T2 tieu: den 60s tu luc fail khong co retry nao nua.
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(callsFor(provider, "1m")).toHaveLength(2);
+    } finally {
+      await hub.stop("XAUUSD");
+    }
+  });
+
+  it("WARM-3b: M1 retry thu cong vuot ngan sach tu dong sau 2 lan tu dong that bai", async () => {
+    vi.useFakeTimers();
+    const provider = new FakeHtfProvider();
+    provider.throwsTf.add("1m");
+    const { hub } = setup(provider);
+    try {
+      await hub.start("XAUUSD", provider);
+      expect(callsFor(provider, "1m")).toHaveLength(1);
+      expect(hub.m1AutoRetryPending("XAUUSD")).toBe(true);
+      await vi.advanceTimersByTimeAsync(60_000); // lan 1 (60s)
+      expect(callsFor(provider, "1m")).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(120_000); // lan 2 (180s)
+      expect(callsFor(provider, "1m")).toHaveLength(3);
+      await vi.advanceTimersByTimeAsync(3_600_000); // het ngan sach
+      expect(callsFor(provider, "1m")).toHaveLength(3);
+      expect(hub.getSourceState("XAUUSD").historyFailed).toBe(true);
+      // Het 2 luot tu dong: khong con timer -> co (R5 §4: note ngan).
+      expect(hub.m1AutoRetryPending("XAUUSD")).toBe(false);
+      // Thu cong (T3) vuot ngan sach; van loi nen historyFailed giu true.
+      await hub.retryFailedM1("XAUUSD");
+      expect(callsFor(provider, "1m")).toHaveLength(4);
+      expect(hub.getSourceState("XAUUSD").historyFailed).toBe(true);
+      // Thu cong that bai khong len lich tu dong lai -> van het luot.
+      expect(hub.m1AutoRetryPending("XAUUSD")).toBe(false);
+    } finally {
+      await hub.stop("XAUUSD");
+    }
+  });
+});
+
 describe("Hotfix WS — gap cooldown + diagnostic + circuit-open (ADR-0050)", () => {
   /**
    * Slice H1/D1 §10.2: FakeProvider mac dinh tra [] cho HTF -> 0 nen
@@ -1752,8 +1994,11 @@ describe("Hotfix WS — gap cooldown + diagnostic + circuit-open (ADR-0050)", ()
     provider.lastClose = { code: 1006, reason: "", atMs: Date.now(), attempt: 2 };
     provider.emitStatus("reconnecting");
     expect(hub.getSourceState("XAUUSD").lastWsClose).toEqual(provider.lastClose);
-    expect(diagnostics).toHaveLength(1);
-    expect(diagnostics[0]).toEqual({
+    // D-WARM-03: 3 nen seed moi khung < 600 nen tai xong ghi them
+    // diagnostic "htf-load-short" — dem/kiểm tra rieng theo kind ws-close.
+    const wsCloses = diagnostics.filter((d) => d.kind === "ws-close");
+    expect(wsCloses).toHaveLength(1);
+    expect(wsCloses[0]).toEqual({
       kind: "ws-close",
       symbol: "XAUUSD",
       detail: { code: 1006, reason: "", atMs: provider.lastClose.atMs, attempt: 2 },
@@ -1764,8 +2009,9 @@ describe("Hotfix WS — gap cooldown + diagnostic + circuit-open (ADR-0050)", ()
     expect(hub.getSourceState("XAUUSD").lastWsClose?.code).toBe(1011);
     expect(hub.getSourceState("XAUUSD").providerStatus).toBe("circuit-open");
     expect(hub.getSourceState("XAUUSD").light).toBe("yellow");
-    expect(diagnostics).toHaveLength(2);
-    expect(diagnostics[1]?.detail["code"]).toBe(1011);
+    const wsCloses2 = diagnostics.filter((d) => d.kind === "ws-close");
+    expect(wsCloses2).toHaveLength(2);
+    expect(wsCloses2[1]?.detail["code"]).toBe(1011);
     await hub.stop("XAUUSD");
   });
 
@@ -1799,11 +2045,14 @@ describe("Hotfix WS — gap cooldown + diagnostic + circuit-open (ADR-0050)", ()
         expect(provider.forceCloseReason).toBe("ws-silence");
         // Mo phong provider dong socket sau forceClose: lastClose mang
         // silence + status reconnecting -> diagnostic ws-silence.
+        // D-WARM-03: 3 nen seed moi khung < 600 nen tai xong ghi them
+        // diagnostic "htf-load-short" — dem rieng theo kind ws-silence.
         const atMs = MONDAY + 31_000;
         provider.lastClose = { code: 1000, reason: "ws-silence", atMs, attempt: 0, silence: true };
         provider.emitStatus("reconnecting");
-        expect(diagnostics).toHaveLength(1);
-        expect(diagnostics[0]).toEqual({
+        const silences = diagnostics.filter((d) => d.kind === "ws-silence");
+        expect(silences).toHaveLength(1);
+        expect(silences[0]).toEqual({
           kind: "ws-silence",
           symbol: "XAUUSD",
           detail: { silenceMs: 31_000, atMs },
@@ -1915,7 +2164,12 @@ describe("Hotfix WS — gap cooldown + diagnostic + circuit-open (ADR-0050)", ()
     provider.emitStatus("connected");
     provider.emitStatus("reconnecting");
     expect(hub.getSourceState("XAUUSD").lastWsClose).toBeNull();
-    expect(diagnostics).toHaveLength(0);
+    // D-WARM-03: 3 nen seed moi khung < 600 nen tai xong ghi them
+    // diagnostic "htf-load-short" — test nay chi muon dem ws-close /
+    // ws-silence (khong co cai nao).
+    expect(
+      diagnostics.filter((d) => d.kind === "ws-close" || d.kind === "ws-silence"),
+    ).toHaveLength(0);
     await hub.stop("XAUUSD");
   });
 

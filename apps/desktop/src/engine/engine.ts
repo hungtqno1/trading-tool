@@ -3,6 +3,7 @@ import {
   DEFAULT_CONTRACT_SPEC_MAX_AGE_MS,
   DEFAULT_PAPER_CAPITAL_USD,
   EventBus,
+  HTF_LOAD_COUNT,
   HTF_TIMEFRAMES,
   InMemoryCandleStore,
   MarketDataHub,
@@ -284,6 +285,19 @@ export interface EngineHandle {
    * sach tu dong. Khong throw. Xong thi refresh Decision Panel ngay.
    */
   retryFailedHtf(symbol: string): Promise<void>;
+  /**
+   * D-WARM-03 (T3 cho short): tai lai toan bo cac khung HTF dang
+   * short cua 1 ma (nut "Tai lai lich su" khi co khung short) —
+   * vuot ngan sach tu dong. Khong throw. Xong thi refresh Decision
+   * Panel ngay.
+   */
+  reloadShortHtf(symbol: string): Promise<void>;
+  /**
+   * D-WARM-04 (T3 cho M1): retry thu cong lich su M1 khi preload loi
+   * (nut "Tai lai lich su M1" o Decision Panel) — vuot ngan sach tu
+   * dong. Khong throw. Xong thi refresh Decision Panel ngay.
+   */
+  retryFailedM1(symbol: string): Promise<void>;
   /** Kho luu tru dang dung: ben (SQLite) hay tam (bo nho) + ghi chu. */
   storageInfo(): { durable: boolean; note: string };
   /** Kho lich su backtest (V11-5 §4.4, buoc 9) — null truoc khi storage mo xong. */
@@ -1310,10 +1324,19 @@ class Engine implements EngineHandle {
         required: w?.required ?? 600,
         ready: w?.ready ?? false,
         failed: w?.failed ?? false,
+        // D-WARM-03: khung tai xong ma thieu (< 600), khong loi.
+        short: w?.short ?? false,
+        shortRetryPending: w?.shortRetryPending ?? false,
         lastError: w?.lastError ?? null,
       };
     });
     const warmupRetrying = running ? this.hub.htfRetryInFlight(symbol) : false;
+    // D-WARM-04: lich su M1 preload loi (de Decision tab hien note +
+    // nut tai lai) + M1 dang retry (de disable nut) + con luot tu thu
+    // dang cho/chay (de chon cau note — R5 §4).
+    const historyFailed = src.historyFailed;
+    const m1Retrying = running ? this.hub.m1RetryInFlight(symbol) : false;
+    const m1AutoRetryPending = running ? this.hub.m1AutoRetryPending(symbol) : false;
     const usage = this.hub.creditUsage(now);
     const execState = useExecutionStore.getState();
     const paperPolicy = execState.policies?.PAPER ?? null;
@@ -1481,6 +1504,9 @@ class Engine implements EngineHandle {
             })(),
       warmup,
       warmupRetrying,
+      historyFailed,
+      m1Retrying,
+      m1AutoRetryPending,
       volume: running ? this.buildPanelVolume(symbol, m1, quality) : null,
       credit: {
         hasKey: this.hasTwelveDataKey,
@@ -3005,7 +3031,9 @@ class Engine implements EngineHandle {
       //
       // V11-1b (D-27, D-26): live doc store truoc roi seed Hub — M1
       // (m1Count: khung vao lenh M30/M45 -> 6000, con lai 5000) +
-      // HTF 600 nen/khung theo provider dang dung; demo khong doc
+      // HTF 1000 bucket/khung theo provider dang dung (D-WARM-01:
+      // cung hang HTF_LOAD_COUNT voi duong tai truc tiep — lech nhau
+      // la tai hien bug warm-up khong bao gio xong); demo khong doc
       // store (fixture, khong phai store). Hub dung seed lam state,
       // chi va duoi; store trong moi tai toan bo.
       //
@@ -3025,7 +3053,7 @@ class Engine implements EngineHandle {
                 symbol,
                 provider.id,
                 tf,
-                nowMs - 600 * htfTimeframeMs(tf),
+                nowMs - HTF_LOAD_COUNT * htfTimeframeMs(tf),
                 nowMs,
               ) ?? [],
             ]),
@@ -3685,6 +3713,24 @@ class Engine implements EngineHandle {
    */
   async retryFailedHtf(symbol: string): Promise<void> {
     await this.hub.retryFailedHtf(symbol);
+    this.refreshDecisionPanels();
+  }
+
+  /**
+   * D-WARM-03 (T3 cho short): tai lai toan bo cac khung HTF dang
+   * short cua 1 ma (nut "Tai lai lich su" khi co khung short).
+   */
+  async reloadShortHtf(symbol: string): Promise<void> {
+    await this.hub.reloadShortHtf(symbol);
+    this.refreshDecisionPanels();
+  }
+
+  /**
+   * D-WARM-04 (T3 cho M1): retry thu cong lich su M1 khi preload loi
+   * (nut "Tai lai lich su M1" o Decision Panel).
+   */
+  async retryFailedM1(symbol: string): Promise<void> {
+    await this.hub.retryFailedM1(symbol);
     this.refreshDecisionPanels();
   }
 

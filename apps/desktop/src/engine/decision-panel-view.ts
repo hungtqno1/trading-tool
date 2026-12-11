@@ -146,11 +146,31 @@ export interface DecisionPanelView {
     ready: boolean;
     /** true khi lan tai gan nhat cua khung nay loi (htfFailed, V11-1b). */
     failed: boolean;
+    /**
+     * D-WARM-03: true khi khung da tai xong ma thieu (< required),
+     * khong loi — "short", khong phai failed.
+     */
+    short: boolean;
+    /** D-WARM-03: true khi dang cho 1 lan tu thu lai short sau 5 phut. */
+    shortRetryPending: boolean;
     /** Slice H1/D1 §10 (b): ly do loi tai gan nhat (null khi khong loi). */
     lastError: string | null;
   }[];
   /** Slice H1/D1 §10 (c): true khi co khung HTF cua ma nay dang retry (de disable nut "Tai lai"). */
   warmupRetrying: boolean;
+  /**
+   * D-WARM-04: true khi lich su M1 preload loi (HOTFIX #2) — Decision
+   * tab hien note + nut "Tai lai lich su M1".
+   */
+  historyFailed: boolean;
+  /** D-WARM-04: true khi M1 cua ma nay dang retry (de disable nut "Tai lai lich su M1"). */
+  m1Retrying: boolean;
+  /**
+   * D-WARM-04 (R5 §4): true khi con luot tu thu lai M1 dang cho
+   * (timer) HOAC dang chay — panel chon note "dang thu tai lai";
+   * false (da het luot) -> note ngan khong con ve "dang thu tai lai".
+   */
+  m1AutoRetryPending: boolean;
 
   /** Volume (V11-2); null khi ma chua chay. */
   volume: {

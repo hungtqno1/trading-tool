@@ -22,8 +22,11 @@ export const HTF_TIMEFRAMES: readonly HtfTimeframe[] = ["H1", "H4", "D1"];
 /** So nen da dong toi thieu/khung truoc khi Decision Engine dung (v1.2 §3, TC-30). */
 export const HTF_WARMUP_MIN_CLOSED = 600;
 
-/** So nen HTF toi da tai 1 lan (600 < 5000 outputsize Twelve Data / 500 AllTick x2). */
-export const HTF_LOAD_COUNT = 600;
+/** So nen HTF toi da tai 1 lan (D-WARM-01: 1000 bucket/khung — du 600 nen giao dich sau khi loc cuoi tuan + ngay le (H1 xau nhat ~640, H4 ~730, D1 ~830); van 1 call/khung Twelve Data (outputsize <= 1001 < 5000), 1 page Binance, 2 calls AllTick nhu cu). */
+export const HTF_LOAD_COUNT = 1000;
+
+/** D-WARM-03: cua so leo thang cho 1 lan tu thu lai khung short (1501 <= 5000 outputsize Twelve Data — van 1 call/khung). */
+export const HTF_SHORT_LOAD_COUNT = 1500;
 
 /** Thoi gian luu tru theo khung (v1.2 §3): H1 1 nam, H4 2 nam, D1 5 nam. */
 export const HTF_RETENTION_DAYS: Record<HtfTimeframe, number> = {
