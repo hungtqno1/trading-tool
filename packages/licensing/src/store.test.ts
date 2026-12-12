@@ -1,21 +1,19 @@
 /**
- * Test store license/phiên — LIC-HARD lát 1.
+ * Test store license — ADM-HIDE (ADR-0059; LIC-HARD lát 1).
  *
- * ĐỔI KỲ VỌNG SO VỚI GD7 (ghi rõ — không lặng lẽ sửa test):
+ * ĐỔI KỲ VỌNG SO VỚI LIC-HARD LÁT 1 (ghi rõ — không lặng lẽ sửa test):
+ * - ADM-HIDE (D-ADM-01/05): phiên Admin BỎ HẲN — xóa toàn bộ describe
+ *   "createMemorySessionStore + readSession + setAdminRole" cùng các
+ *   import Session/ADMIN_SESSION/USER_SESSION. File này chỉ còn test
+ *   store license.
  * - Fixture mang đủ field mới của LicenseState (source/keyId/machineHash/
  *   token/lastVerifiedAtMs/lastSeenMs).
  * - MỚI: license "local" có plan != free (key v1) bị loại về Free (LIC-02);
  *   license "signed" thiếu token bị loại (không verify được thì không cấp quyền).
  */
 import { describe, expect, it } from "vitest";
-import { ADMIN_SESSION, NO_LICENSE, USER_SESSION, type LicenseState } from "./entitlement.js";
-import {
-  createMemoryLicenseStore,
-  createMemorySessionStore,
-  readLicense,
-  readSession,
-  setAdminRole,
-} from "./store.js";
+import { NO_LICENSE, type LicenseState } from "./entitlement.js";
+import { createMemoryLicenseStore, readLicense } from "./store.js";
 
 const MID_A = "408f60cd205b03a0ce0fde5965f1c1661e17623618561b59d71c24621449f4f8";
 
@@ -119,24 +117,5 @@ describe("createMemoryLicenseStore + readLicense", () => {
       clear(): void {},
     };
     expect(readLicense(throwing)).toEqual(NO_LICENSE);
-  });
-});
-
-describe("createMemorySessionStore + readSession + setAdminRole", () => {
-  it("trống thì về phiên user thường", () => {
-    expect(readSession(createMemorySessionStore())).toEqual(USER_SESSION);
-  });
-
-  it("setAdminRole(true) lưu phiên Admin, (false) về user", () => {
-    const store = createMemorySessionStore();
-    expect(setAdminRole(store, true)).toEqual(ADMIN_SESSION);
-    expect(readSession(store)).toEqual(ADMIN_SESSION);
-    expect(setAdminRole(store, false)).toEqual(USER_SESSION);
-    expect(readSession(store)).toEqual(USER_SESSION);
-  });
-
-  it("dữ liệu hỏng thì về user, không throw", () => {
-    const bad = createMemorySessionStore({ role: "super" } as never);
-    expect(readSession(bad)).toEqual(USER_SESSION);
   });
 });

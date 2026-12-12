@@ -4,7 +4,7 @@
  *
  * - 2 khoi Paper / Live, luu rieng qua savePolicy(policy, "user").
  * - Moi lan Luu can tick checkbox xac nhan (chua tick thi nut Luu disabled).
- * - Admin sua cung bi ghi log (service ghi POLICY_CHANGE); sua policy
+ * - Sua policy cung bi ghi log (service ghi POLICY_CHANGE); sua policy
  *   KHONG bypass RiskGate.
  * - maxPendingIntents = 1 co dinh, chi hien text, khong cho sua.
  * - Kill switch: "DUNG KHAN" 1 click; tat lai can checkbox kiem tra tai khoan.
@@ -406,6 +406,7 @@ function PolicyBlock({
 }
 
 export function RiskSettingsSection() {
+  const t = useT();
   const policies = useExecutionStore((s) => s.policies);
   const paperAccount = useExecutionStore((s) => s.paperAccount);
   const killSwitchOn = useExecutionStore((s) => s.killSwitchOn);
@@ -437,10 +438,7 @@ export function RiskSettingsSection() {
   return (
     <div className="gp-modal-section">
       <strong>Rủi ro &amp; Lệnh Paper</strong>
-      <p className="gp-modal-note">
-        Admin sửa policy cũng bị ghi log. Sửa policy KHÔNG bypass RiskGate — mọi lệnh mới vẫn phải
-        qua RiskGate, hộp xác nhận và kill switch.
-      </p>
+      <p className="gp-modal-note">{t("risk.policyAuditNote")}</p>
       <RiskAccountBlock />
       <PolicyBlock policy={policies.PAPER} paperEquity={paperAccount.equity} />
       <PolicyBlock policy={policies.LIVE} paperEquity={null} />

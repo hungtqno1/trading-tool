@@ -12,9 +12,9 @@
  *   -> send() ma khong qua confirm; khong co flag/config/env nao tat
  *   confirm cho live. Live unlock S3 CHI tai khoan demo — tien that
  *   chan cung o Mt5LiveService (service nay chi doc context live).
- * - Admin KHONG bypass RiskGate / confirm / kill switch / daily loss
- *   (chi bypass license/thanh toan theo GD7 — bypass do ghi audit vao
- *   risk_events). Du lieu test cua admin gan isAdminTest = 1.
+ * - ADM-HIDE: khong con tai khoan Admin — khong co duong bypass
+ *   license; RiskGate / confirm / kill switch / daily loss van ap
+ *   dung cho moi nguoi dung. Co isAdminTest chi doc du lieu cu (D-ADM-04).
  * - Moi chuyen trang thai ghi order_events; moi su kien rui ro ghi
  *   risk_events. SENDING/SENT flush DB ngay (khong cho debounce 5s).
  * - Transport throw -> UNKNOWN, KHONG gui lai tu dong (chi nguoi dung
@@ -28,7 +28,7 @@
  *   soat. Daily loss Live co tracker rieng (seed tu journal live).
  *
  * Service nay chay trong Node test duoc (khong import React/Tauri):
- * moi phu thuoc ben ngoai (license, session, gia, ATR, market open,
+ * moi phu thuoc ben ngoai (license, gia, ATR, market open,
  * reliable, flush, notify) deu qua ExecutionServiceDeps.
  */
 
@@ -73,13 +73,7 @@ import { roundVolumeDown } from "./mt5-symbol-map.js";
 import { suggestSlTpForRule, type AlertRule } from "@goldpulse/alerts";
 import { DEFAULT_COST_MODEL, type ContractSpec, type CostModel } from "@goldpulse/core";
 import type { AlertBusPayload } from "@goldpulse/core";
-import {
-  canUse,
-  type AdminAuditEntry,
-  type AdminAuditLog,
-  type LicenseState,
-  type Session,
-} from "@goldpulse/licensing";
+import { canUse, type LicenseState } from "@goldpulse/licensing";
 import {
   FxMacroDataCalendarSource,
   MarketContext,
@@ -394,7 +388,6 @@ export interface ExecutionServiceDeps {
   paperEquityStore?: PaperEquityStore;
   newsPause?: NewsPauseProvider;
   getLicense: () => LicenseState;
-  getSession: () => Session;
   /** Gia tick cuoi cua GoldPulse (PaperBroker khop tai gia nay). */
   getLastPrice: (symbol: string) => number | null;
   /**
@@ -467,30 +460,6 @@ export interface DecisionPlanOrderInput {
 
 export type ConfirmOutcome = { ok: true; intent: ExecutionIntent } | { ok: false; reason: string };
 
-/** Adapter: admin bypass license (GD7) -> ghi audit vao risk_events. */
-class RiskEventAuditLog implements AdminAuditLog {
-  private readonly entries: AdminAuditEntry[] = [];
-
-  constructor(
-    private readonly store: ExecutionStore,
-    private readonly actor: string,
-  ) {}
-
-  record(entry: AdminAuditEntry): void {
-    this.entries.push(entry);
-    if (entry.action !== "admin-bypass-license") return;
-    this.store.logRiskEvent("ADMIN_BYPASS", JSON.stringify(entry), this.actor, entry.atMs);
-  }
-
-  list(): AdminAuditEntry[] {
-    return [...this.entries];
-  }
-
-  clear(): void {
-    this.entries.length = 0;
-  }
-}
-
 const RETCODE_DONE = 10009;
 
 /** Cac state Intent duoc tinh la "da gui gan day" cho rate limit 5/phut. */
@@ -503,7 +472,6 @@ export class ExecutionService {
   private readonly paperEquityStore: PaperEquityStore;
   private readonly router: OrderRouter;
   private readonly tracker: PositionTracker;
-  private readonly auditLog: RiskEventAuditLog;
   private dailyLossTracker: DailyLossTracker;
   /**
    * S3 PR C (d): tracker lo ngay RIENG cho Live — seed tu journal live
@@ -540,7 +508,6 @@ export class ExecutionService {
     this.killSwitch = new KillSwitch(deps.killSwitchStore);
     this.paperEquityStore = deps.paperEquityStore ?? new LocalStoragePaperEquityStore();
     this.paperAccount = this.paperEquityStore.load() ?? { ...DEFAULT_PAPER_ACCOUNT };
-    this.auditLog = new RiskEventAuditLog(deps.store, "system");
     const paperPolicy = this.store.getRiskPolicy("PAPER");
     this.dailyLossTracker = new DailyLossTracker(
       this.paperAccount.equity,
@@ -560,8 +527,14 @@ export class ExecutionService {
     return this.deps.nowMs?.() ?? Date.now();
   }
 
+  /**
+   * Vai tro cua nguoi dang thao tac — ADM-HIDE (ADR-0059): Admin da bo
+   * han nen moi thao tac deu ghi 'user'. Giu phuong thuc de khong doi
+   * chu ky logRiskEvent; co `isAdminTest` / `unlockedBy` chi con doc
+   * du lieu cu (D-ADM-04).
+   */
   private actor(): string {
-    return this.deps.getSession().role === "admin" ? "admin" : "user";
+    return "user";
   }
 
   /**
@@ -848,15 +821,8 @@ export class ExecutionService {
       live = resolved.data;
     }
     const policy = this.store.getRiskPolicy(intent.mode);
-    const session = this.deps.getSession();
     const license = this.deps.getLicense();
-    const ent = canUse(
-      isLive ? "execution.live" : "execution.paper",
-      license,
-      session,
-      nowMs,
-      this.auditLog,
-    );
+    const ent = canUse(isLive ? "execution.live" : "execution.paper", license, nowMs);
     let newsPausedUntilMs: number | null = null;
     if (this.deps.newsPause !== undefined) {
       try {
@@ -934,7 +900,6 @@ export class ExecutionService {
     const tfMin = parseTimeframeMinutes(rule.timeframe);
     const atr = tfMin === null ? null : this.deps.getAtr14(payload.symbol, tfMin);
     const suggestion = suggestSlTpForRule(rule, payload.price, atr);
-    const session = this.deps.getSession();
     // S3 PR C (d): mode lay tu Mt5LiveService (mac dinh PAPER); lenh
     // Live van qua RiskGate + hop xac nhan nhu Paper (khong bypass).
     const mode = this.deps.getTradingMode?.() ?? "PAPER";
@@ -958,7 +923,9 @@ export class ExecutionService {
       rejectCode: null,
       rejectReason: null,
       isPaper: mode === "PAPER",
-      isAdminTest: session.role === "admin",
+      // ADM-HIDE (D-ADM-04): Admin da bo han — intent moi luon
+      // isAdminTest=false; co chi con de doc du lieu cu.
+      isAdminTest: false,
       createdAt: now,
       updatedAt: now,
     };
@@ -999,7 +966,6 @@ export class ExecutionService {
       };
     }
     this.ensureDay(now);
-    const session = this.deps.getSession();
     // S3 PR C (d): giong onAlertConfirm — mode tu Mt5LiveService.
     const mode = this.deps.getTradingMode?.() ?? "PAPER";
     const intent: ExecutionIntent = {
@@ -1023,7 +989,9 @@ export class ExecutionService {
       rejectCode: null,
       rejectReason: null,
       isPaper: mode === "PAPER",
-      isAdminTest: session.role === "admin",
+      // ADM-HIDE (D-ADM-04): Admin da bo han — intent moi luon
+      // isAdminTest=false; co chi con de doc du lieu cu.
+      isAdminTest: false,
       createdAt: now,
       updatedAt: now,
     };

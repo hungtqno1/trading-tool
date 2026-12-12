@@ -289,6 +289,13 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "lic.planExpires": "Gói {plan} — hết hạn {date}.",
     "lic.planActive": "Gói {plan}.",
     "lic.sectionTitle": "Gói & License (Pro/VIP)",
+    // ADM-HIDE (ADR-0059, D-ADM-01/03): Admin bỏ hẳn — thông báo chuyển
+    // đổi hiện 1 lần sau nâng cấp + ghi chú thay adminNote. Câu chữ
+    // vi theo Phụ lục thiết kế, en theo bản nháp R5 (O-ADM-3).
+    "lic.adminRemovedNotice":
+      "Tài khoản Admin đã được gỡ ở bản này. Để dùng đủ tính năng, kích hoạt license VIP test do chính bạn phát hành (mục Gói & License).",
+    "lic.noAdminNote":
+      "Không có tài khoản Admin trong bản này. Chủ máy dùng license VIP test để kiểm tra toàn bộ tính năng.",
     "decision.assumptions": "Chi phí đã tính",
     "decision.spreadNotAdded": "không cộng spread (không có dữ liệu spread)",
     "decision.planFallback":
@@ -320,6 +327,11 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "risk.settings.enforcedNote":
       "Giới hạn rủi ro chỉ được cưỡng chế ở gói Pro Full; gói Free chỉ hiển thị, không chặn thiết lập.",
     "risk.settings.mt5Note": "MT5 chỉ có ở v2.0 — chưa chọn được ở v1.x.",
+    // ADM-HIDE delta (R6 quyết 10/12, R5 chốt câu chữ): dòng policy mục
+    // Risk bỏ chủ ngữ Admin + thêm bản EN (trước đây hardcode tiếng Việt).
+    // EN nguyên văn đề xuất của R4, R5 chấp nhận (O-ADM-3).
+    "risk.policyAuditNote":
+      "Sửa policy cũng bị ghi log. Sửa policy KHÔNG bypass RiskGate — mọi lệnh mới vẫn phải qua RiskGate, hộp xác nhận và kill switch.",
     "contract.specMissing": "— (chưa có thông số hợp đồng đã xác nhận)",
     "contract.specMissingRisk": "— (chưa có thông số hợp đồng đã xác nhận)",
     "contract.specMissingExplain":
@@ -1223,6 +1235,13 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "lic.planExpires": "{plan} plan — expires {date}.",
     "lic.planActive": "{plan} plan.",
     "lic.sectionTitle": "Plan & License (Pro/VIP)",
+    // ADM-HIDE (ADR-0059, D-ADM-01/03): Admin removed — one-time
+    // migration notice + note replacing adminNote. EN verbatim from
+    // R5's draft (design Appendix, O-ADM-3).
+    "lic.adminRemovedNotice":
+      "The Admin account has been removed in this version. To use all features, activate a VIP test license issued by yourself (in the Plan & License section).",
+    "lic.noAdminNote":
+      "There is no Admin account in this version. The machine owner uses a VIP test license to check all features.",
     "decision.assumptions": "Costs included",
     "decision.spreadNotAdded": "no spread added (no spread data)",
     "decision.planFallback": "The plan uses ATR fallback levels (no nearby order-block zone).",
@@ -1255,6 +1274,12 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "risk.settings.enforcedNote":
       "Risk limits are only enforced on the Pro Full plan; on Free they are shown, not enforced.",
     "risk.settings.mt5Note": "MT5 is only available in v2.0 — not selectable in v1.x.",
+    // ADM-HIDE delta (R6 decided 10/12, R5 finalized wording): Risk
+    // policy line drops the Admin subject + gains an EN version
+    // (previously hardcoded Vietnamese). EN verbatim from R4's proposal,
+    // accepted by R5 (O-ADM-3).
+    "risk.policyAuditNote":
+      "Policy changes are also logged. Changing a policy does NOT bypass RiskGate — every new order still has to pass RiskGate, the confirmation dialog, and the kill switch.",
     "contract.specMissing": "— (no confirmed contract specs yet)",
     "contract.specMissingRisk": "— (no confirmed contract specs yet)",
     "contract.specMissingExplain":

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { canUse } from "@goldpulse/licensing";
-import { loadLicenseState, loadSessionState } from "../licensing/licenseStore.js";
+import { loadLicenseState } from "../licensing/licenseStore.js";
 import { useAppStore } from "../store.js";
 import { useT } from "../i18n.js";
 import { getEngine } from "../engine/engine.js";
@@ -8,7 +8,6 @@ import {
   canAddScanSymbol,
   DEFAULT_SCAN_LIST,
   SCANNER_ENTRY_TF_MINUTES,
-  SCANNER_MAX_SYMBOLS_PER_SWEEP,
   hubScannerDataSource,
   loadScanList,
   maxSymbolsForPlan,
@@ -100,16 +99,10 @@ export function ScannerPanel(): ReactNode {
   const lastAutoBucketRef = useRef(-1);
 
   // Gating (mẫu BacktestPanel): canUse sẵn có, không viết lại.
-  const entitlement = useMemo(
-    () => canUse("scanner.realtime", loadLicenseState(), loadSessionState(), Date.now()),
-    [],
-  );
-  // Admin bypass (audit != null) → quét tối đa 10 mã/lượt (giới hạn hiệu năng TC-35).
-  const maxSymbols = !entitlement.allowed
-    ? 0
-    : entitlement.audit !== null
-      ? SCANNER_MAX_SYMBOLS_PER_SWEEP
-      : maxSymbolsForPlan(entitlement.effectivePlan);
+  // ADM-HIDE (ADR-0059): không còn Admin bypass — số mã tối đa chỉ
+  // theo gói hiệu lực (Free = 0, khóa; Pro Full = 8; VIP = 10).
+  const entitlement = useMemo(() => canUse("scanner.realtime", loadLicenseState(), Date.now()), []);
+  const maxSymbols = !entitlement.allowed ? 0 : maxSymbolsForPlan(entitlement.effectivePlan);
 
   const getService = (): ScannerService | null => {
     if (serviceRef.current !== null) return serviceRef.current;

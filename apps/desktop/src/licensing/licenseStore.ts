@@ -1,15 +1,20 @@
 /**
- * Nối license/phiên với localStorage — LIC-HARD lát 1 (ADR-0058; GD7 ADR-0028).
+ * Nối license với localStorage — ADM-HIDE (ADR-0059; LIC-HARD lát 1
+ * ADR-0058; GD7 ADR-0028).
  *
- * - Chỉ lưu LicenseState (license đã ký + plan/hạn) và vai trò phiên.
+ * - Chỉ lưu LicenseState (license đã ký + plan/hạn).
  *   Key thô KHÔNG bao giờ được lưu bền (đã nhập là quên). License đã ký
  *   (token) ĐƯỢC lưu — sửa token cũng vô ích vì chữ ký sẽ trượt khi
  *   verify lại (LIC-12).
  * - Khóa lưu trữ v2 ("goldpulse.license.v2"): dữ liệu v1 (GD7, plan+hạn
  *   rời từ key checksum) KHÔNG được đọc nữa — key v1 đã khai tử (LIC-02);
  *   dữ liệu v1 còn sót trong localStorage chỉ là rác vô hại.
+ * - ADM-HIDE (D-ADM-03): tài khoản Admin đã bỏ hẳn — không còn phiên
+ *   Admin/User. Key cũ `goldpulse.session.v1` còn sót thì
+ *   migrateLegacyAdminSession() xóa ở lần chạy đầu tiên của bản mới
+ *   (trả true nếu đã xóa — App hiện thông báo chuyển đổi một lần).
  * - localStorage lỗi/đầy/không có thì store bộ nhớ fallback, app vẫn
- *   chạy ở gói Free / phiên user (fail-safe, không crash).
+ *   chạy ở gói Free (fail-safe, không crash).
  * - Verify lại license đã lưu: `refreshStoredLicense()` (async — cần mã
  *   máy qua lệnh Rust) chạy khi mở app (main.tsx) + khi mở Cài đặt.
  *   loadLicenseState() giữ đồng bộ như cũ (chỉ đọc, không verify) để
@@ -21,25 +26,24 @@
 import {
   EMBEDDED_PUBLIC_KEYS,
   NO_LICENSE,
-  USER_SESSION,
   activateSignedLicense,
   createMemoryLicenseStore,
-  createMemorySessionStore,
   normalizeLicense,
   readLicense,
-  readSession,
   type EmbeddedPublicKeys,
   type LicenseState,
   type LicenseStore,
-  type Session,
-  type SessionStore,
 } from "@goldpulse/licensing";
 import { getMachineFingerprint } from "./machineFingerprint.js";
 
 /** Key localStorage lưu license đã ký — token + plan/hạn, KHÔNG lưu key thô. */
 export const LICENSE_STORAGE_KEY = "goldpulse.license.v2";
-/** Key localStorage lưu vai trò phiên Admin/User. */
-export const SESSION_STORAGE_KEY = "goldpulse.session.v1";
+/**
+ * Key localStorage cũ lưu vai trò phiên Admin/User (GD7) — ADM-HIDE đã
+ * bỏ Admin hẳn nên key này KHÔNG còn được đọc/ghi; chỉ còn tên để
+ * migrateLegacyAdminSession() xóa một lần khi nâng cấp.
+ */
+const LEGACY_SESSION_STORAGE_KEY = "goldpulse.session.v1";
 
 function storageAvailable(): boolean {
   try {
@@ -138,37 +142,9 @@ export function createLocalLicenseStore(): LicenseStore {
   };
 }
 
-/** SessionStore lưu localStorage (fallback bộ nhớ khi không ghi được). */
-export function createLocalSessionStore(): SessionStore {
-  const memory = createMemorySessionStore();
-  return {
-    load(): Session | null {
-      const parsed = readJson(SESSION_STORAGE_KEY);
-      if (parsed === null) return memory.load();
-      if (typeof parsed !== "object" || parsed === null) return null;
-      const candidate = parsed as Partial<Session>;
-      if (candidate.role !== "admin" && candidate.role !== "user") return null;
-      return { role: candidate.role };
-    },
-    save(session: Session): void {
-      memory.save(session);
-      writeJson(SESSION_STORAGE_KEY, session);
-    },
-    clear(): void {
-      memory.clear();
-      removeKey(SESSION_STORAGE_KEY);
-    },
-  };
-}
-
 /** Đọc license hiện tại của máy (thiếu/hỏng → Free). */
 export function loadLicenseState(): LicenseState {
   return readLicense(createLocalLicenseStore());
-}
-
-/** Đọc phiên hiện tại của máy (thiếu/hỏng → user thường). */
-export function loadSessionState(): Session {
-  return readSession(createLocalSessionStore());
 }
 
 /** Lưu license (license đã ký + plan/hạn — không lưu key thô). */
@@ -176,14 +152,27 @@ export function saveLicenseState(license: LicenseState): void {
   createLocalLicenseStore().save(license);
 }
 
-/** Lưu vai trò phiên. */
-export function saveSessionState(session: Session): void {
-  createLocalSessionStore().save(session);
-}
-
 /** Xóa license về Free (dùng khi key hết hạn bị thu hồi / đổi gói). */
 export function clearLicenseState(): void {
   createLocalLicenseStore().clear();
+}
+
+/**
+ * ADM-HIDE, chuyển đổi một lần (D-ADM-03): xóa key phiên Admin cũ
+ * `goldpulse.session.v1` khỏi localStorage (nếu còn). Trả true khi
+ * đã xóa (App hiện thông báo chuyển đổi một lần); false khi không
+ * có key (máy chưa từng bật Admin, hoặc đã chuyển đổi rồi).
+ * Không throw: localStorage lỗi thì coi như không có key.
+ */
+export function migrateLegacyAdminSession(): boolean {
+  try {
+    if (!storageAvailable()) return false;
+    if (localStorage.getItem(LEGACY_SESSION_STORAGE_KEY) === null) return false;
+    localStorage.removeItem(LEGACY_SESSION_STORAGE_KEY);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -242,5 +231,5 @@ export async function refreshStoredLicense(
   }
 }
 
-export { NO_LICENSE, USER_SESSION };
-export type { LicenseState, Session };
+export { NO_LICENSE };
+export type { LicenseState };
