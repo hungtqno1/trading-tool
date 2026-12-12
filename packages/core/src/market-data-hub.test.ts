@@ -792,27 +792,32 @@ describe("V11-1 — Data Quality Gate + stale detection (D-9, TC-16/TC-23/TC-26)
   });
 
   it("tick moi ve -> het stale, den + providerStatus tro lai binh thuong (recovery)", async () => {
-    const { hub } = makeV11Hub();
-    const provider = new FakeProvider();
-    await hub.start("XAUUSD", provider);
-    provider.emitStatus("connected");
-    // Dung tick gio thuc (nhu TC-10) de latency ~ 0 — tick o moc
-    // fixture qua khu se lam latency lon -> den vang, khong phai xanh.
-    const base = Math.floor(Date.now() / MIN) * MIN;
-    provider.emitTick(tick(base, 3669));
-    expect(hub.getSourceState("XAUUSD", base + 21_000).providerStatus).toBe("down");
-    // Tick hoi phuc phai o moc "hien tai" that (Date.now()), khong phai
-    // base+25s — chay test vao cuoi phut thi base+25s da o qua khu,
-    // latency > 1s se lam den vang (flake theo gio wall-clock).
-    const nowMs = Date.now();
-    provider.emitTick(tick(nowMs, 3670));
-    const s = hub.getSourceState("XAUUSD", nowMs);
-    expect(s.stale).toBe(false);
-    expect(s.providerStatus).toBe("connected");
-    expect(s.light).toBe("green");
-    expect(hub.alertsPaused("XAUUSD", nowMs)).toBe(false);
-    expect(hub.isDataReliable("XAUUSD", nowMs - (nowMs % MIN), nowMs)).toBe(true);
-    await hub.stop("XAUUSD");
+    // Co dinh dong ho vao thu Hai (thi truong mo) bang fake timers:
+    // ban cu dung Date.now() that nen fail xac dinh khi chay cuoi tuan
+    // (vang dong cua -> khong stale -> providerStatus khong "down").
+    // Fake timers cung giu latency ~ 0 cho tick hoi phuc (den xanh).
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(MONDAY);
+      const { hub } = makeV11Hub();
+      const provider = new FakeProvider();
+      await hub.start("XAUUSD", provider);
+      provider.emitStatus("connected");
+      provider.emitTick(tick(MONDAY, 3669));
+      expect(hub.getSourceState("XAUUSD", MONDAY + 21_000).providerStatus).toBe("down");
+      const nowMs = MONDAY + 25_000;
+      vi.setSystemTime(nowMs);
+      provider.emitTick(tick(nowMs, 3670));
+      const s = hub.getSourceState("XAUUSD", nowMs);
+      expect(s.stale).toBe(false);
+      expect(s.providerStatus).toBe("connected");
+      expect(s.light).toBe("green");
+      expect(hub.alertsPaused("XAUUSD", nowMs)).toBe(false);
+      expect(hub.isDataReliable("XAUUSD", nowMs - (nowMs % MIN), nowMs)).toBe(true);
+      await hub.stop("XAUUSD");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("thi truong dong (thu 7) -> khong danh stale du khong co tick ca phut", async () => {
