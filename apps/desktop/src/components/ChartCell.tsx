@@ -1048,7 +1048,22 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
         const meta = getIndicator(inst.defId);
         if (def === undefined || meta === undefined) continue;
         const typedDef = def as unknown as Parameters<typeof createIndicatorEngine>[0];
-        const engine = createIndicatorEngine(typedDef, inst.params);
+        // Phong thu: params loi (vd. period 0 tu ban cu) lam create nem —
+        // bo qua chi bao do + ghi diagnostic, khong nem len effect (nem
+        // len se go cay React thanh man hinh den).
+        let engine: ReturnType<typeof createIndicatorEngine>;
+        try {
+          engine = createIndicatorEngine(typedDef, inst.params);
+        } catch (err) {
+          safeEngine()?.logDiagnostic("indicator-create-failed", {
+            defId: inst.defId,
+            symbol: cell.symbol,
+            timeframe: cell.timeframe,
+            params: inst.params,
+            message: err instanceof Error ? err.message : String(err),
+          });
+          continue;
+        }
         indEnginesRef.current.set(inst.instanceId, engine);
         let points: IndicatorSeriesPoint[];
         let committedThrough: number;

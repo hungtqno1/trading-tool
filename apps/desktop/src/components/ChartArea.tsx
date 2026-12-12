@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { IChartApi, MouseEventParams } from "lightweight-charts";
 import { useAppStore } from "../store.js";
 import { ChartCell } from "./ChartCell.js";
+import { ErrorBoundary } from "./ErrorBoundary.js";
 import { IndicatorLibrary } from "./IndicatorLibrary.js";
 import { IndicatorSettings } from "./IndicatorSettings.js";
 import { getAllCharts } from "./chart-registry.js";
@@ -76,7 +77,16 @@ export function ChartArea() {
             className={`chart-cell-wrap${cell.id === activeCellId ? " active" : ""}`}
             onClick={() => setActiveCell(cell.id)}
           >
-            <ChartCell cell={cell} />
+            {/* Phong thu man hinh den: loi render 1 o khong den ca app;
+                doi ma/khung/chi bao (resetKey) tu ve lai o do. */}
+            <ErrorBoundary
+              boundary="chart-cell"
+              resetKey={`${cell.id}|${cell.symbol}|${cell.timeframe}|${cell.indicators
+                .map((i) => i.instanceId)
+                .join(",")}`}
+            >
+              <ChartCell cell={cell} />
+            </ErrorBoundary>
           </div>
         ))}
       </div>

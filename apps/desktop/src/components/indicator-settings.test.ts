@@ -82,6 +82,32 @@ const EXPECTED_NEW: ReadonlyArray<readonly [string, string, string]> = [
   ["indicator.defaultValue", "Mặc định: {value}", "Default: {value}"],
   ["indicator.colorSwatch", "Màu {color}", "Color {color}"],
   ["indicator.settingsTitle", "Cài đặt {name}", "Settings for {name}"],
+  // PR phong thu man hinh den: 5 key bao loi validate params (R5 duyet chu sau).
+  [
+    "indicator.errorMustBeInteger",
+    'Tham số "{label}" phải là số nguyên ≥ {min}.',
+    'Parameter "{label}" must be an integer ≥ {min}.',
+  ],
+  [
+    "indicator.errorMustBePositive",
+    'Tham số "{label}" phải lớn hơn 0.',
+    'Parameter "{label}" must be greater than 0.',
+  ],
+  [
+    "indicator.errorMustBeNonNegative",
+    'Tham số "{label}" phải ≥ 0.',
+    'Parameter "{label}" must be ≥ 0.',
+  ],
+  [
+    "indicator.errorOutOfRange",
+    'Tham số "{label}" phải nằm trong khoảng {min}–{max}.',
+    'Parameter "{label}" must be between {min} and {max}.',
+  ],
+  [
+    "indicator.errorThresholdOrder",
+    'Tham số "{label}" phải lớn hơn ngưỡng Quá bán và không quá 100.',
+    'Parameter "{label}" must be greater than the Oversold threshold and at most 100.',
+  ],
 ];
 
 /** [key, vi, en] — 4 key settings.* dung lai (R5 §4), ghim nguyen van. */
@@ -127,8 +153,8 @@ function render(initialTab: "params" | "display" | "thresholds" = "params"): str
 }
 
 describe("i18n nhan tham so chi bao (R5 §1–§4)", () => {
-  it("31 key indicator.* moi co du vi+en, khong rong; tap key vi=en", () => {
-    expect(EXPECTED_NEW).toHaveLength(31);
+  it("36 key indicator.* (31 R5 + 5 loi validate) co du vi+en, khong rong; tap key vi=en", () => {
+    expect(EXPECTED_NEW).toHaveLength(36);
     const viKeys = Object.keys(STRINGS.vi)
       .filter((k) => k.startsWith("indicator."))
       .sort();
@@ -371,20 +397,122 @@ describe("parseIndicatorParams — giu nguyen key an khi luu (R5 §2)", () => {
         { displacementAtr: "abc" },
         { displacementAtr: 1.5 },
       ),
-    ).toEqual({ ok: false, key: "displacementAtr" });
+    ).toEqual({ ok: false, key: "displacementAtr", reason: "number" });
     expect(
       parseIndicatorParams(
         { displacementAtr: 1.5 },
         { displacementAtr: "" },
         { displacementAtr: 1.5 },
       ),
-    ).toEqual({ ok: false, key: "displacementAtr" });
+    ).toEqual({ ok: false, key: "displacementAtr", reason: "number" });
     expect(
       parseIndicatorParams(
         { displacementAtr: 1.5 },
         { displacementAtr: "  " },
         { displacementAtr: 1.5 },
       ),
-    ).toEqual({ ok: false, key: "displacementAtr" });
+    ).toEqual({ ok: false, key: "displacementAtr", reason: "number" });
+  });
+});
+
+describe("parseIndicatorParams — validate gia tri khi luu (phong thu man hinh den)", () => {
+  it("period 0/am/thap phan/NaN bi tu choi (integer >= 1); period hop le duoc luu", () => {
+    for (const raw of ["0", "-5", "1.5", "NaN"]) {
+      const result = parseIndicatorParams({ period: 20 }, { period: raw }, { period: 20 });
+      expect(result.ok).toBe(false);
+      if (!result.ok && raw !== "NaN") {
+        expect(result).toMatchObject({ key: "period", reason: "integer", min: 1 });
+      }
+    }
+    expect(parseIndicatorParams({ period: 20 }, { period: "1" }, { period: 20 })).toEqual({
+      ok: true,
+      params: { period: 1 },
+    });
+    expect(parseIndicatorParams({ period: 20 }, { period: "14" }, { period: 20 })).toEqual({
+      ok: true,
+      params: { period: 14 },
+    });
+  });
+
+  it("cac key chu ky khac cung la so nguyen >= 1; fractal >= 3", () => {
+    for (const key of [
+      "atrPeriod",
+      "kPeriod",
+      "dPeriod",
+      "smooth",
+      "fast",
+      "slow",
+      "signal",
+      "signalMa",
+    ]) {
+      const result = parseIndicatorParams({ [key]: 10 }, { [key]: "0" }, { [key]: 10 });
+      expect(result).toMatchObject({ ok: false, key, reason: "integer", min: 1 });
+    }
+    expect(parseIndicatorParams({ fractal: 5 }, { fractal: "2" }, { fractal: 5 })).toMatchObject({
+      ok: false,
+      key: "fractal",
+      reason: "integer",
+      min: 3,
+    });
+    expect(parseIndicatorParams({ fractal: 5 }, { fractal: "3" }, { fractal: 5 })).toEqual({
+      ok: true,
+      params: { fractal: 3 },
+    });
+  });
+
+  it("he so thap phan: multiplier/displacementAtr/step/max > 0; af/stdDev >= 0", () => {
+    for (const key of ["multiplier", "displacementAtr", "step", "max"]) {
+      expect(parseIndicatorParams({ [key]: 1 }, { [key]: "0" }, { [key]: 1 })).toMatchObject({
+        ok: false,
+        key,
+        reason: "positive",
+      });
+      expect(parseIndicatorParams({ [key]: 1 }, { [key]: "-0.5" }, { [key]: 1 })).toMatchObject({
+        ok: false,
+        key,
+        reason: "positive",
+      });
+    }
+    expect(
+      parseIndicatorParams({ multiplier: 3 }, { multiplier: "2.5" }, { multiplier: 3 }),
+    ).toEqual({ ok: true, params: { multiplier: 2.5 } });
+    for (const key of ["af", "stdDev"]) {
+      expect(parseIndicatorParams({ [key]: 0.02 }, { [key]: "-1" }, { [key]: 0.02 })).toMatchObject(
+        {
+          ok: false,
+          key,
+          reason: "nonNegative",
+        },
+      );
+      expect(parseIndicatorParams({ [key]: 0.02 }, { [key]: "0" }, { [key]: 0.02 })).toEqual({
+        ok: true,
+        params: { [key]: 0 },
+      });
+    }
+  });
+
+  it("nguong overbought/oversold trong 0-100 va overbought > oversold", () => {
+    const defaults = { period: 14, overbought: 70, oversold: 30 };
+    expect(
+      parseIndicatorParams(defaults, { period: "14", overbought: "101", oversold: "30" }, defaults),
+    ).toMatchObject({ ok: false, key: "overbought", reason: "range", min: 0, max: 100 });
+    expect(
+      parseIndicatorParams(defaults, { period: "14", overbought: "70", oversold: "-1" }, defaults),
+    ).toMatchObject({ ok: false, key: "oversold", reason: "range", min: 0, max: 100 });
+    expect(
+      parseIndicatorParams(defaults, { period: "14", overbought: "30", oversold: "70" }, defaults),
+    ).toMatchObject({ ok: false, key: "overbought", reason: "thresholdOrder" });
+    expect(
+      parseIndicatorParams(defaults, { period: "14", overbought: "70", oversold: "30" }, defaults),
+    ).toEqual({ ok: true, params: { period: 14, overbought: 70, oversold: 30 } });
+  });
+
+  it("key so khong co rang buoc rieng (threshold ADX) chi can huu han", () => {
+    expect(parseIndicatorParams({ threshold: 20 }, { threshold: "-5" }, { threshold: 20 })).toEqual(
+      { ok: true, params: { threshold: -5 } },
+    );
+    expect(
+      parseIndicatorParams({ threshold: 20 }, { threshold: "abc" }, { threshold: 20 }),
+    ).toMatchObject({ ok: false, key: "threshold", reason: "number" });
   });
 });

@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App.js";
+import { ErrorBoundary } from "./components/ErrorBoundary.js";
 import "./styles.css";
 import { createEngine } from "./engine/engine.js";
 import { refreshStoredLicense } from "./licensing/licenseStore.js";
@@ -14,6 +15,10 @@ void refreshStoredLicense().catch(() => undefined);
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <App />
+    {/* Phong thu man hinh den cap app: loi render ngoai o bieu do van
+        hien thong bao + nut Thu lai thay vi trang den. */}
+    <ErrorBoundary boundary="app">
+      <App />
+    </ErrorBoundary>
   </React.StrictMode>,
 );

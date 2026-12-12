@@ -515,3 +515,26 @@
 .plan-stats-not-enough {
   color: #b26a00;
 }
+
+/* ErrorBoundary phong thu: fallback thay man hinh den khi 1 vung loi render. */
+.gp-error-boundary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: auto;
+}
+
+.gp-error-boundary-title {
+  color: #ef5350;
+  font-weight: 600;
+}
+
+.gp-error-boundary-body {
+  font-size: 13px;
+  line-height: 1.5;
+  max-width: 520px;
+}

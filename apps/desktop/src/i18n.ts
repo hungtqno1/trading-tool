@@ -479,6 +479,19 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "indicator.param.fractal": "Số nến fractal (mỗi bên)",
     "indicator.param.displacementAtr": "Biên độ phá vỡ tối thiểu (lần ATR)",
     "indicator.errorMustBeNumber": 'Tham số "{label}" phải là số.',
+    "indicator.errorMustBeInteger": 'Tham số "{label}" phải là số nguyên ≥ {min}.',
+    "indicator.errorMustBePositive": 'Tham số "{label}" phải lớn hơn 0.',
+    "indicator.errorMustBeNonNegative": 'Tham số "{label}" phải ≥ 0.',
+    "indicator.errorOutOfRange": 'Tham số "{label}" phải nằm trong khoảng {min}–{max}.',
+    "indicator.errorThresholdOrder":
+      'Tham số "{label}" phải lớn hơn ngưỡng Quá bán và không quá 100.',
+    "errorBoundary.title": "Phần này gặp lỗi hiển thị",
+    "errorBoundary.body":
+      "Một lỗi bất ngờ đã xảy ra khi vẽ phần này. Các phần còn lại của ứng dụng vẫn hoạt động. Bấm Thử lại để vẽ lại; nếu lỗi lặp lại, hãy gỡ chỉ báo vừa thêm hoặc khởi động lại ứng dụng.",
+    "errorBoundary.retry": "Thử lại",
+    "errorBoundary.appTitle": "Ứng dụng gặp lỗi hiển thị",
+    "errorBoundary.appBody":
+      "Một lỗi bất ngờ đã xảy ra khi vẽ ứng dụng. Bấm Thử lại để vẽ lại; nếu lỗi lặp lại, hãy khởi động lại ứng dụng.",
     "indicator.noEditableParams": "Chỉ báo này không có tham số chỉnh được.",
     "indicator.noThresholds": "Chỉ báo này không có ngưỡng (Quá mua / Quá bán / Ngưỡng ADX).",
     "indicator.saveParams": "Lưu tham số",
@@ -1413,6 +1426,19 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "indicator.param.fractal": "Fractal candles (each side)",
     "indicator.param.displacementAtr": "Minimum breakout size (× ATR)",
     "indicator.errorMustBeNumber": 'Parameter "{label}" must be a number.',
+    "indicator.errorMustBeInteger": 'Parameter "{label}" must be an integer ≥ {min}.',
+    "indicator.errorMustBePositive": 'Parameter "{label}" must be greater than 0.',
+    "indicator.errorMustBeNonNegative": 'Parameter "{label}" must be ≥ 0.',
+    "indicator.errorOutOfRange": 'Parameter "{label}" must be between {min} and {max}.',
+    "indicator.errorThresholdOrder":
+      'Parameter "{label}" must be greater than the Oversold threshold and at most 100.',
+    "errorBoundary.title": "This section hit a display error",
+    "errorBoundary.body":
+      "An unexpected error occurred while drawing this section. The rest of the app keeps working. Click Retry to draw it again; if the error repeats, remove the indicator you just added or restart the app.",
+    "errorBoundary.retry": "Retry",
+    "errorBoundary.appTitle": "The app hit a display error",
+    "errorBoundary.appBody":
+      "An unexpected error occurred while drawing the app. Click Retry to draw it again; if the error repeats, restart the app.",
     "indicator.noEditableParams": "This indicator has no editable parameters.",
     "indicator.noThresholds":
       "This indicator has no thresholds (Overbought / Oversold / ADX threshold).",
