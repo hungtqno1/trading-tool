@@ -72,6 +72,9 @@ interface AlertTextStrings {
   aboveThreshold: string;
   belowThreshold: string;
   atThreshold: string;
+  meaningBuy: string;
+  meaningSell: string;
+  meaningTouch: string;
   stagePre: (remainingSec: number | null) => string;
   stageConfirm: string;
   stageCancel: string;
@@ -101,6 +104,12 @@ const STRINGS: Record<AlertTextLanguage, AlertTextStrings> = {
     aboveThreshold: "Cao hơn ngưỡng",
     belowThreshold: "Thấp hơn ngưỡng",
     atThreshold: "Đúng ngưỡng",
+    meaningBuy:
+      "Ý nghĩa: điểm mua theo điều kiện bạn tự đặt — hướng tăng khi giá ở trên ngưỡng. Đây là cảnh báo điều kiện của bạn, không phải thiết lập đạt chuẩn của Decision Engine.",
+    meaningSell:
+      "Ý nghĩa: điểm bán theo điều kiện bạn tự đặt — hướng giảm khi giá ở dưới ngưỡng. Đây là cảnh báo điều kiện của bạn, không phải thiết lập đạt chuẩn của Decision Engine.",
+    meaningTouch:
+      "Ý nghĩa: cảnh báo khi giá chạm đúng ngưỡng bạn đặt. Đây là cảnh báo điều kiện của bạn, không phải thiết lập đạt chuẩn của Decision Engine.",
     stagePre: (remainingSec) =>
       remainingSec === null
         ? "Giai đoạn: Sớm — điều kiện đang đúng trong nến; chờ nến đóng để xác nhận"
@@ -136,6 +145,12 @@ const STRINGS: Record<AlertTextLanguage, AlertTextStrings> = {
     aboveThreshold: "Above threshold",
     belowThreshold: "Below threshold",
     atThreshold: "At threshold",
+    meaningBuy:
+      "Meaning: a buy point under the condition you set — the up direction while price is above the threshold. This is your condition alert, not a qualified Decision Engine setup.",
+    meaningSell:
+      "Meaning: a sell point under the condition you set — the down direction while price is below the threshold. This is your condition alert, not a qualified Decision Engine setup.",
+    meaningTouch:
+      "Meaning: an alert when price touches exactly the threshold you set. This is your condition alert, not a qualified Decision Engine setup.",
     stagePre: (remainingSec) =>
       remainingSec === null
         ? "Stage: Pre — condition holds inside the candle; waiting for the close to confirm"
@@ -251,6 +266,15 @@ export class NotificationDispatcher {
       lines.push(`${s.threshold}: ${formatAlertThreshold(threshold, lang)}`);
       lines.push(`${s.currentPrice}: ${formatAlertPrice(event.price, lang)}`);
       lines.push(`${distanceLabel}: ${distancePart}`);
+      // Dòng giải thích hướng theo toán tử (R5 §8.2, Founder 12/12):
+      // khung theo điều kiện người dùng tự đặt, không hô lệnh mua/bán.
+      lines.push(
+        op === ">=" || op === ">" || op === "crossAbove"
+          ? s.meaningBuy
+          : op === "<=" || op === "<" || op === "crossBelow"
+            ? s.meaningSell
+            : s.meaningTouch,
+      );
     } else {
       // Điều kiện chung: formatter không có giá trị toán hạng nên không
       // tính khoảng cách chỉ báo (giới hạn dữ liệu R5 §2, không bịa).

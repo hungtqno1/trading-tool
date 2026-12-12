@@ -440,6 +440,7 @@ describe("formatText — mẫu R5 2026-12-11 (giá-ngưỡng, giai đoạn, EN)"
         "Ngưỡng: 3.583",
         "Giá hiện tại: 3.730,4",
         "Cao hơn ngưỡng: +147,4 (+4,11%)",
+        "Ý nghĩa: điểm mua theo điều kiện bạn tự đặt — hướng tăng khi giá ở trên ngưỡng. Đây là cảnh báo điều kiện của bạn, không phải thiết lập đạt chuẩn của Decision Engine.",
         "Giai đoạn: Xác nhận — nến đã đóng, điều kiện vẫn đúng",
         "Thời gian: 16:54:00 11/12/2026 (giờ VN)",
         "Không phải khuyến nghị đầu tư.",
@@ -460,6 +461,7 @@ describe("formatText — mẫu R5 2026-12-11 (giá-ngưỡng, giai đoạn, EN)"
         "Threshold: 3,583",
         "Current price: 3,730.4",
         "Above threshold: +147.4 (+4.11%)",
+        "Meaning: a buy point under the condition you set — the up direction while price is above the threshold. This is your condition alert, not a qualified Decision Engine setup.",
         "Stage: Confirmed — candle closed, condition still holds",
         "Time: 16:54:00 11 Dec 2026 (VN time)",
         "Not investment advice.",
@@ -473,6 +475,7 @@ describe("formatText — mẫu R5 2026-12-11 (giá-ngưỡng, giai đoạn, EN)"
     expect(text).toContain("[XÁC NHẬN] Cảnh báo giá XAUUSD @ 3800 — giá dưới ngưỡng");
     expect(text).toContain("Ngưỡng: 3.800");
     expect(text).toContain("Thấp hơn ngưỡng: -69,6 (-1,83%)");
+    expect(text).toContain("Ý nghĩa: điểm bán theo điều kiện bạn tự đặt — hướng giảm khi giá ở dưới ngưỡng.");
   });
 
   it("Sớm giá-ngưỡng: dòng giai đoạn gộp còn N giây; thiếu remainingSec thì bỏ cụm", () => {
