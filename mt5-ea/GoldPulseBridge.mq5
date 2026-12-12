@@ -75,7 +75,7 @@ ulong  g_msgSeq = 0;
 //+------------------------------------------------------------------+
 //| JSON toi thieu (MQL5 khong co JSON parser san co)                |
 //+------------------------------------------------------------------+
-bool JsonGetString(const string &json, const string &key, string &out)
+bool JsonGetString(string json, string key, string &out)
 {
    string pat = "\"" + key + "\":\"";
    int i = StringFind(json, pat);
@@ -91,7 +91,7 @@ bool JsonGetString(const string &json, const string &key, string &out)
 
 // Tim "key":<so> — tra false khi key vang mat, gia tri null, hoac
 // khong phai so. Chap nhan ca dang khoa hoc (1e-7).
-bool JsonGetNumber(const string &json, const string &key, string &out)
+bool JsonGetNumber(string json, string key, string &out)
 {
    string pat = "\"" + key + "\":";
    int i = StringFind(json, pat);
@@ -117,7 +117,7 @@ bool JsonGetNumber(const string &json, const string &key, string &out)
    return(true);
 }
 
-bool JsonGetDouble(const string &json, const string &key, double &out)
+bool JsonGetDouble(string json, string key, double &out)
 {
    string num = "";
    if(!JsonGetNumber(json, key, num))
@@ -126,7 +126,7 @@ bool JsonGetDouble(const string &json, const string &key, double &out)
    return(true);
 }
 
-bool JsonGetLong(const string &json, const string &key, long &out)
+bool JsonGetLong(string json, string key, long &out)
 {
    string num = "";
    if(!JsonGetNumber(json, key, num))
@@ -137,7 +137,7 @@ bool JsonGetLong(const string &json, const string &key, long &out)
 
 // Escape gia tri chuoi khi ghep JSON (broker comment co the chua
 // dau ngoac kep — khong escape se vo JSON).
-string JsonEscape(const string &s)
+string JsonEscape(string s)
 {
    string out = s;
    StringReplace(out, "\\", "\\\\");
@@ -155,7 +155,7 @@ string Num(const double v)
 }
 
 // Gia tri chuoi JSON: "null" hoac "\"...\"" (da escape).
-string JsonStringOrNull(const string &s)
+string JsonStringOrNull(string s)
 {
    if(s == "")
       return("null");
@@ -191,7 +191,7 @@ string RetcodeName(const int retcode)
 }
 
 // retcodeText = ten ma nguyen van + comment broker (neu co).
-string RetcodeText(const int retcode, const string &brokerComment)
+string RetcodeText(const int retcode, string brokerComment)
 {
    string text = RetcodeName(retcode);
    if(brokerComment != "")
@@ -200,7 +200,7 @@ string RetcodeText(const int retcode, const string &brokerComment)
 }
 
 // Comment MT5 gioi han 31 ky tu — cat GIU DAU "gp-<uuid>..." (§6.4).
-string TruncateComment(const string &comment)
+string TruncateComment(string comment)
 {
    if(StringLen(comment) <= 31)
       return(comment);
@@ -208,7 +208,7 @@ string TruncateComment(const string &comment)
 }
 
 // Filling mode theo symbol (IOC uu tien, roi FOK, cuoi cung RETURN).
-ENUM_ORDER_TYPE_FILLING FillingMode(const string &symbol)
+ENUM_ORDER_TYPE_FILLING FillingMode(string symbol)
 {
    uint mode = (uint)SymbolInfoInteger(symbol, SYMBOL_FILLING_MODE);
    if((mode & SYMBOL_FILLING_IOC) != 0)
@@ -242,19 +242,19 @@ bool ReadSessionFile(string &outToken, int &outPort)
    return(true);
 }
 
-string NewId(const string &prefix)
+string NewId(string prefix)
 {
    g_msgSeq++;
    return(prefix + "-" + IntegerToString((long)g_msgSeq));
 }
 
-string Envelope(const string &id, const string &type, const string &payloadJson)
+string Envelope(string id, string type, string payloadJson)
 {
    return(StringFormat("{\"protocol\":1,\"id\":\"%s\",\"type\":\"%s\",\"auth\":\"%s\",\"payload\":%s}",
                        id, type, JsonEscape(g_token), payloadJson));
 }
 
-void SendLine(const string &line)
+void SendLine(string line)
 {
    if(!g_connected || g_socket == INVALID_HANDLE)
       return;
@@ -348,7 +348,7 @@ void TryConnect(const bool isAuthRetry)
 //+------------------------------------------------------------------+
 //| Xu ly dong nhan duoc + loi tu Rust                               |
 //+------------------------------------------------------------------+
-void HandleRustError(const string &code)
+void HandleRustError(string code)
 {
    if(code == "AUTH_FAILED")
      {
@@ -375,7 +375,7 @@ void HandleRustError(const string &code)
    ScheduleBackoff();
 }
 
-void HandleLine(const string &line)
+void HandleLine(string line)
 {
    // Rust la server local dang tin; chi kiem protocol (khong kiem
    // lai auth chieu ve — EA khong can xac thuc Rust).
@@ -448,10 +448,10 @@ void ProcessRecvBuffer()
 //+------------------------------------------------------------------+
 //| Tra loi cac message (moi response kem dung id da nhan)           |
 //+------------------------------------------------------------------+
-void RespondOrderResult(const string &id, const string &clientOrderId, const int retcode,
-                        const string &retcodeText, const string &ticket,
+void RespondOrderResult(string id, string clientOrderId, const int retcode,
+                        string retcodeText, string ticket,
                         const double volume, const double price,
-                        const double bid, const double ask, const string &comment)
+                        const double bid, const double ask, string comment)
 {
    string payload = StringFormat(
       "{\"clientOrderId\":\"%s\",\"retcode\":%d,\"retcodeText\":\"%s\",\"ticket\":%s,\"volume\":%s,\"price\":%s,\"bid\":%s,\"ask\":%s,\"comment\":%s}",
@@ -461,7 +461,7 @@ void RespondOrderResult(const string &id, const string &clientOrderId, const int
    SendLine(Envelope(id, "ORDER_RESULT", payload));
 }
 
-void HandlePlaceOrder(const string &id, const string &line)
+void HandlePlaceOrder(string id, string line)
 {
    string clientOrderId = "", symbol = "", side = "", comment = "";
    double volume = 0, sl = 0, tp = 0;
@@ -561,7 +561,7 @@ string TradeModeName(const long mode)
      }
 }
 
-void HandleGetSymbolSpec(const string &id, const string &line)
+void HandleGetSymbolSpec(string id, string line)
 {
    string symbol = "";
    JsonGetString(line, "symbol", symbol);
@@ -596,7 +596,7 @@ void HandleGetSymbolSpec(const string &id, const string &line)
    SendLine(Envelope(id, "SYMBOL_SPEC", payload));
 }
 
-void HandleGetSymbols(const string &id, const string &line)
+void HandleGetSymbols(string id, string line)
 {
    int total = SymbolsTotal(true); // chi symbol trong Market Watch
    string arr = "";
@@ -610,7 +610,7 @@ void HandleGetSymbols(const string &id, const string &line)
    SendLine(Envelope(id, "SYMBOLS", "{\"symbols\":[" + arr + "]}"));
 }
 
-void HandleGetPositions(const string &id, const string &line)
+void HandleGetPositions(string id, string line)
 {
    long magicFilter = 0;
    bool hasMagic = JsonGetLong(line, "magic", magicFilter);
@@ -647,7 +647,7 @@ void HandleGetPositions(const string &id, const string &line)
    SendLine(Envelope(id, "POSITIONS", "{\"positions\":[" + arr + "]}"));
 }
 
-void HandleGetAccount(const string &id, const string &line)
+void HandleGetAccount(string id, string line)
 {
    long login = AccountInfoInteger(ACCOUNT_LOGIN);
    string server = AccountInfoString(ACCOUNT_SERVER);
@@ -671,8 +671,8 @@ void HandleGetAccount(const string &id, const string &line)
    SendLine(Envelope(id, "ACCOUNT", payload));
 }
 
-void RespondCloseResult(const string &id, const string &ticket, const int retcode,
-                        const string &retcodeText, const double closedVolume, const double price)
+void RespondCloseResult(string id, string ticket, const int retcode,
+                        string retcodeText, const double closedVolume, const double price)
 {
    string payload = StringFormat(
       "{\"ticket\":\"%s\",\"retcode\":%d,\"retcodeText\":\"%s\",\"closedVolume\":%s,\"price\":%s}",
@@ -680,7 +680,7 @@ void RespondCloseResult(const string &id, const string &ticket, const int retcod
    SendLine(Envelope(id, "CLOSE_RESULT", payload));
 }
 
-void HandleClosePosition(const string &id, const string &line)
+void HandleClosePosition(string id, string line)
 {
    string ticketStr = "";
    double volume = 0;
@@ -742,8 +742,8 @@ void HandleClosePosition(const string &id, const string &line)
    PrintFormat("GoldPulseBridge: CLOSE_POSITION %s retcode=%d closedVolume=%s", ticketStr, (int)res.retcode, DoubleToString(res.volume, 2));
 }
 
-void RespondModifyResult(const string &id, const string &ticket, const int retcode,
-                         const string &retcodeText)
+void RespondModifyResult(string id, string ticket, const int retcode,
+                         string retcodeText)
 {
    string payload = StringFormat(
       "{\"ticket\":\"%s\",\"retcode\":%d,\"retcodeText\":\"%s\"}",
@@ -751,7 +751,7 @@ void RespondModifyResult(const string &id, const string &ticket, const int retco
    SendLine(Envelope(id, "MODIFY_RESULT", payload));
 }
 
-void HandleModifyOrder(const string &id, const string &line)
+void HandleModifyOrder(string id, string line)
 {
    string ticketStr = "";
    double sl = 0, tp = 0;
@@ -804,7 +804,7 @@ void HandleModifyOrder(const string &id, const string &line)
    PrintFormat("GoldPulseBridge: MODIFY_ORDER %s retcode=%d", ticketStr, (int)res.retcode);
 }
 
-void HandleGetDeals(const string &id, const string &line)
+void HandleGetDeals(string id, string line)
 {
    long fromMs = 0, toMs = 0;
    JsonGetLong(line, "from", fromMs);
