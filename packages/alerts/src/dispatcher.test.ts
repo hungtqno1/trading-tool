@@ -250,8 +250,12 @@ describe("NotificationDispatcher", () => {
     expect(text).toContain("Cảnh báo điều kiện");
     expect(text).toContain("XAUUSD");
     expect(text).toContain("M9");
-    expect(text).toContain("3669.13");
-    expect(text).toContain("còn 37 giây");
+    // Gia da dinh dang theo ngon ngu (mau R5 2026-12-11 §2/§5).
+    expect(text).toContain("Giá hiện tại: 3.669,1");
+    expect(text).toContain(
+      "Giai đoạn: Sớm — điều kiện đang đúng trong nến, còn 37 giây tới khi nến đóng; chờ nến đóng để xác nhận",
+    );
+    expect(text).toContain("(giờ VN)");
     expect(text).toContain("Cảnh báo mẫu");
     // D-51: nhanh dieu kien KHONG dung MUA/BAN/BUY/SELL (ke ca SELL).
     expect(text).not.toMatch(/MUA|BÁN|BUY|SELL/);
@@ -263,11 +267,11 @@ describe("NotificationDispatcher", () => {
     // CONFIRM: tag [XÁC NHẬN], khong "còn N giây".
     const confirmText = d.formatText(makeEvent("CONFIRM"), rule);
     expect(confirmText).toContain("[XÁC NHẬN]");
-    expect(confirmText).not.toContain("còn");
+    expect(confirmText).not.toMatch(/còn \d+ giây/);
     // CANCEL: tag [HỦY], khong "còn N giây", khong bia ma ly do.
     const cancelText = d.formatText(makeEvent("CANCEL"), rule);
     expect(cancelText).toContain("[HỦY]");
-    expect(cancelText).not.toContain("còn");
+    expect(cancelText).not.toMatch(/còn \d+ giây/);
     expect(cancelText).not.toMatch(/SCORE_DROP|GATE_DATA|RR_FAILED|MTF_CONFLICT/);
   });
 
@@ -301,10 +305,13 @@ describe("NotificationDispatcher", () => {
     expect(text).toContain("Điểm MUA 78/100");
     expect(text).toContain("Điểm số là mức độ đồng thuận của tín hiệu, không phải xác suất thắng.");
     expect(text).toContain("Kế hoạch giao dịch:");
-    expect(text).toContain("Vào lệnh: 3669.13");
-    expect(text).toContain("Cắt lỗ: 3660");
-    expect(text).toContain("Chốt lời: 3690");
-    expect(text).toContain("R:R: 2.4");
+    // So da dinh dang theo ngon ngu (mau R5 2026-12-11 §3/§5).
+    expect(text).toContain("Giá hiện tại: 3.669,1");
+    expect(text).toContain("Vào lệnh: 3.669,1");
+    expect(text).toContain("Cắt lỗ: 3.660,0");
+    expect(text).toContain("Chốt lời: 3.690,0");
+    expect(text).toContain("R:R: 2,4");
+    expect(text).toContain("(giờ VN)");
     expect(text.trimEnd().endsWith("Không phải khuyến nghị đầu tư.")).toBe(true);
 
     const confirm: AlertEvent = {
@@ -400,5 +407,217 @@ describe("NotificationDispatcher", () => {
     const text = d.formatText(makeEvent("PRE"), makeRule(["popup"]));
     expect(text).toContain("Cảnh báo điều kiện");
     expect(text).not.toMatch(/MUA|BÁN/);
+  });
+});
+
+describe("formatText — mẫu R5 2026-12-11 (giá-ngưỡng, giai đoạn, EN)", () => {
+  // 16:54:00 11/12/2026 gio VN = 09:54:00 UTC.
+  const FOUNDER_FIRED_AT = Date.UTC(2026, 11, 11, 9, 54, 0);
+
+  function priceRule(op: AlertRule["conditions"][number]["op"], threshold: number): AlertRule {
+    return {
+      ...makeRule(["telegram"]),
+      name: `Cảnh báo giá XAUUSD @ ${threshold}`,
+      conditions: [{ left: "price", op, right: threshold }],
+    };
+  }
+
+  function priceEvent(
+    stage: AlertEvent["stage"],
+    price: number,
+    payload?: AlertEvent["payload"],
+  ): AlertEvent {
+    return { ...makeEvent(stage), firedAt: FOUNDER_FIRED_AT, price, payload };
+  }
+
+  it("ca Founder (ngưỡng 3583, giá 3730.36893, Xác nhận): nguyên văn mẫu R5 §1 vi", () => {
+    const d = new NotificationDispatcher({ senders: {} });
+    const text = d.formatText(priceEvent("CONFIRM", 3730.36893), priceRule(">=", 3583));
+    expect(text).toBe(
+      [
+        "[XÁC NHẬN] Cảnh báo giá XAUUSD @ 3583 — giá trên ngưỡng",
+        "Mã: XAUUSD (M9)",
+        "Ngưỡng: 3.583",
+        "Giá hiện tại: 3.730,4",
+        "Cao hơn ngưỡng: +147,4 (+4,11%)",
+        "Ý nghĩa: theo điều kiện bạn tự đặt, đây là điểm mua (hướng tăng khi giá ở trên ngưỡng) — GoldPulse không đánh giá giá này có tốt hay không. Đây là cảnh báo điều kiện của bạn, không phải thiết lập đạt chuẩn của Decision Engine.",
+        "Giai đoạn: Xác nhận — nến đã đóng, điều kiện vẫn đúng",
+        "Thời gian: 16:54:00 11/12/2026 (giờ VN)",
+        "Không phải khuyến nghị đầu tư.",
+      ].join("\n"),
+    );
+    // >= la trang thai, khong ghi "da vuot".
+    expect(text).not.toContain("đã vượt");
+    expect(text).not.toMatch(/MUA|BÁN|BUY|SELL/);
+  });
+
+  it("ca Founder bản EN: nguyên văn mẫu R5 §1 en", () => {
+    const d = new NotificationDispatcher({ senders: {}, language: () => "en" });
+    const text = d.formatText(priceEvent("CONFIRM", 3730.36893), priceRule(">=", 3583));
+    expect(text).toBe(
+      [
+        "[CONFIRMED] Cảnh báo giá XAUUSD @ 3583 — above threshold",
+        "Symbol: XAUUSD (M9)",
+        "Threshold: 3,583",
+        "Current price: 3,730.4",
+        "Above threshold: +147.4 (+4.11%)",
+        "Meaning: under the condition you set, this is a buy point (up direction while price is above the threshold) — GoldPulse does not judge whether this price is a good one. This is your condition alert, not a qualified Decision Engine setup.",
+        "Stage: Confirmed — candle closed, condition still holds",
+        "Time: 16:54:00 11 Dec 2026 (VN time)",
+        "Not investment advice.",
+      ].join("\n"),
+    );
+  });
+
+  it("dưới ngưỡng (<=): hậu tố + khoảng cách âm", () => {
+    const d = new NotificationDispatcher({ senders: {} });
+    const text = d.formatText(priceEvent("CONFIRM", 3730.36893), priceRule("<=", 3800));
+    expect(text).toContain("[XÁC NHẬN] Cảnh báo giá XAUUSD @ 3800 — giá dưới ngưỡng");
+    expect(text).toContain("Ngưỡng: 3.800");
+    expect(text).toContain("Thấp hơn ngưỡng: -69,6 (-1,83%)");
+    expect(text).toContain("Ý nghĩa: theo điều kiện bạn tự đặt, đây là điểm bán (hướng giảm khi giá ở dưới ngưỡng) — GoldPulse không đánh giá giá đã chững lại hay chưa.");
+  });
+
+  it("Sớm giá-ngưỡng: dòng giai đoạn gộp còn N giây; thiếu remainingSec thì bỏ cụm", () => {
+    const d = new NotificationDispatcher({ senders: {} });
+    const pre = d.formatText(
+      priceEvent("PRE", 3730.36893, { remainingSec: 37 }),
+      priceRule(">=", 3583),
+    );
+    expect(pre).toContain("[SỚM] Cảnh báo giá XAUUSD @ 3583 — giá trên ngưỡng");
+    expect(pre).toContain(
+      "Giai đoạn: Sớm — điều kiện đang đúng trong nến, còn 37 giây tới khi nến đóng; chờ nến đóng để xác nhận",
+    );
+    // Khong con dong "còn N giây" roi rieng.
+    expect(pre.split("\n").filter((l) => l.includes("còn 37 giây"))).toHaveLength(1);
+
+    const preNoRemaining = d.formatText(priceEvent("PRE", 3730.36893), priceRule(">=", 3583));
+    expect(preNoRemaining).toContain(
+      "Giai đoạn: Sớm — điều kiện đang đúng trong nến; chờ nến đóng để xác nhận",
+    );
+  });
+
+  it("Hủy giá-ngưỡng: thẻ [HỦY] + ý nghĩa giai đoạn", () => {
+    const d = new NotificationDispatcher({ senders: {} });
+    const text = d.formatText(priceEvent("CANCEL", 3570), priceRule(">=", 3583));
+    expect(text).toContain("[HỦY] Cảnh báo giá XAUUSD @ 3583 — giá trên ngưỡng");
+    expect(text).toContain("Giai đoạn: Đã hủy — nến đã đóng, điều kiện không còn đúng");
+    expect(text).toContain("Thấp hơn ngưỡng: -13,0 (-0,36%)");
+  });
+
+  it("crossAbove/crossBelow ghi 'đã cắt'; == đúng ngưỡng khoảng cách 0", () => {
+    const d = new NotificationDispatcher({ senders: {} });
+    expect(d.formatText(priceEvent("CONFIRM", 3590), priceRule("crossAbove", 3583))).toContain(
+      "— đã cắt lên trên ngưỡng",
+    );
+    expect(d.formatText(priceEvent("CONFIRM", 3570), priceRule("crossBelow", 3583))).toContain(
+      "— đã cắt xuống dưới ngưỡng",
+    );
+    const at = d.formatText(priceEvent("CONFIRM", 3583), priceRule("==", 3583));
+    expect(at).toContain("— giá bằng ngưỡng");
+    expect(at).toContain("Đúng ngưỡng: 0 (0%)");
+  });
+
+  it("giá nhỏ < 100: 3 chữ số thập phân, ngưỡng bỏ 0 thừa", () => {
+    const d = new NotificationDispatcher({ senders: {} });
+    const rule: AlertRule = {
+      ...priceRule(">=", 0.5),
+      symbol: "XRPUSDT",
+      name: "Cảnh báo giá XRPUSDT @ 0.5",
+    };
+    const text = d.formatText(priceEvent("CONFIRM", 0.5234), rule);
+    expect(text).toContain("Ngưỡng: 0,5");
+    expect(text).toContain("Giá hiện tại: 0,523");
+    expect(text).toContain("Cao hơn ngưỡng: +0,023 (+4,68%)");
+  });
+
+  it("điều kiện chung EN + dòng phụ PRE EN (cắt lead, dự phóng)", () => {
+    const d = new NotificationDispatcher({ senders: {}, language: () => "en" });
+    const rule: AlertRule = {
+      ...makeRule(["telegram"]),
+      conditions: [{ left: "rsi.value", op: ">", right: 60 }],
+    };
+    const event: AlertEvent = {
+      ...priceEvent("PRE", 3669.13, {
+        remainingSec: 30,
+        requestedLeadTimeSec: 60,
+        effectiveLeadTimeSec: 30,
+        projected: true,
+      }),
+    };
+    const text = d.formatText(event, rule);
+    expect(text).toContain("[PRE] Condition alert — Cảnh báo mẫu");
+    expect(text).toContain("Symbol: XAUUSD (M9)");
+    expect(text).toContain("Current price: 3,669.1");
+    expect(text).toContain(
+      "Stage: Pre — condition holds inside the candle, 30s to candle close; waiting for the close to confirm",
+    );
+    expect(text).toContain("The M9 timeframe can warn at most 30s ahead");
+    expect(text).toContain("Projected — low confidence");
+    expect(text).toContain("Time: 16:54:00 11 Dec 2026 (VN time)");
+    expect(text.trimEnd().endsWith("Not investment advice.")).toBe(true);
+    expect(text).not.toMatch(/MUA|BÁN|BUY|SELL/);
+  });
+
+  it("decision EN: tiêu đề/điểm/kế hoạch/dòng phụ + số định dạng; F4 giữ nguyên tiếng Việt", () => {
+    const d = new NotificationDispatcher({ senders: {}, language: () => "en" });
+    const rule = makeRule(["telegram"]);
+    const f4 = "Các điều kiện mua đang đồng thuận hơn điều kiện bán.";
+    const pre: AlertEvent = {
+      ...priceEvent("PRE", 3669.13, {
+        buyScore: 78,
+        tradeEntry: 3669.13,
+        tradeSl: 3660,
+        tradeTp: 3690,
+        tradeRr: 2.4,
+        remainingSec: 42,
+        explanation: f4,
+      }),
+      kind: "decision",
+    };
+    const text = d.formatText(pre, rule);
+    expect(text).toContain(
+      "Qualified BUY setup — Candidate, waiting for confirmation (PRE) — 42s to candle close",
+    );
+    expect(text).toContain("Symbol: XAUUSD (M9)");
+    expect(text).toContain("Current price: 3,669.1");
+    expect(text).toContain("BUY score 78/100");
+    expect(text).toContain(f4);
+    expect(text).toContain("Trade plan:");
+    expect(text).toContain("Entry: 3,669.1");
+    expect(text).toContain("Stop loss: 3,660.0");
+    expect(text).toContain("Take profit: 3,690.0");
+    expect(text).toContain("R:R: 2.4");
+    expect(text).toContain(
+      "The score is signal agreement, not a win probability. It is normalized over the groups with data — see score details.",
+    );
+    expect(text.trimEnd().endsWith("Not investment advice.")).toBe(true);
+
+    const confirm: AlertEvent = {
+      ...priceEvent("CONFIRM", 3669.13, { sellScore: 81.2 }),
+      kind: "decision",
+    };
+    const sellRule: AlertRule = { ...rule, side: "SELL" };
+    expect(d.formatText(confirm, sellRule)).toContain("Qualified SELL setup — Confirmed");
+    expect(d.formatText(confirm, sellRule)).toContain("SELL score 81.2/100");
+
+    const cancel: AlertEvent = {
+      ...priceEvent("CANCEL", 3669.13, { cancelReason: "Điểm giảm dưới ngưỡng" }),
+      kind: "decision",
+    };
+    const cancelText = d.formatText(cancel, rule);
+    expect(cancelText).toContain("BUY setup cancelled — Điểm giảm dưới ngưỡng");
+    expect(cancelText).toContain(
+      "Cancelled does not mean you lost a trade. It means this setup no longer qualifies.",
+    );
+  });
+
+  it("ngôn ngữ lấy tại thời điểm gửi qua getter (đổi trong phiên)", () => {
+    let lang: "vi" | "en" = "vi";
+    const d = new NotificationDispatcher({ senders: {}, language: () => lang });
+    const rule = priceRule(">=", 3583);
+    expect(d.formatText(priceEvent("CONFIRM", 3730.36893), rule)).toContain("giá trên ngưỡng");
+    lang = "en";
+    expect(d.formatText(priceEvent("CONFIRM", 3730.36893), rule)).toContain("above threshold");
   });
 });

@@ -5,8 +5,25 @@
  * trong rule.channels (popup / sound / toast / telegram), chống spam
  * bằng cooldown theo rule + stage, và ghi nhật ký kênh đã gửi thật qua
  * AlertLog (nhóm B, packages/alerts/src/log.ts).
+ *
+ * Text Telegram/toast theo mẫu R5 2026-12-11 (vi+en): rule giá-ngưỡng
+ * ghi rõ hướng + ngưỡng + giá hiện tại + khoảng cách; giai đoạn kèm ý
+ * nghĩa; số/thời gian đã định dạng. Ngôn ngữ lấy tại thời điểm gửi qua
+ * DispatcherOptions.language (mặc định "vi").
  */
 
+import {
+  alertDirectionPhrase,
+  formatAlertDistance,
+  formatAlertDistancePct,
+  formatAlertPrice,
+  formatAlertRr,
+  formatAlertScore,
+  formatAlertThreshold,
+  formatAlertTime,
+  priceThresholdCondition,
+  type AlertTextLanguage,
+} from "./alert-text-format.js";
 import type { AlertLog } from "./log.js";
 import type { TelegramChannel } from "./telegram.js";
 import type { AlertChannel, AlertEvent, AlertEventStage, AlertRule } from "./types.js";
@@ -27,6 +44,11 @@ export interface DispatcherOptions {
   /** Đồng hồ (mặc định Date.now). Truyền vào để test xác định. */
   now?: () => number;
   /**
+   * Ngôn ngữ app tại thời điểm gửi (mẫu R5 §6) — ngôn ngữ có thể đổi
+   * trong phiên nên là getter, không phải giá trị cố định. Mặc định "vi".
+   */
+  language?: () => AlertTextLanguage;
+  /**
    * Callback tùy chọn khi kênh Telegram gửi lỗi (send trả ok:false) —
    * dùng để ghi diagnostic, không chặn kênh khác. Chỉ gọi cho Telegram;
    * các kênh khác giữ nguyên (lỗi thì chỉ bỏ qua, không gọi callback).
@@ -37,36 +59,132 @@ export interface DispatcherOptions {
 /** Cooldown mặc định: 60 giây cho cùng rule + stage (TC-08). */
 export const DEFAULT_DISPATCH_COOLDOWN_MS = 60_000;
 
-/** Dòng bắt buộc cuối mọi thông báo (doc §8). */
+/** Dòng bắt buộc cuối mọi thông báo tiếng Việt (doc §8). */
 export const INVESTMENT_ADVICE_DISCLAIMER = "Không phải khuyến nghị đầu tư.";
 
-const STAGE_LABEL: Record<AlertEventStage, string> = {
-  PRE: "Sớm",
-  CONFIRM: "Xác nhận",
-  CANCEL: "Đã hủy",
-};
+/** Bảng chuỗi text cảnh báo vi/en (packages/alerts không import i18n desktop). */
+interface AlertTextStrings {
+  stageTag: Record<AlertEventStage, string>;
+  conditionTitle: string;
+  symbol: string;
+  threshold: string;
+  currentPrice: string;
+  aboveThreshold: string;
+  belowThreshold: string;
+  atThreshold: string;
+  meaningBuy: string;
+  meaningSell: string;
+  meaningTouch: string;
+  stagePre: (remainingSec: number | null) => string;
+  stageConfirm: string;
+  stageCancel: string;
+  leadCut: (timeframe: string, eff: number) => string;
+  projected: string;
+  time: string;
+  disclaimer: string;
+  decisionPre: (side: string, remainingSec: number | null) => string;
+  decisionConfirm: (side: string) => string;
+  decisionCancel: (side: string, reason: string | null) => string;
+  decisionCancelNote: string;
+  score: (side: string, score: string) => string;
+  tradePlan: string;
+  entry: string;
+  stopLoss: string;
+  takeProfit: string;
+  scoreNote: string;
+}
 
-const STAGE_TAG: Record<AlertEventStage, string> = {
-  PRE: "SỚM",
-  CONFIRM: "XÁC NHẬN",
-  CANCEL: "HỦY",
+const STRINGS: Record<AlertTextLanguage, AlertTextStrings> = {
+  vi: {
+    stageTag: { PRE: "SỚM", CONFIRM: "XÁC NHẬN", CANCEL: "HỦY" },
+    conditionTitle: "Cảnh báo điều kiện",
+    symbol: "Mã",
+    threshold: "Ngưỡng",
+    currentPrice: "Giá hiện tại",
+    aboveThreshold: "Cao hơn ngưỡng",
+    belowThreshold: "Thấp hơn ngưỡng",
+    atThreshold: "Đúng ngưỡng",
+    meaningBuy:
+      "Ý nghĩa: theo điều kiện bạn tự đặt, đây là điểm mua (hướng tăng khi giá ở trên ngưỡng) — GoldPulse không đánh giá giá này có tốt hay không. Đây là cảnh báo điều kiện của bạn, không phải thiết lập đạt chuẩn của Decision Engine.",
+    meaningSell:
+      "Ý nghĩa: theo điều kiện bạn tự đặt, đây là điểm bán (hướng giảm khi giá ở dưới ngưỡng) — GoldPulse không đánh giá giá đã chững lại hay chưa. Đây là cảnh báo điều kiện của bạn, không phải thiết lập đạt chuẩn của Decision Engine.",
+    meaningTouch:
+      "Ý nghĩa: cảnh báo khi giá chạm đúng ngưỡng bạn đặt. Đây là cảnh báo điều kiện của bạn, không phải thiết lập đạt chuẩn của Decision Engine.",
+    stagePre: (remainingSec) =>
+      remainingSec === null
+        ? "Giai đoạn: Sớm — điều kiện đang đúng trong nến; chờ nến đóng để xác nhận"
+        : `Giai đoạn: Sớm — điều kiện đang đúng trong nến, còn ${remainingSec} giây tới khi nến đóng; chờ nến đóng để xác nhận`,
+    stageConfirm: "Giai đoạn: Xác nhận — nến đã đóng, điều kiện vẫn đúng",
+    stageCancel: "Giai đoạn: Đã hủy — nến đã đóng, điều kiện không còn đúng",
+    leadCut: (timeframe, eff) => `Khung ${timeframe} chỉ báo trước tối đa ${eff} giây`,
+    projected: "Dự phóng — độ tin cậy thấp",
+    time: "Thời gian",
+    disclaimer: INVESTMENT_ADVICE_DISCLAIMER,
+    decisionPre: (side, remainingSec) =>
+      `Thiết lập ${side} đạt chuẩn — Ứng viên, chờ xác nhận (PRE)` +
+      (remainingSec === null ? "" : ` — còn ${remainingSec} giây tới khi nến đóng`),
+    decisionConfirm: (side) => `Thiết lập ${side} đạt chuẩn — Đã xác nhận`,
+    decisionCancel: (side, reason) =>
+      reason === null ? `Thiết lập ${side} đã hủy` : `Thiết lập ${side} đã hủy — ${reason}`,
+    decisionCancelNote:
+      "Hủy không có nghĩa là bạn đã thua một lệnh. Nghĩa là thiết lập này không còn đủ điều kiện.",
+    score: (side, score) => `Điểm ${side} ${score}/100`,
+    tradePlan: "Kế hoạch giao dịch:",
+    entry: "Vào lệnh",
+    stopLoss: "Cắt lỗ",
+    takeProfit: "Chốt lời",
+    scoreNote:
+      "Điểm số là mức độ đồng thuận của tín hiệu, không phải xác suất thắng. Điểm được chuẩn hóa trên các nhóm có dữ liệu — xem chi tiết điểm.",
+  },
+  en: {
+    stageTag: { PRE: "PRE", CONFIRM: "CONFIRMED", CANCEL: "CANCELLED" },
+    conditionTitle: "Condition alert",
+    symbol: "Symbol",
+    threshold: "Threshold",
+    currentPrice: "Current price",
+    aboveThreshold: "Above threshold",
+    belowThreshold: "Below threshold",
+    atThreshold: "At threshold",
+    meaningBuy:
+      "Meaning: under the condition you set, this is a buy point (up direction while price is above the threshold) — GoldPulse does not judge whether this price is a good one. This is your condition alert, not a qualified Decision Engine setup.",
+    meaningSell:
+      "Meaning: under the condition you set, this is a sell point (down direction while price is below the threshold) — GoldPulse does not judge whether price has stalled. This is your condition alert, not a qualified Decision Engine setup.",
+    meaningTouch:
+      "Meaning: an alert when price touches exactly the threshold you set. This is your condition alert, not a qualified Decision Engine setup.",
+    stagePre: (remainingSec) =>
+      remainingSec === null
+        ? "Stage: Pre — condition holds inside the candle; waiting for the close to confirm"
+        : `Stage: Pre — condition holds inside the candle, ${remainingSec}s to candle close; waiting for the close to confirm`,
+    stageConfirm: "Stage: Confirmed — candle closed, condition still holds",
+    stageCancel: "Stage: Cancelled — candle closed, condition no longer holds",
+    leadCut: (timeframe, eff) => `The ${timeframe} timeframe can warn at most ${eff}s ahead`,
+    projected: "Projected — low confidence",
+    time: "Time",
+    disclaimer: "Not investment advice.",
+    decisionPre: (side, remainingSec) =>
+      `Qualified ${side} setup — Candidate, waiting for confirmation (PRE)` +
+      (remainingSec === null ? "" : ` — ${remainingSec}s to candle close`),
+    decisionConfirm: (side) => `Qualified ${side} setup — Confirmed`,
+    decisionCancel: (side, reason) =>
+      reason === null ? `${side} setup cancelled` : `${side} setup cancelled — ${reason}`,
+    decisionCancelNote:
+      "Cancelled does not mean you lost a trade. It means this setup no longer qualifies.",
+    score: (side, score) => `${side} score ${score}/100`,
+    tradePlan: "Trade plan:",
+    entry: "Entry",
+    stopLoss: "Stop loss",
+    takeProfit: "Take profit",
+    scoreNote:
+      "The score is signal agreement, not a win probability. It is normalized over the groups with data — see score details.",
+  },
 };
-
-const TIME_FORMAT = new Intl.DateTimeFormat("vi-VN", {
-  timeZone: "Asia/Ho_Chi_Minh",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-});
 
 export class NotificationDispatcher {
   private readonly senders: ChannelSenders;
   private readonly cooldownMs: number;
   private readonly log: AlertLog | undefined;
   private readonly now: () => number;
+  private readonly language: () => AlertTextLanguage;
   private readonly onChannelError:
     ((channel: AlertChannel, info: { retryable: boolean }) => void) | undefined;
   /** Lần gửi gần nhất theo "ruleId:stage" (epoch ms). */
@@ -77,115 +195,144 @@ export class NotificationDispatcher {
     this.cooldownMs = opts.cooldownMs ?? DEFAULT_DISPATCH_COOLDOWN_MS;
     this.log = opts.log;
     this.now = opts.now ?? Date.now;
+    this.language = opts.language ?? (() => "vi");
     this.onChannelError = opts.onChannelError;
   }
 
   /**
-   * Soạn nội dung thông báo tiếng Việt.
-   * MỌI text bắt buộc kết thúc bằng dòng "Không phải khuyến nghị đầu tư."
+   * Soạn nội dung thông báo theo ngôn ngữ app tại thời điểm gọi
+   * (mẫu R5 2026-12-11). MỌI text bắt buộc kết thúc bằng dòng
+   * disclaimer đúng ngôn ngữ.
    *
-   * V11-4a §2 (D-51/D-52, R5 memo v1.2 §1.2): 2 nhánh theo event.kind
-   * (thiếu kind thì mặc định "condition" — event cũ/test cũ vẫn chạy):
-   * - condition: "Cảnh báo điều kiện" — KHÔNG chữ MUA/BÁN/BUY/SELL;
-   *   PRE ghi "còn N giây" + dòng cắt lead khi eff < requested.
-   * - decision: "Thiết lập MUA/BÁN đạt chuẩn" + điểm + Trade Plan —
-   *   CHỈ format (chưa có producer ở GD4a; V11-4b mới phát event này).
+   * 2 nhánh theo event.kind (thiếu kind thì mặc định "condition"):
+   * - condition: rule giá-ngưỡng (1 điều kiện price vs số) ghi hướng +
+   *   ngưỡng + khoảng cách; điều kiện chung giữ tên rule. KHÔNG chữ
+   *   MUA/BÁN/BUY/SELL (D-51).
+   * - decision: "Thiết lập MUA/BÁN đạt chuẩn" + điểm + Trade Plan.
    */
   formatText(event: AlertEvent, rule: AlertRule): string {
+    const lang = this.language();
     const kind = event.kind ?? "condition";
     return kind === "decision"
-      ? this.formatDecisionText(event, rule)
-      : this.formatConditionText(event, rule);
+      ? this.formatDecisionText(event, rule, lang)
+      : this.formatConditionText(event, rule, lang);
   }
 
-  /** Nhánh "Cảnh báo điều kiện" — chạy thật ở V11-4a. */
-  private formatConditionText(event: AlertEvent, rule: AlertRule): string {
-    const stageLabel = STAGE_LABEL[event.stage];
-    const stageTag = STAGE_TAG[event.stage];
-    const when = TIME_FORMAT.format(new Date(event.firedAt));
-
-    const lines: string[] = [
-      `[${stageTag}] Cảnh báo điều kiện — ${rule.name}`,
-      `Mã: ${rule.symbol} (${rule.timeframe})`,
-      `Giá: ${String(event.price)}`,
-    ];
+  /** Dòng giai đoạn kèm ý nghĩa (mẫu R5 §1.3); PRE gộp "còn N giây". */
+  private stageLine(event: AlertEvent, s: AlertTextStrings): string {
     if (event.stage === "PRE") {
-      // "còn N giây" chỉ ở PRE (n = Math.round(payload.remainingSec)).
-      // Viet thuong dung chuoi trong thiet ke v1.2 §2 / §5.2 (TC-04b).
       const remaining = event.payload?.["remainingSec"];
-      if (typeof remaining === "number") {
-        lines.push(`còn ${Math.round(remaining)} giây`);
-      }
+      return s.stagePre(typeof remaining === "number" ? Math.round(remaining) : null);
+    }
+    return event.stage === "CONFIRM" ? s.stageConfirm : s.stageCancel;
+  }
+
+  /** Hai dòng phụ PRE/dự phóng (mẫu R5 §1.3), giữ nguyên điều kiện hiện. */
+  private conditionExtraLines(event: AlertEvent, rule: AlertRule, s: AlertTextStrings): string[] {
+    const lines: string[] = [];
+    if (event.stage === "PRE") {
       // Dòng cắt lead chỉ khi eff < requested (payload PRE mới có 2 số này).
       const eff = event.payload?.["effectiveLeadTimeSec"];
       const req = event.payload?.["requestedLeadTimeSec"];
       if (typeof eff === "number" && typeof req === "number" && eff < req) {
-        lines.push(`Khung ${rule.timeframe} chỉ báo trước tối đa ${eff} giây`);
+        lines.push(s.leadCut(rule.timeframe, eff));
       }
     }
-    lines.push(`Giai đoạn: ${stageLabel}`);
-    lines.push(`Thời gian: ${when}`);
     if (event.payload?.["projected"] === true) {
-      lines.push("Dự phóng — độ tin cậy thấp");
+      lines.push(s.projected);
     }
-    lines.push(INVESTMENT_ADVICE_DISCLAIMER);
+    return lines;
+  }
+
+  /** Nhánh "Cảnh báo điều kiện" — mẫu R5 §1 (giá-ngưỡng) / §2 (chung). */
+  private formatConditionText(event: AlertEvent, rule: AlertRule, lang: AlertTextLanguage): string {
+    const s = STRINGS[lang];
+    const stageTag = s.stageTag[event.stage];
+    const priceThreshold = priceThresholdCondition(rule);
+
+    const lines: string[] = [];
+    if (priceThreshold !== null) {
+      // Rule giá-ngưỡng: tiêu đề mang hậu tố hướng theo toán tử (§1.1),
+      // thêm dòng Ngưỡng + khoảng cách giá-ngưỡng (§1.2).
+      const { op, threshold } = priceThreshold;
+      const diff = event.price - threshold;
+      const distance = formatAlertDistance(diff, event.price, lang);
+      const pct = formatAlertDistancePct(diff, threshold, lang);
+      const distancePart = pct === null ? distance : `${distance} (${pct})`;
+      const distanceLabel =
+        diff > 0 ? s.aboveThreshold : diff < 0 ? s.belowThreshold : s.atThreshold;
+      lines.push(`[${stageTag}] ${rule.name} — ${alertDirectionPhrase(op, lang)}`);
+      lines.push(`${s.symbol}: ${rule.symbol} (${rule.timeframe})`);
+      lines.push(`${s.threshold}: ${formatAlertThreshold(threshold, lang)}`);
+      lines.push(`${s.currentPrice}: ${formatAlertPrice(event.price, lang)}`);
+      lines.push(`${distanceLabel}: ${distancePart}`);
+      // Dòng giải thích hướng theo toán tử (R5 §8.2, Founder 12/12):
+      // khung theo điều kiện người dùng tự đặt, không hô lệnh mua/bán.
+      lines.push(
+        op === ">=" || op === ">" || op === "crossAbove"
+          ? s.meaningBuy
+          : op === "<=" || op === "<" || op === "crossBelow"
+            ? s.meaningSell
+            : s.meaningTouch,
+      );
+    } else {
+      // Điều kiện chung: formatter không có giá trị toán hạng nên không
+      // tính khoảng cách chỉ báo (giới hạn dữ liệu R5 §2, không bịa).
+      lines.push(`[${stageTag}] ${s.conditionTitle} — ${rule.name}`);
+      lines.push(`${s.symbol}: ${rule.symbol} (${rule.timeframe})`);
+      lines.push(`${s.currentPrice}: ${formatAlertPrice(event.price, lang)}`);
+    }
+    lines.push(this.stageLine(event, s));
+    lines.push(...this.conditionExtraLines(event, rule, s));
+    lines.push(`${s.time}: ${formatAlertTime(event.firedAt, lang)}`);
+    lines.push(s.disclaimer);
     return lines.join("\n");
   }
 
   /**
-   * Nhánh "Thiết lập MUA/BÁN đạt chuẩn" — format (D-52); producer là
-   * Decision driver ở V11-4b (engine.ts). Payload dạng phẳng (vừa kiểu
-   * Record<string, string | number | boolean> hiện có): buyScore? /
+   * Nhánh "Thiết lập MUA/BÁN đạt chuẩn" — mẫu R5 §3: giữ cấu trúc,
+   * định dạng số, bản EN đầy đủ. Payload dạng phẳng: buyScore? /
    * sellScore? / tradeEntry? / tradeSl? / tradeTp? / tradeRr? (số),
-   * cancelReason? (chuỗi tiếng Việt), explanation? (chuỗi F4, §10.2 —
-   * dòng giải thích một câu, chỉ ở PRE/CONFIRM). Trường nào thiếu thì
-   * bỏ dòng đó, không bịa số.
+   * cancelReason? (chuỗi), explanation? (dòng giải thích F4, chỉ ở
+   * PRE/CONFIRM — payload hiện tiếng Việt, bản EN giữ nguyên dòng đó,
+   * không tự dịch trong formatter). Trường nào thiếu thì bỏ dòng đó,
+   * không bịa số.
    */
-  private formatDecisionText(event: AlertEvent, rule: AlertRule): string {
-    const sideWord = rule.side === "BUY" ? "MUA" : "BÁN";
-    const when = TIME_FORMAT.format(new Date(event.firedAt));
+  private formatDecisionText(event: AlertEvent, rule: AlertRule, lang: AlertTextLanguage): string {
+    const s = STRINGS[lang];
+    const sideWord = lang === "vi" ? (rule.side === "BUY" ? "MUA" : "BÁN") : rule.side;
     const p = event.payload ?? {};
     const lines: string[] = [];
 
     if (event.stage === "PRE") {
-      // V11-4b (R5 §3.4): PRE ghi "còn N giây tới khi nến đóng" khi
-      // payload co remainingSec (driver truyen timeToCloseMs/1000).
       const remaining = p["remainingSec"];
-      const remainingPart =
-        typeof remaining === "number"
-          ? ` — còn ${Math.round(remaining)} giây tới khi nến đóng`
-          : "";
-      lines.push(`Thiết lập ${sideWord} đạt chuẩn — Ứng viên, chờ xác nhận (PRE)${remainingPart}`);
+      lines.push(
+        s.decisionPre(sideWord, typeof remaining === "number" ? Math.round(remaining) : null),
+      );
     } else if (event.stage === "CONFIRM") {
-      lines.push(`Thiết lập ${sideWord} đạt chuẩn — Đã xác nhận`);
+      lines.push(s.decisionConfirm(sideWord));
     } else {
       const reason =
         typeof p["cancelReason"] === "string" && p["cancelReason"].trim() !== ""
           ? p["cancelReason"]
           : null;
-      lines.push(
-        reason !== null
-          ? `Thiết lập ${sideWord} đã hủy — ${reason}`
-          : `Thiết lập ${sideWord} đã hủy`,
-      );
+      lines.push(s.decisionCancel(sideWord, reason));
     }
-    lines.push(`Mã: ${rule.symbol} (${rule.timeframe})`);
-    lines.push(`Giá: ${String(event.price)}`);
+    lines.push(`${s.symbol}: ${rule.symbol} (${rule.timeframe})`);
+    lines.push(`${s.currentPrice}: ${formatAlertPrice(event.price, lang)}`);
 
     if (event.stage === "CANCEL") {
       // Không bịa mã lý do: CANCEL của tín hiệu quyết định mang mã lý do
-      // trong payload (V11-4b); mã SCORE_DROP/GATE_DATA/RR_FAILED/
-      // MTF_CONFLICT không áp cho cảnh báo điều kiện.
-      lines.push(
-        "Hủy không có nghĩa là bạn đã thua một lệnh. Nghĩa là thiết lập này không còn đủ điều kiện.",
-      );
+      // trong payload; mã SCORE_DROP/GATE_DATA/RR_FAILED/MTF_CONFLICT
+      // không áp cho cảnh báo điều kiện.
+      lines.push(s.decisionCancelNote);
     } else {
       const scoreKey = rule.side === "BUY" ? "buyScore" : "sellScore";
       const score = p[scoreKey];
       if (typeof score === "number") {
-        lines.push(`Điểm ${sideWord} ${score}/100`);
+        lines.push(s.score(sideWord, formatAlertScore(score, lang)));
       }
-      // F4 (§10.2): dòng giải thích một câu, ngay dưới điểm số.
+      // F4: dòng giải thích một câu, ngay dưới điểm số.
       const explanation = p["explanation"];
       if (typeof explanation === "string" && explanation.trim() !== "") {
         lines.push(explanation);
@@ -200,21 +347,19 @@ export class NotificationDispatcher {
         typeof tp === "number" ||
         typeof rr === "number"
       ) {
-        lines.push("Kế hoạch giao dịch:");
-        if (typeof entry === "number") lines.push(`Vào lệnh: ${entry}`);
-        if (typeof sl === "number") lines.push(`Cắt lỗ: ${sl}`);
-        if (typeof tp === "number") lines.push(`Chốt lời: ${tp}`);
-        if (typeof rr === "number") lines.push(`R:R: ${rr}`);
+        lines.push(s.tradePlan);
+        if (typeof entry === "number") lines.push(`${s.entry}: ${formatAlertPrice(entry, lang)}`);
+        if (typeof sl === "number") lines.push(`${s.stopLoss}: ${formatAlertPrice(sl, lang)}`);
+        if (typeof tp === "number") lines.push(`${s.takeProfit}: ${formatAlertPrice(tp, lang)}`);
+        if (typeof rr === "number") lines.push(`R:R: ${formatAlertRr(rr, lang)}`);
       }
-      // Dòng phụ cố định dưới điểm số (R5 memo v1.2 §1.2).
+      // Dòng phụ cố định dưới điểm số.
       if (typeof score === "number") {
-        lines.push(
-          "Điểm số là mức độ đồng thuận của tín hiệu, không phải xác suất thắng. Điểm được chuẩn hóa trên các nhóm có dữ liệu — xem chi tiết điểm.",
-        );
+        lines.push(s.scoreNote);
       }
     }
-    lines.push(`Thời gian: ${when}`);
-    lines.push(INVESTMENT_ADVICE_DISCLAIMER);
+    lines.push(`${s.time}: ${formatAlertTime(event.firedAt, lang)}`);
+    lines.push(s.disclaimer);
     return lines.join("\n");
   }
 

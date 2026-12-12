@@ -690,6 +690,13 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "alert.popupDecision":
       "Thiết lập {side} đạt chuẩn ({stage}): {name} — {where} — Không phải khuyến nghị đầu tư.",
     "alert.popupRemaining": " — còn {sec} giây",
+    "alert.popupPriceThreshold":
+      "Cảnh báo điều kiện ({stage}): {name} — {direction} {threshold}, hiện tại {price} ({distance}; {pct}){remaining} — Không phải khuyến nghị đầu tư.",
+    "alert.popupAboveThreshold": "giá trên ngưỡng",
+    "alert.popupBelowThreshold": "giá dưới ngưỡng",
+    "alert.popupCrossedAboveThreshold": "đã cắt lên trên ngưỡng",
+    "alert.popupCrossedBelowThreshold": "đã cắt xuống dưới ngưỡng",
+    "alert.popupAtThreshold": "giá bằng ngưỡng",
     "alert.popupSideDown": "giảm",
     "alert.popupSideUp": "tăng",
     "alert.toastTitle": "GoldPulse — Cảnh báo {stage}",
@@ -1641,6 +1648,13 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "alert.popupDecision":
       "{side} qualified setup ({stage}): {name} — {where} — Not investment advice.",
     "alert.popupRemaining": " — {sec}s left",
+    "alert.popupPriceThreshold":
+      "Condition alert ({stage}): {name} — {direction} {threshold}, now {price} ({distance}; {pct}){remaining} — Not investment advice.",
+    "alert.popupAboveThreshold": "above threshold",
+    "alert.popupBelowThreshold": "below threshold",
+    "alert.popupCrossedAboveThreshold": "crossed above threshold",
+    "alert.popupCrossedBelowThreshold": "crossed below threshold",
+    "alert.popupAtThreshold": "price at threshold",
     "alert.popupSideDown": "Down",
     "alert.popupSideUp": "Up",
     "alert.toastTitle": "GoldPulse — {stage} alert",
