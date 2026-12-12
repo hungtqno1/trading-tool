@@ -105,9 +105,9 @@ const STRINGS: Record<AlertTextLanguage, AlertTextStrings> = {
     belowThreshold: "Thấp hơn ngưỡng",
     atThreshold: "Đúng ngưỡng",
     meaningBuy:
-      "Ý nghĩa: điểm mua theo điều kiện bạn tự đặt — hướng tăng khi giá ở trên ngưỡng. Đây là cảnh báo điều kiện của bạn, không phải thiết lập đạt chuẩn của Decision Engine.",
+      "Ý nghĩa: theo điều kiện bạn tự đặt, đây là điểm mua (hướng tăng khi giá ở trên ngưỡng) — GoldPulse không đánh giá giá này có tốt hay không. Đây là cảnh báo điều kiện của bạn, không phải thiết lập đạt chuẩn của Decision Engine.",
     meaningSell:
-      "Ý nghĩa: điểm bán theo điều kiện bạn tự đặt — hướng giảm khi giá ở dưới ngưỡng. Đây là cảnh báo điều kiện của bạn, không phải thiết lập đạt chuẩn của Decision Engine.",
+      "Ý nghĩa: theo điều kiện bạn tự đặt, đây là điểm bán (hướng giảm khi giá ở dưới ngưỡng) — GoldPulse không đánh giá giá đã chững lại hay chưa. Đây là cảnh báo điều kiện của bạn, không phải thiết lập đạt chuẩn của Decision Engine.",
     meaningTouch:
       "Ý nghĩa: cảnh báo khi giá chạm đúng ngưỡng bạn đặt. Đây là cảnh báo điều kiện của bạn, không phải thiết lập đạt chuẩn của Decision Engine.",
     stagePre: (remainingSec) =>
@@ -146,9 +146,9 @@ const STRINGS: Record<AlertTextLanguage, AlertTextStrings> = {
     belowThreshold: "Below threshold",
     atThreshold: "At threshold",
     meaningBuy:
-      "Meaning: a buy point under the condition you set — the up direction while price is above the threshold. This is your condition alert, not a qualified Decision Engine setup.",
+      "Meaning: under the condition you set, this is a buy point (up direction while price is above the threshold) — GoldPulse does not judge whether this price is a good one. This is your condition alert, not a qualified Decision Engine setup.",
     meaningSell:
-      "Meaning: a sell point under the condition you set — the down direction while price is below the threshold. This is your condition alert, not a qualified Decision Engine setup.",
+      "Meaning: under the condition you set, this is a sell point (down direction while price is below the threshold) — GoldPulse does not judge whether price has stalled. This is your condition alert, not a qualified Decision Engine setup.",
     meaningTouch:
       "Meaning: an alert when price touches exactly the threshold you set. This is your condition alert, not a qualified Decision Engine setup.",
     stagePre: (remainingSec) =>
