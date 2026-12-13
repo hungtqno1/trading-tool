@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  APP_VERSION,
   checkForUpdate,
   discardPendingUpdate,
   installPendingUpdate,
@@ -13,10 +14,14 @@ import {
  * handle giu lai giua cac test.
  */
 
+// Ban moi hon APP_VERSION mot minor — khong ghim chuoi version de
+// moi lan bump release khong phai sua test nay.
+const NEWER_VERSION = APP_VERSION.replace(/\.(\d+)\.\d+$/, (_, m: string) => `.${Number(m) + 1}.0`);
+
 function mockHandle(overrides: Partial<UpdateHandle> = {}): UpdateHandle {
   return {
-    version: "1.3.0",
-    currentVersion: "1.2.0",
+    version: NEWER_VERSION,
+    currentVersion: APP_VERSION,
     notes: "Ghi chu phat hanh mau.",
     date: "2026-12-01T00:00:00Z",
     downloadAndInstall: async (onEvent) => {
@@ -41,8 +46,8 @@ describe("checkForUpdate", () => {
     });
     expect(result.status).toBe("available");
     if (result.status === "available") {
-      expect(result.update.version).toBe("1.3.0");
-      expect(result.update.currentVersion).toBe("1.2.0");
+      expect(result.update.version).toBe(NEWER_VERSION);
+      expect(result.update.currentVersion).toBe(APP_VERSION);
       expect(result.update.notes).toContain("Ghi chu");
       expect(result.update.date).toBe("2026-12-01T00:00:00Z");
     }
@@ -52,7 +57,7 @@ describe("checkForUpdate", () => {
   it("tra up-to-date khi plugin tra null", async () => {
     await discardPendingUpdate();
     const result = await checkForUpdate({ isTauri: true, checkFn: async () => null });
-    expect(result).toEqual({ status: "up-to-date", currentVersion: "1.2.0" });
+    expect(result).toEqual({ status: "up-to-date", currentVersion: APP_VERSION });
   });
 
   it("khong hien 'co ban moi' khi version tra ve khong moi hon — phong manifest la", async () => {
@@ -68,7 +73,7 @@ describe("checkForUpdate", () => {
           },
         }),
     });
-    expect(result).toEqual({ status: "up-to-date", currentVersion: "1.2.0" });
+    expect(result).toEqual({ status: "up-to-date", currentVersion: APP_VERSION });
     expect(closed).toBe(true);
   });
 
