@@ -204,7 +204,7 @@ describe("formatAlertPopup — 2 nhanh (V11-4a §2)", () => {
   it("condition PRE: 1 dong, co 'còn N giây', khong MUA/BAN, co disclaimer", () => {
     const text = formatAlertPopup(event("PRE", { payload: { remainingSec: 37 } }), rule);
     expect(text).toBe(
-      "Cảnh báo điều kiện (Sớm): Test M1 — XAUUSD (M1) @ 3680 — còn 37 giây — Không phải khuyến nghị đầu tư.",
+      "Cảnh báo điều kiện (Sớm): Test M1 — XAUUSD (M1) @ 3.680,0 — còn 37 giây — Không phải khuyến nghị đầu tư.",
     );
     expect(text).not.toMatch(/MUA|BÁN|BUY|SELL/);
     expect(text.split("\n")).toHaveLength(1);
@@ -212,10 +212,10 @@ describe("formatAlertPopup — 2 nhanh (V11-4a §2)", () => {
 
   it("condition CONFIRM/CANCEL: khong 'còn N giây'", () => {
     expect(formatAlertPopup(event("CONFIRM"), rule)).toBe(
-      "Cảnh báo điều kiện (Xác nhận): Test M1 — XAUUSD (M1) @ 3680 — Không phải khuyến nghị đầu tư.",
+      "Cảnh báo điều kiện (Xác nhận): Test M1 — XAUUSD (M1) @ 3.680,0 — Không phải khuyến nghị đầu tư.",
     );
     expect(formatAlertPopup(event("CANCEL"), rule)).toBe(
-      "Cảnh báo điều kiện (Hủy): Test M1 — XAUUSD (M1) @ 3680 — Không phải khuyến nghị đầu tư.",
+      "Cảnh báo điều kiện (Hủy): Test M1 — XAUUSD (M1) @ 3.680,0 — Không phải khuyến nghị đầu tư.",
     );
   });
 
@@ -225,7 +225,7 @@ describe("formatAlertPopup — 2 nhanh (V11-4a §2)", () => {
       rule,
     );
     expect(text).toBe(
-      "Thiết lập tăng đạt chuẩn (Sớm): Test M1 — XAUUSD (M1) @ 3680 — Không phải khuyến nghị đầu tư.",
+      "Thiết lập tăng đạt chuẩn (Sớm): Test M1 — XAUUSD (M1) @ 3.680,0 — Không phải khuyến nghị đầu tư.",
     );
     const sellRule: AlertRule = { ...rule, side: "SELL" };
     expect(formatAlertPopup(event("CONFIRM", { kind: "decision" }), sellRule)).toContain(
@@ -237,10 +237,10 @@ describe("formatAlertPopup — 2 nhanh (V11-4a §2)", () => {
     useAppStore.getState().setLanguage("en");
     try {
       expect(formatAlertPopup(event("PRE", { payload: { remainingSec: 37 } }), rule)).toBe(
-        "Condition alert (Pre): Test M1 — XAUUSD (M1) @ 3680 — 37s left — Not investment advice.",
+        "Condition alert (Pre): Test M1 — XAUUSD (M1) @ 3,680.0 — 37s left — Not investment advice.",
       );
       expect(formatAlertPopup(event("PRE", { kind: "decision" }), rule)).toBe(
-        "Up qualified setup (Pre): Test M1 — XAUUSD (M1) @ 3680 — Not investment advice.",
+        "Up qualified setup (Pre): Test M1 — XAUUSD (M1) @ 3,680.0 — Not investment advice.",
       );
       const sellRule: AlertRule = { ...rule, side: "SELL" };
       expect(formatAlertPopup(event("CONFIRM", { kind: "decision" }), sellRule)).toContain(
@@ -255,5 +255,49 @@ describe("formatAlertPopup — 2 nhanh (V11-4a §2)", () => {
     const text = formatAlertPopup(event("PRE", { payload: { remainingSec: 60 } }), rule);
     expect(text).toContain("Cảnh báo điều kiện");
     expect(text).not.toContain("đạt chuẩn");
+  });
+
+  it("rule giá-ngưỡng (mẫu R5 §4): hướng + ngưỡng + hiện tại + khoảng cách, vi+en", () => {
+    const priceRule: AlertRule = {
+      ...rule,
+      name: "Cảnh báo giá XAUUSD @ 3583",
+      timeframe: "M9",
+      conditions: [{ left: "price", op: ">=", right: 3583 }],
+    };
+    const confirm = event("CONFIRM", { price: 3730.36893 });
+    expect(formatAlertPopup(confirm, priceRule)).toBe(
+      "Cảnh báo điều kiện (Xác nhận): Cảnh báo giá XAUUSD @ 3583 — giá trên ngưỡng 3.583, hiện tại 3.730,4 (+147,4; +4,11%) — Không phải khuyến nghị đầu tư.",
+    );
+    expect(formatAlertPopup(confirm, priceRule)).not.toMatch(/MUA|BÁN|BUY|SELL/);
+
+    const belowRule: AlertRule = {
+      ...priceRule,
+      name: "Cảnh báo giá XAUUSD @ 3800",
+      conditions: [{ left: "price", op: "<=", right: 3800 }],
+    };
+    expect(formatAlertPopup(confirm, belowRule)).toContain(
+      "giá dưới ngưỡng 3.800, hiện tại 3.730,4 (-69,6; -1,83%)",
+    );
+
+    const crossRule: AlertRule = {
+      ...priceRule,
+      conditions: [{ left: "price", op: "crossAbove", right: 3583 }],
+    };
+    expect(formatAlertPopup(confirm, crossRule)).toContain("đã cắt lên trên ngưỡng 3.583");
+
+    // Sớm giá-ngưỡng kèm đếm ngược như nhánh chung (R5 rà lại 2026-12-11).
+    const pre = event("PRE", { price: 3730.36893, payload: { remainingSec: 37 } });
+    expect(formatAlertPopup(pre, priceRule)).toBe(
+      "Cảnh báo điều kiện (Sớm): Cảnh báo giá XAUUSD @ 3583 — giá trên ngưỡng 3.583, hiện tại 3.730,4 (+147,4; +4,11%) — còn 37 giây — Không phải khuyến nghị đầu tư.",
+    );
+
+    useAppStore.getState().setLanguage("en");
+    try {
+      expect(formatAlertPopup(confirm, priceRule)).toBe(
+        "Condition alert (Confirmed): Cảnh báo giá XAUUSD @ 3583 — above threshold 3,583, now 3,730.4 (+147.4; +4.11%) — Not investment advice.",
+      );
+    } finally {
+      useAppStore.getState().setLanguage("vi");
+    }
   });
 });
