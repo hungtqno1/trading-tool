@@ -26,6 +26,8 @@ import {
 /** localStorage: ngay da hien tooltip thiet lap lan dau / nhac nhe trong ngay. */
 const FIRST_SETUP_TIP_KEY = "goldpulse.onboarding.firstSetupTip.v1";
 const SETUP_NUDGE_KEY = "goldpulse.onboarding.setupNudge.v1";
+/** localStorage: da xem 3 y onboarding lan dau mo tab Quyet dinh (R5 2026-12-12 §6). */
+const DECISION_ONBOARDING_KEY = "goldpulse.onboarding.decisionTab.v1";
 
 /**
  * Decision Panel (V11-3 §4.3) — muc tren cung cua tab "Quyet dinh".
@@ -153,9 +155,9 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Row({ label, value }: { label: string; value: ReactNode }) {
+function Row({ label, value, title }: { label: string; value: ReactNode; title?: string }) {
   return (
-    <div className="gp-decision-row">
+    <div className="gp-decision-row" title={title}>
       <span className="gp-decision-label">{label}</span>
       <span className="gp-decision-value">{value}</span>
     </div>
@@ -357,6 +359,114 @@ function contextualWarningText(
   }
 }
 
+/**
+ * Muc mo rong "Cach doc tab nay" (R5 ban cuoi 2026-12-12 §1-§6,
+ * Founder 17:49) — mac dinh thu gon, bam tieu de de mo. Chu nguyen
+ * van R5 qua i18n decision.*; chi hien thi, khong doi logic.
+ */
+function HowToReadSection() {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const note = (key: string) => (
+    <div key={key} className="gp-decision-note">
+      {t(key)}
+    </div>
+  );
+  const subTitle = (key: string) => (
+    <div key={key} className="gp-decision-section-title">
+      {t(key)}
+    </div>
+  );
+  return (
+    <div className="gp-decision-section">
+      <button
+        type="button"
+        className="gp-decision-section-title"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {`${open ? "▾" : "▸"} ${tx(t, "decision.howToReadTitle", "Cách đọc tab này")}`}
+      </button>
+      {open && (
+        <>
+          {note("decision.intro")}
+          {note("decision.introAi")}
+          {subTitle("decision.inputsTitle")}
+          {[
+            "decision.input.priceHistory",
+            "decision.input.indicators",
+            "decision.input.supportResistance",
+            "decision.input.volume",
+            "decision.input.volatilitySpread",
+            "decision.input.riskAccount",
+            "decision.input.context",
+          ].map(note)}
+          {subTitle("decision.statesTitle")}
+          {(
+            [
+              ["decision.stateLabel.warmup", "decision.stateWarmupMeaning"],
+              ["decision.stateLabel.wait", "decision.stateWaitMeaning"],
+              ["decision.stateLabel.pre", "decision.statePreNote"],
+              ["decision.stateLabel.confirmed", "decision.stateConfirmedNote"],
+              ["decision.stateLabel.cancelled", "decision.stateCancelNext"],
+              ["decision.stateLabel.noTrade", "decision.stateNoTradeMeaning"],
+              ["decision.stateLabel.noData", "decision.stateNoDataMeaning"],
+            ] as const
+          ).map(([labelKey, meaningKey]) => (
+            <div key={labelKey} className="gp-decision-note">
+              <strong>{t(labelKey)}</strong>
+              {` — ${t(meaningKey)}`}
+            </div>
+          ))}
+          {note("decision.stateChangeNote")}
+          {note("decision.regimeExplain")}
+          {note("decision.scoreHowItWorks")}
+          {note("decision.tradePlanExplain")}
+          {note("decision.alertsExplain")}
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Onboarding 3 y lan dau mo tab Quyet dinh (R5 §6) — hien mot lan,
+ * bam "Da hieu" thi ghi localStorage va khong hien lai. SSR/khong
+ * co localStorage: khong hien (fail-open nhu onboarding gate).
+ */
+function DecisionOnboardingNote() {
+  const t = useT();
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(DECISION_ONBOARDING_KEY) === null) setVisible(true);
+    } catch {
+      /* bo qua */
+    }
+  }, []);
+  if (!visible) return null;
+  return (
+    <div className="gp-decision-section">
+      <div className="gp-decision-note">{t("decision.onboarding1")}</div>
+      <div className="gp-decision-note">{t("decision.onboarding2")}</div>
+      <div className="gp-decision-note">{t("decision.onboarding3")}</div>
+      <button
+        type="button"
+        onClick={() => {
+          try {
+            localStorage.setItem(DECISION_ONBOARDING_KEY, "1");
+          } catch {
+            /* bo qua */
+          }
+          setVisible(false);
+        }}
+      >
+        {tx(t, "decision.onboardingDismiss", "Đã hiểu")}
+      </button>
+    </div>
+  );
+}
+
 export function DecisionPanel({ symbol }: { symbol: string }) {
   const t = useT();
   const language = useAppStore((s) => s.language);
@@ -505,7 +615,14 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
   }
 
   if (!view) {
-    return <p>{tx(t, "decision.noData", "Chưa có dữ liệu cho mã này")}</p>;
+    return (
+      <div className="gp-decision">
+        <p>{tx(t, "decision.noData", "Chưa có dữ liệu cho mã này")}</p>
+        <div className="gp-decision-note">{t("decision.stateNoDataMeaning")}</div>
+        <DecisionOnboardingNote />
+        <HowToReadSection />
+      </div>
+    );
   }
 
   const q = view.dataQuality;
@@ -591,14 +708,33 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
             ngay duoi tieu de thiet lap, tren cac dong diem so. F4 giu nguyen
             o vi tri cu (duoi diem so). Chi khi co thiet lap PRE/CONFIRMED. */}
         {view.setupExplain !== null && <div className="gp-decision-note">{view.setupExplain}</div>}
+        {/* Y nghia + ban lam gi theo trang thai hien tai (R5 §3).
+            PRE/CONFIRMED giu dong giai thich cu (setupExplain) + them
+            ghi chu; huy thiet lap khong co be mat rieng tren panel
+            (chi co trong bang trang thai o muc "Cach doc tab nay"). */}
+        <div className="gp-decision-note">
+          {t(
+            view.setupState === "PRE"
+              ? "decision.statePreNote"
+              : view.setupState === "CONFIRMED"
+                ? "decision.stateConfirmedNote"
+                : view.decision === "INSUFFICIENT_DATA"
+                  ? "decision.stateWarmupMeaning"
+                  : view.decision === "NO_TRADE"
+                    ? "decision.stateNoTradeMeaning"
+                    : "decision.stateWaitMeaning",
+          )}
+        </div>
         {hasScores && (
           <>
             <Row
               label={tx(t, "decision.buyScore", "Điểm MUA")}
+              title={t("decision.scoreHowItWorks")}
               value={view.buyScore === null ? "—" : `${formatScore(view.buyScore, language)}/100`}
             />
             <Row
               label={tx(t, "decision.sellScore", "Điểm BÁN")}
+              title={t("decision.scoreHowItWorks")}
               value={view.sellScore === null ? "—" : `${formatScore(view.sellScore, language)}/100`}
             />
             <div className="gp-decision-note">
@@ -805,6 +941,7 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
                 <Row
                   key={g}
                   label={scoreGroupLabel(g, t)}
+                  title={t(`decision.scoreGroupTip.${g}`)}
                   value={
                     view.applicableGroups.includes(g) &&
                     view.breakdownBuy !== null &&
@@ -840,22 +977,27 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
         <Section title={tx(t, "decision.tradePlan", "Kế hoạch giao dịch")}>
           <Row
             label={tx(t, "decision.entry", "Vào lệnh")}
+            title={t("decision.planTip.entry")}
             value={formatNumber(view.tradePlan.entry, language)}
           />
           <Row
             label={tx(t, "decision.stopLoss", "Cắt lỗ (SL)")}
+            title={t("decision.planTip.stopLoss")}
             value={formatNumber(view.tradePlan.sl, language)}
           />
           <Row
             label={tx(t, "decision.takeProfit1", "Chốt lời 1 (TP1)")}
+            title={t("decision.planTip.takeProfit")}
             value={formatNumber(view.tradePlan.tp1, language)}
           />
           <Row
             label={tx(t, "decision.takeProfit2", "Chốt lời 2 (TP2)")}
+            title={t("decision.planTip.takeProfit")}
             value={formatNumber(view.tradePlan.tp2, language)}
           />
           <Row
             label={tx(t, "decision.rr", "R:R (sau chi phí)")}
+            title={t("decision.planTip.rr")}
             value={`${view.tradePlan.rr.toLocaleString(language === "vi" ? "vi-VN" : "en-US", { maximumFractionDigits: 2 })}`}
           />
           {view.tradePlan.assumptions.method === "atr-fallback" && (
@@ -871,6 +1013,7 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
             <>
               <Row
                 label={tx(t, "decision.size", "Khối lượng")}
+                title={t("decision.planTip.sizeRisk")}
                 value={tx(
                   t,
                   "contract.specMissing",
@@ -879,6 +1022,7 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
               />
               <Row
                 label={tx(t, "decision.riskAmount", "Số tiền rủi ro")}
+                title={t("decision.planTip.sizeRisk")}
                 value={tx(
                   t,
                   "contract.specMissingRisk",
@@ -904,10 +1048,12 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
             <>
               <Row
                 label={tx(t, "decision.size", "Khối lượng")}
+                title={t("decision.planTip.sizeRisk")}
                 value={formatNumber(view.tradePlan.size, language)}
               />
               <Row
                 label={tx(t, "decision.riskAmount", "Số tiền rủi ro")}
+                title={t("decision.planTip.sizeRisk")}
                 value={
                   view.tradePlan.riskAmount === null
                     ? "—"
@@ -918,6 +1064,7 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
           )}
           <Row
             label={tx(t, "decision.expiry", "Hết hạn")}
+            title={t("decision.planTip.expiry")}
             value={formatDayTime(view.tradePlan.expiryTs, language)}
           />
           {view.setupState === "CONFIRMED" && (
@@ -938,7 +1085,7 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
             </>
           )}
           {view.tradePlan.assumptions.spreadUsd === null && (
-            <div className="gp-decision-note">
+            <div className="gp-decision-note" title={t("decision.planTip.costs")}>
               {tx(t, "decision.spreadNotAdded", "không cộng spread (không có dữ liệu spread)")}
             </div>
           )}
@@ -1307,6 +1454,10 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
           {tx(t, "decision.m1note", "Khung M1 chỉ báo trước tối đa 30 giây")}
         </div>
       )}
+
+      {/* Onboarding 3 y lan dau mo tab + muc mo rong giai thich (R5 §6/§1). */}
+      <DecisionOnboardingNote />
+      <HowToReadSection />
 
       {/* V11-6 §2.1: disclaimer ngan o chan Decision Panel + mo lai huong dan. */}
       <p className="gp-disclaimer">{t("disclaimer.short")}</p>
