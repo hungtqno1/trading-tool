@@ -253,7 +253,7 @@ fn db_write(app: AppHandle, bytes: Vec<u8>) -> Result<(), String> {
 /// + wss) va TAURI_HTTP_ALLOWED_HOSTS o
 /// apps/desktop/src/settings/tauriHttp.ts. Them host moi phai sua ca
 /// ba cho; test csp.test.ts + tauriHttp.test.ts bat lech.
-const HTTP_FETCH_ALLOWED_HOSTS: [&str; 16] = [
+const HTTP_FETCH_ALLOWED_HOSTS: [&str; 17] = [
     "api.twelvedata.com",
     "ws.twelvedata.com",
     "quote.alltick.co",
@@ -268,6 +268,7 @@ const HTTP_FETCH_ALLOWED_HOSTS: [&str; 16] = [
     "api.telegram.org",
     "data-api.binance.vision",
     "data-stream.binance.vision",
+    "fapi.binance.com",
     "api.frankfurter.dev",
     "api.fxmacrodata.com",
 ];

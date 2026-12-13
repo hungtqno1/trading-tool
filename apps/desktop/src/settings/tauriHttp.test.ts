@@ -47,9 +47,9 @@ function cspConnectSrcHosts(): string[] {
 }
 
 describe("tauriHttp — allowlist khop CSP connect-src", () => {
-  it("16 host TS = 16 host trong CSP (khong thua, khong thieu)", () => {
+  it("17 host TS = 17 host trong CSP (khong thua, khong thieu)", () => {
     expect([...TAURI_HTTP_ALLOWED_HOSTS].sort()).toEqual(cspConnectSrcHosts());
-    expect(TAURI_HTTP_ALLOWED_HOSTS).toHaveLength(16);
+    expect(TAURI_HTTP_ALLOWED_HOSTS).toHaveLength(17);
   });
 
   it("host trong danh sach duoc phep, host khac bi chan", () => {

@@ -125,6 +125,14 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "decision.spotChange24h": "24 giờ",
     "decision.spotDivergenceAlert":
       "{symbol}: Giá hai nguồn lệch nhau ({mainSource} {mainPrice} / {spotSource} {spotPrice}) — kiểm tra kết nối trước khi vào lệnh.",
+    "decision.fundingTitle": "Funding & Open Interest (Binance)",
+    "decision.fundingRate": "Funding",
+    "decision.fundingNext": "kỳ tiếp theo",
+    "decision.fundingOi": "Open interest",
+    "decision.fundingNote":
+      "Số liệu hợp đồng tương lai Binance, chỉ để tham khảo bối cảnh — không đổi điểm số hay quyết định. Nguồn: Binance.",
+    "decision.fundingExtreme":
+      "{symbol}: Funding đang ở mức cực đoan ({rate}/kỳ) — vị thế đòn bẩy một phía đang đông, biến động có thể mạnh.",
     "decision.conditionAlerts": "Cảnh báo điều kiện",
     "decision.conditionExplain":
       "Đây là cảnh báo theo quy tắc bạn tự dựng. Nó không phải thiết lập MUA/BÁN đạt chuẩn, không có điểm số và không có kế hoạch giao dịch kèm theo.",
@@ -1123,6 +1131,14 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "decision.spotChange24h": "24h",
     "decision.spotDivergenceAlert":
       "{symbol}: Prices from the two sources diverge ({mainSource} {mainPrice} / {spotSource} {spotPrice}) — check your connection before placing an order.",
+    "decision.fundingTitle": "Funding & Open Interest (Binance)",
+    "decision.fundingRate": "Funding",
+    "decision.fundingNext": "next",
+    "decision.fundingOi": "Open interest",
+    "decision.fundingNote":
+      "Binance futures figures, for context only — they do not change the score or the decision. Source: Binance.",
+    "decision.fundingExtreme":
+      "{symbol}: Funding is at an extreme level ({rate}/period) — one-sided leveraged positions are crowded; volatility may be high.",
     "decision.conditionAlerts": "Condition alerts",
     "decision.conditionExplain":
       "This is an alert from a rule you built yourself. It is not a qualified setup and has no score and no plan attached.",

@@ -151,6 +151,7 @@ function fullView(): DecisionPanelView {
     contractSpec: { present: false, source: null, verifiedByUser: false },
     macro: null,
     spotCheck: null,
+    fundingOi: [],
     conditionAlerts: [{ ruleId: "r1", ruleName: "Test rule", state: "ARMED", enabled: true }],
   };
 }
@@ -242,6 +243,7 @@ function emptyView(): DecisionPanelView {
     contractSpec: { present: false, source: null, verifiedByUser: false },
     macro: null,
     spotCheck: null,
+    fundingOi: [],
     conditionAlerts: [],
   };
 }
@@ -423,6 +425,12 @@ const DECISION_KEYS = [
   "onboarding2",
   "onboarding3",
   "onboardingDismiss",
+  "fundingTitle",
+  "fundingRate",
+  "fundingNext",
+  "fundingOi",
+  "fundingNote",
+  "fundingExtreme",
 ];
 
 describe("DecisionPanel render V11-3", () => {
