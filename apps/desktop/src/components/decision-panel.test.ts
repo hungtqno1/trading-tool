@@ -373,6 +373,56 @@ const DECISION_KEYS = [
   "spotVsMain",
   "spotChange24h",
   "spotDivergenceAlert",
+  // Giai thich Decision Engine trong app (R5 ban cuoi 2026-12-12).
+  "howToReadTitle",
+  "intro",
+  "introAi",
+  "inputsTitle",
+  "input.priceHistory",
+  "input.indicators",
+  "input.supportResistance",
+  "input.volume",
+  "input.volatilitySpread",
+  "input.riskAccount",
+  "input.context",
+  "statesTitle",
+  "stateLabel.warmup",
+  "stateLabel.wait",
+  "stateLabel.pre",
+  "stateLabel.confirmed",
+  "stateLabel.cancelled",
+  "stateLabel.noTrade",
+  "stateLabel.noData",
+  "stateWarmupMeaning",
+  "stateWaitMeaning",
+  "statePreNote",
+  "stateConfirmedNote",
+  "stateCancelNext",
+  "stateNoTradeMeaning",
+  "stateNoDataMeaning",
+  "stateChangeNote",
+  "regimeExplain",
+  "scoreHowItWorks",
+  "scoreGroupTip.trend",
+  "scoreGroupTip.momentum",
+  "scoreGroupTip.structure",
+  "scoreGroupTip.volume",
+  "scoreGroupTip.volatility",
+  "scoreGroupTip.mtf",
+  "tradePlanExplain",
+  "planTip.entry",
+  "planTip.stopLoss",
+  "planTip.takeProfit",
+  "planTip.rr",
+  "planTip.sizeRisk",
+  "planTip.expiry",
+  "planTip.costs",
+  "planTip.hitRate",
+  "alertsExplain",
+  "onboarding1",
+  "onboarding2",
+  "onboarding3",
+  "onboardingDismiss",
 ];
 
 describe("DecisionPanel render V11-3", () => {
@@ -1053,5 +1103,84 @@ describe("DecisionPanel — dong doi chieu spot (SRC-MAP lat 2, R3 §3.3/§3.4)"
     const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
     expect(html).not.toContain("Đối chiếu giá");
     expect(html).not.toContain("goldApi.dev");
+  });
+});
+
+describe("DecisionPanel — giai thich Decision Engine (R5 2026-12-12)", () => {
+  afterEach(() => {
+    restoreInitial();
+  });
+
+  it("vi WAIT: dong y nghia + ban lam gi duoi trang thai; muc Cach doc tab nay thu gon", () => {
+    primeInitial({ view: fullView() });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain(STRINGS.vi["decision.stateWaitMeaning"]);
+    expect(html).toContain("Cách đọc tab này");
+    expect(html).toContain('aria-expanded="false"');
+    // Thu gon: noi dung mo rong chua render (ke ca dong AI 40,7%).
+    expect(html).not.toContain(STRINGS.vi["decision.intro"]);
+    expect(html).not.toContain(STRINGS.vi["decision.introAi"]);
+  });
+
+  it("en WAIT: meaning line + How to read this tab collapsed", () => {
+    primeInitial({ view: fullView(), language: "en" });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain(STRINGS.en["decision.stateWaitMeaning"]);
+    expect(html).toContain("How to read this tab");
+  });
+
+  it("INSUFFICIENT_DATA -> dong warm-up; NO_TRADE -> dong khong giao dich", () => {
+    const warm = fullView();
+    warm.decision = "INSUFFICIENT_DATA";
+    primeInitial({ view: warm });
+    let html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain(STRINGS.vi["decision.stateWarmupMeaning"]);
+
+    const blocked = fullView();
+    blocked.decision = "NO_TRADE";
+    primeInitial({ view: blocked });
+    html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain(STRINGS.vi["decision.stateNoTradeMeaning"]);
+  });
+
+  it("PRE/CONFIRMED: giu setupExplain cu + them ghi chu R5 §3", () => {
+    const pre = fullView();
+    pre.decision = "BUY";
+    pre.setupState = "PRE";
+    pre.setupExplain = "Dong giai thich cu";
+    primeInitial({ view: pre });
+    let html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain("Dong giai thich cu");
+    expect(html).toContain(STRINGS.vi["decision.statePreNote"]);
+
+    const confirmed = fullView();
+    confirmed.decision = "BUY";
+    confirmed.setupState = "CONFIRMED";
+    confirmed.setupExplain = "Dong giai thich cu";
+    primeInitial({ view: confirmed });
+    html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain(STRINGS.vi["decision.stateConfirmedNote"]);
+  });
+
+  it("khong co view: dong chua co du lieu + y nghia + muc Cach doc tab nay", () => {
+    primeInitial({ view: null });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain(STRINGS.vi["decision.stateNoDataMeaning"]);
+    expect(html).toContain("Cách đọc tab này");
+  });
+
+  it("co diem: tooltip diem so + tooltip nhom diem (title)", () => {
+    const view = fullView();
+    view.buyScore = 60;
+    view.sellScore = 40;
+    view.breakdownAllowed = true;
+    view.applicableGroups = ["trend", "momentum", "volume", "structure", "volatility", "mtf"];
+    view.breakdownBuy = { trend: 60, momentum: 60, volume: 60, structure: 60, volatility: 60, mtf: 60 };
+    view.breakdownSell = { trend: 40, momentum: 40, volume: 40, structure: 40, volatility: 40, mtf: 40 };
+    primeInitial({ view });
+    const html = renderToStaticMarkup(createElement(DecisionPanel, { symbol: "XAUUSD" }));
+    expect(html).toContain(`title="${STRINGS.vi["decision.scoreHowItWorks"]}"`);
+    expect(html).toContain(`title="${STRINGS.vi["decision.scoreGroupTip.trend"]}"`);
+    expect(html).toContain(`title="${STRINGS.vi["decision.scoreGroupTip.mtf"]}"`);
   });
 });

@@ -69,6 +69,11 @@ function stripNegations(text: string): string {
   const protectedText = text.replace(/(\d)\.(\d)/g, "$1<DEC>$2");
   const stripped = protectedText
     .replace(/không phải[^.!?;\n]*/gi, "")
+    // R5 2026-12-12 (giai thich Decision Engine): "Diem 80 khong co
+    // nghia 80% thang" / "does not mean an 80% win chance" — phu
+    // dinh cung dang, cat toi het cau nhu tren.
+    .replace(/không có nghĩa[^.!?;\n]*/gi, "")
+    .replace(/does not mean[^.!?;\n]*/gi, "")
     .replace(/not (?:a |an |the )?[^.!?;\n]*/gi, "");
   return stripped.replace(/<DEC>/g, ".");
 }

@@ -37,7 +37,7 @@ export function PlanStatsPanel({ view }: { view: PlanStatsView | null }): JSX.El
   if (view === null) {
     return (
       <div className="plan-stats-panel" data-testid="plan-stats-panel">
-        <div className="plan-stats-title">★ {t("planStats.title")} ★</div>
+        <div className="plan-stats-title" title={t("decision.planTip.hitRate")}>★ {t("planStats.title")} ★</div>
         <div className="plan-stats-empty">{t("planStats.empty")}</div>
       </div>
     );
@@ -45,7 +45,7 @@ export function PlanStatsPanel({ view }: { view: PlanStatsView | null }): JSX.El
   const s = view.stats;
   return (
     <div className="plan-stats-panel" data-testid="plan-stats-panel">
-      <div className="plan-stats-title">★ {t("planStats.title")} ★</div>
+      <div className="plan-stats-title" title={t("decision.planTip.hitRate")}>★ {t("planStats.title")} ★</div>
       <div className="plan-stats-total">
         {t("planStats.total")} | {s.total}
       </div>
