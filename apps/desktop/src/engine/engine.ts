@@ -126,6 +126,7 @@ import { FredMacroService } from "./fred-macro-service.js";
 import { GoldApiProvider } from "@goldpulse/providers/src/goldapi.js";
 import { CoinGeckoProvider } from "@goldpulse/providers/src/coingecko.js";
 import { SpotCheckService } from "./spot-check-service.js";
+import { buildDiagnosticsExportJson } from "./diagnostic-export.js";
 import { BinanceFundingService } from "./binance-funding-service.js";
 import {
   buildPlanOverlayView,
@@ -292,6 +293,11 @@ export interface EngineHandle {
    * §5.2) — ChartCell log "chart-refill"/"chart-cleared". Khong throw.
    */
   logDiagnostic(kind: DiagnosticEventKind, detail: Record<string, unknown>): void;
+  /**
+   * Xuat JSON chan doan: chi diagnostic_events (500 dong gan nhat),
+   * detail da khu nhay cam — khong settings/credential/key.
+   */
+  exportDiagnosticsJson(): string;
   /**
    * Slice H1/D1 §10 (c) T3: retry thu cong cac khung HTF dang fail
    * cua 1 ma (nut "Tai lai lich su" o Decision Panel) — vuot ngan
@@ -3864,6 +3870,11 @@ class Engine implements EngineHandle {
     } catch {
       // Bo qua lang le — chan doan that bai khong duoc vo app.
     }
+  }
+
+  /** Xuat JSON chan doan (chi diagnostic_events, da khu nhay cam). */
+  exportDiagnosticsJson(): string {
+    return buildDiagnosticsExportJson(this.diagnosticEvents.recent(500));
   }
 
   /** Ghi event "diagnostic" tu Hub (ws-close/ws-silence/htf-load-failed) vao kho ben (kem symbol). */
