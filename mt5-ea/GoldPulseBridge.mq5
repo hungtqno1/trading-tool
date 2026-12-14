@@ -277,7 +277,8 @@ void SendHello()
    long tradeMode = AccountInfoInteger(ACCOUNT_TRADE_MODE);
    string payload = StringFormat("{\"eaVersion\":\"%s\",\"accountLogin\":%I64d,\"terminalBuild\":%I64d,\"port\":%d,\"tradeMode\":%I64d}",
                                  EA_VERSION, login, build, InpEaPort, tradeMode);
-   SendLine(Envelope(NewId("hello"), "HELLO", payload));
+   bool helloOk = SendLine(Envelope(NewId("hello"), "HELLO", payload));
+   PrintFormat("GoldPulseBridge: HELLO send %s (lastError %d)", helloOk ? "ok" : "FAILED", GetLastError());
    PrintFormat("GoldPulseBridge: HELLO sent (login %I64d, build %I64d, tradeMode %I64d)", login, build, tradeMode);
 }
 
@@ -914,7 +915,9 @@ void OnTimer()
       return;
      }
    uchar buf[65536];
+   ResetLastError();
    int n = SocketRead(g_socket, buf, 65536, 100);
+   PrintFormat("GoldPulseBridge: read n=%d lastError=%d", n, GetLastError());
    if(n > 0)
      {
       string chunk = CharArrayToString(buf, 0, n, CP_UTF8);
