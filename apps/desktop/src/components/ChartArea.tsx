@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { IChartApi, MouseEventParams } from "lightweight-charts";
 import { useAppStore } from "../store.js";
-import { ChartCell } from "./ChartCell.js";
+import { ChartCell, safeSetCrosshairPosition } from "./ChartCell.js";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 import { IndicatorLibrary } from "./IndicatorLibrary.js";
 import { IndicatorSettings } from "./IndicatorSettings.js";
@@ -48,7 +48,7 @@ export function ChartArea() {
         try {
           for (const other of getAllCharts()) {
             if (other.chart === api.chart) continue;
-            other.chart.setCrosshairPosition(price, param.time, other.mainSeries);
+            safeSetCrosshairPosition(other.chart, price, param.time, other.mainSeries);
           }
         } finally {
           syncGuardRef.current = false;
