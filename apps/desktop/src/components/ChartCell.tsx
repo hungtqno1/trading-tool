@@ -147,7 +147,7 @@ function priceFromSeriesData(
 }
 
 /** LineData, bo qua null bang WhitespaceData de duong dut doan. */
-function toLineData(
+export function toLineData(
   points: readonly IndicatorSeriesPoint[],
   key: string,
 ): (LineData<Time> | WhitespaceData<Time>)[] {
@@ -159,7 +159,7 @@ function toLineData(
   });
 }
 
-function toHistogramData(
+export function toHistogramData(
   points: readonly IndicatorSeriesPoint[],
   key: string,
 ): HistogramData<Time>[] {
@@ -169,6 +169,28 @@ function toHistogramData(
     if (v !== null && v !== undefined) out.push({ time: toTime(p.time), value: v });
   }
   return out;
+}
+
+/**
+ * Dong bo crosshair an toan: lightweight-charts nem "Value is null"
+ * khi series neo (anchor) khong co diem gia tri nao — vd. pane Volume
+ * tren vang Live (volumeKind unknown/none -> moi diem null -> histogram
+ * rong, duong SMA toan whitespace). Dong bo crosshair chi la hien thi
+ * phu: loi o day khong duoc phep lam sap cell (ErrorBoundary). Tra
+ * false khi bo qua.
+ */
+export function safeSetCrosshairPosition(
+  chart: IChartApi,
+  price: number,
+  time: Time,
+  series: ISeriesApi<"Line"> | ISeriesApi<"Histogram"> | ISeriesApi<"Candlestick">,
+): boolean {
+  try {
+    chart.setCrosshairPosition(price, time, series);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -662,7 +684,7 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
               ? mainSeriesRef.current
               : paneAnchorRef.current.get(paneChartsRef.current.indexOf(target));
           if (anchor === undefined || anchor === null) continue;
-          target.setCrosshairPosition(price, param.time, anchor);
+          safeSetCrosshairPosition(target, price, param.time, anchor);
         }
       } finally {
         syncGuardRef.current = false;
@@ -747,12 +769,12 @@ export function ChartCell({ cell }: { cell: ChartCellState }) {
           try {
             const main = chartRef.current;
             if (main !== null && mainSeriesRef.current !== null) {
-              main.setCrosshairPosition(price, time, mainSeriesRef.current);
+              safeSetCrosshairPosition(main, price, time, mainSeriesRef.current);
             }
             paneChartsRef.current.forEach((other, oi) => {
               if (other === undefined || other === paneChart) return;
               const anchor = paneAnchorRef.current.get(oi);
-              if (anchor !== undefined) other.setCrosshairPosition(price, time, anchor);
+              if (anchor !== undefined) safeSetCrosshairPosition(other, price, time, anchor);
             });
           } finally {
             syncGuardRef.current = false;
