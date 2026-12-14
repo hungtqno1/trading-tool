@@ -401,6 +401,9 @@ void HandleLine(string line)
       HandleRustError(code);
       return;
      }
+   // Chan doan Buoc D: log type request nhan duoc (chi type,
+   // khong log noi dung/auth) de biet app gui gi truoc khi ngat.
+   PrintFormat("GoldPulseBridge: request %s", type);
    // Request tu app: dispatch theo type (id tra lai nguyen ven).
    if(type == "PLACE_ORDER")
       HandlePlaceOrder(id, line);
@@ -884,6 +887,7 @@ void OnTimer()
       // AUTH_FAILED gui truoc khi dong — doc sau khi socket chet
       // van lay duoc du lieu da ve). Tuyet doi khong log token,
       // chi log do dai token da doc tu session file.
+      int lastErr = GetLastError();
       uchar rest[65536];
       int rn = SocketRead(g_socket, rest, 65536, 100);
       string tail = (rn > 0) ? CharArrayToString(rest, 0, rn, CP_UTF8) : "";
@@ -894,11 +898,11 @@ void OnTimer()
       if(StringFind(tail, "\"type\":\"ERROR\"") >= 0)
          JsonGetString(tail, "code", errCode);
       if(StringLen(errCode) > 0)
-         PrintFormat("GoldPulseBridge: socket disconnected, server error %s (token length %d)",
-                     errCode, StringLen(g_token));
+         PrintFormat("GoldPulseBridge: socket disconnected, server error %s (token length %d, lastError %d)",
+                     errCode, StringLen(g_token), lastErr);
       else
-         PrintFormat("GoldPulseBridge: socket disconnected, server closed without error (token length %d)",
-                     StringLen(g_token));
+         PrintFormat("GoldPulseBridge: socket disconnected, server closed without error (token length %d, lastError %d)",
+                     StringLen(g_token), lastErr);
       HandleDisconnect();
       return;
      }
