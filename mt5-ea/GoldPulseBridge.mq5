@@ -879,8 +879,21 @@ void OnTimer()
      }
    if(!SocketIsConnected(g_socket))
      {
-      // Socket chet (server dung / mang loi): ngat, tick sau noi lai.
-      Print("GoldPulseBridge: socket disconnected");
+      // Socket chet (server dung / mang loi): doc not du lieu con
+      // trong socket de log dong ERROR cua server neu co (vd
+      // AUTH_FAILED gui truoc khi dong — doc sau khi socket chet
+      // van lay duoc du lieu da ve). Tuyet doi khong log token,
+      // chi log do dai token da doc tu session file.
+      uchar rest[65536];
+      int rn = SocketRead(g_socket, rest, 65536, 100);
+      string tail = (rn > 0) ? CharArrayToString(rest, 0, rn, CP_UTF8) : "";
+      StringTrimRight(tail);
+      if(StringLen(tail) > 0)
+         PrintFormat("GoldPulseBridge: socket disconnected, server said: %s (token length %d)",
+                     tail, StringLen(g_token));
+      else
+         PrintFormat("GoldPulseBridge: socket disconnected, server closed without error (token length %d)",
+                     StringLen(g_token));
       HandleDisconnect();
       return;
      }
