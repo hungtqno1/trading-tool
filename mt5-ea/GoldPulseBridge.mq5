@@ -914,10 +914,20 @@ void OnTimer()
       ScheduleBackoff();
       return;
      }
+   // Chi doc khi SocketIsReadable bao co du lieu, doc dung so
+   // byte san co: SocketRead cho du lieu voi timeout het han
+   // tra -1/5273 va lam hong socket (Buoc D 14/12: read n=-1
+   // lastError=5273 ngay tick dau sau HELLO, PING sau do loi).
+   uint readable = SocketIsReadable(g_socket);
+   int n = 0;
    uchar buf[65536];
-   ResetLastError();
-   int n = SocketRead(g_socket, buf, 65536, 100);
-   PrintFormat("GoldPulseBridge: read n=%d lastError=%d", n, GetLastError());
+   if(readable > 0)
+     {
+      uint want = (readable > 65536) ? 65536 : readable;
+      ResetLastError();
+      n = SocketRead(g_socket, buf, want, 100);
+      PrintFormat("GoldPulseBridge: read n=%d lastError=%d", n, GetLastError());
+     }
    if(n > 0)
      {
       string chunk = CharArrayToString(buf, 0, n, CP_UTF8);
