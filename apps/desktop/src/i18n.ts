@@ -682,7 +682,7 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "settings.allKeysConfigured": "Đã cấu hình đủ key live.",
     "settings.diagnosticsExport": "Xuất chẩn đoán (.json)",
     "settings.diagnosticsHint":
-      "Xuất file JSON chứa các sự kiện chẩn đoán (mã lỗi, thời điểm, trạng thái app) để gửi đội hỗ trợ điều tra lỗi. File không chứa API key, token, mật khẩu hay cài đặt của bạn — bạn có thể mở xem trước khi gửi.",
+      "Xuất file JSON chỉ gồm các sự kiện chẩn đoán (mã lỗi, thời điểm, trạng thái app) để gửi đội hỗ trợ điều tra lỗi. Các khóa nhạy cảm đã biết (API key, token, mật khẩu…) được lọc bỏ theo tên khóa; tuy vậy file vẫn có thể chứa mã tài khoản/mã lệnh trong nội dung sự kiện — hãy mở xem trước khi gửi.",
     "settings.diagnosticsExported": "Đã xuất {count} sự kiện chẩn đoán: {path}",
     "settings.diagnosticsEmpty": "Chưa có sự kiện chẩn đoán nào để xuất.",
     "settings.diagnosticsExportFailed": "Xuất chẩn đoán thất bại: {reason}",
@@ -1704,7 +1704,7 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "settings.allKeysConfigured": "All live keys are configured.",
     "settings.diagnosticsExport": "Export diagnostics (.json)",
     "settings.diagnosticsHint":
-      "Exports a JSON file with diagnostic events (error codes, timestamps, app state) to send to the support team for bug investigation. The file contains no API keys, tokens, passwords or your settings — you can open and check it before sending.",
+      "Exports a JSON file containing only diagnostic events (error codes, timestamps, app state) to send to the support team for bug investigation. Known sensitive keys (API keys, tokens, passwords…) are filtered out by key name; the file may still contain account or order IDs inside event content — please open and check it before sending.",
     "settings.diagnosticsExported": "Exported {count} diagnostic events: {path}",
     "settings.diagnosticsEmpty": "No diagnostic events to export yet.",
     "settings.diagnosticsExportFailed": "Diagnostics export failed: {reason}",
