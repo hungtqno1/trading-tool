@@ -680,6 +680,12 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "settings.checking": "Đang kiểm tra…",
     "settings.openSettings": "Mở Cài đặt",
     "settings.allKeysConfigured": "Đã cấu hình đủ key live.",
+    "settings.diagnosticsExport": "Xuất chẩn đoán (.json)",
+    "settings.diagnosticsHint":
+      "Xuất file JSON chứa các sự kiện chẩn đoán (mã lỗi, thời điểm, trạng thái app) để gửi đội hỗ trợ điều tra lỗi. File không chứa API key, token, mật khẩu hay cài đặt của bạn — bạn có thể mở xem trước khi gửi.",
+    "settings.diagnosticsExported": "Đã xuất {count} sự kiện chẩn đoán: {path}",
+    "settings.diagnosticsEmpty": "Chưa có sự kiện chẩn đoán nào để xuất.",
+    "settings.diagnosticsExportFailed": "Xuất chẩn đoán thất bại: {reason}",
     "settings.helpTitle": "Trợ giúp — Hướng dẫn sử dụng",
     "settings.helpText":
       "Hướng dẫn đầy đủ (cài đặt, nhập key, cảnh báo, backtest, xử lý sự cố) nằm trong mã nguồn dự án:",
@@ -1696,6 +1702,12 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     "settings.checking": "Checking…",
     "settings.openSettings": "Open Settings",
     "settings.allKeysConfigured": "All live keys are configured.",
+    "settings.diagnosticsExport": "Export diagnostics (.json)",
+    "settings.diagnosticsHint":
+      "Exports a JSON file with diagnostic events (error codes, timestamps, app state) to send to the support team for bug investigation. The file contains no API keys, tokens, passwords or your settings — you can open and check it before sending.",
+    "settings.diagnosticsExported": "Exported {count} diagnostic events: {path}",
+    "settings.diagnosticsEmpty": "No diagnostic events to export yet.",
+    "settings.diagnosticsExportFailed": "Diagnostics export failed: {reason}",
     "settings.helpTitle": "Help — User guide",
     "settings.helpText":
       "The full guide (install, keys, alerts, backtest, troubleshooting) ships with the project source:",

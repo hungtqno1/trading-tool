@@ -24,6 +24,7 @@ import { testProviderConnection, type ConnectionCheckResult } from "../settings/
 import { UpdateSettingsSection } from "../updater/UpdateSettingsSection.js";
 import { RiskSettingsSection } from "./RiskSettingsSection.js";
 import { Mt5SettingsSection } from "./Mt5Settings.js";
+import { downloadJsonFile } from "../json-file.js";
 import {
   ALL_FEATURES,
   PLAN_LABELS,
@@ -94,6 +95,7 @@ export function SettingsModal() {
   const [licenseMsg, setLicenseMsg] = useState<string | null>(null);
   const [machineHash, setMachineHash] = useState<string | null>(null);
   const [machineLoading, setMachineLoading] = useState(false);
+  const [diagnosticsMsg, setDiagnosticsMsg] = useState<string | null>(null);
 
   const refresh = useCallback(async (): Promise<void> => {
     const store = getCredentialStore();
@@ -294,6 +296,31 @@ export function SettingsModal() {
         ? "Đã bật tài khoản Admin — toàn quyền, không bị giới hạn bởi license."
         : "Đã tắt tài khoản Admin — về tài khoản thường.",
     );
+  }
+
+  // Xuat chan doan: chi diagnostic_events (engine khu nhay cam),
+  // khong settings/credential/key — dung cau chu R5 14/12.
+  function handleExportDiagnostics(): void {
+    try {
+      const json = getEngine().exportDiagnosticsJson();
+      const parsed = JSON.parse(json) as { events?: unknown[] };
+      const count = Array.isArray(parsed.events) ? parsed.events.length : 0;
+      if (count === 0) {
+        setDiagnosticsMsg(t("settings.diagnosticsEmpty"));
+        return;
+      }
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      const filename = `goldpulse-diagnostics-${stamp}.json`;
+      downloadJsonFile(filename, json);
+      setDiagnosticsMsg(
+        t("settings.diagnosticsExported")
+          .replace("{count}", String(count))
+          .replace("{path}", filename),
+      );
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      setDiagnosticsMsg(t("settings.diagnosticsExportFailed").replace("{reason}", reason));
+    }
   }
   // ---- /Gói & License ----
 
@@ -527,6 +554,15 @@ export function SettingsModal() {
             đặt lệnh thật. Lệnh Live chỉ gửi tới tài khoản MT5 demo đã mở khóa (S3) — tài khoản tiền
             thật bị chặn cứng.
           </p>
+          <div className="gp-modal-section">
+            <div className="gp-settings-row">
+              <button onClick={handleExportDiagnostics}>{t("settings.diagnosticsExport")}</button>
+              {diagnosticsMsg !== null && (
+                <span className="gp-settings-result--ok">{diagnosticsMsg}</span>
+              )}
+            </div>
+            <p className="gp-modal-note">{t("settings.diagnosticsHint")}</p>
+          </div>
           <div className="gp-modal-section">
             <strong>{tx(t, "settings.helpTitle", "Trợ giúp — Hướng dẫn sử dụng")}</strong>
             <p className="gp-modal-note">
