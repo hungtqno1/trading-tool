@@ -126,6 +126,7 @@ import { FredMacroService } from "./fred-macro-service.js";
 import { GoldApiProvider } from "@goldpulse/providers/src/goldapi.js";
 import { CoinGeckoProvider } from "@goldpulse/providers/src/coingecko.js";
 import { SpotCheckService } from "./spot-check-service.js";
+import { BinanceFundingService } from "./binance-funding-service.js";
 import {
   buildPlanOverlayView,
   buildPlanStatsInput,
@@ -887,6 +888,8 @@ class Engine implements EngineHandle {
   private readonly fredMacro: FredMacroService;
   /** SRC-MAP lat 2: doi chieu spot goldApi/CoinGecko, canh bao lech nguon. */
   private readonly spotCheck: SpotCheckService;
+  /** SRC-MAP lat 5: funding/OI Binance mo ta, poll 5 phut. */
+  private readonly binanceFunding: BinanceFundingService;
   /** 1 AlertEngine + 1 RuleStore + 1 provider cho moi (symbol, timeframe). */
   private readonly alertEngines = new Map<string, AlertEngine>();
   private readonly alertRuleStores = new Map<string, RuleStore>();
@@ -1051,6 +1054,18 @@ class Engine implements EngineHandle {
       notify: notifySystem,
     });
 
+    // SRC-MAP lat 5 (R3 §3.7): funding + open interest Binance
+    // futures, API cong khai khong key, poll 5 phut chi khi
+    // BTC/ETH/vang dang mo + live. Mo ta thuan — khong vao diem
+    // so/cong/canh bao. Dieu khoan: dung ca nhan truoc, truoc khi
+    // ban thuong mai phai co giay phep Binance hoac go/gate muc
+    // nay (Founder 2026-12-13). Fetch qua Tauri khi desktop (CORS).
+    this.binanceFunding = new BinanceFundingService({
+      fetchImpl: isTauriRuntime() ? createTauriFetch() : fetch,
+      wantedSymbols: () => this.wantedSymbols(),
+      isLive: (symbol) => this.sourceFor(symbol) === "live" && this.running.has(symbol),
+    });
+
     this.unsubscribes.push(
       this.bus.on("tick", (t) => {
         // Bug 1 (v0.2.1): replay demo phat 83 tick/giay; setWatchTick moi
@@ -1119,6 +1134,8 @@ class Engine implements EngineHandle {
       void this.pollSilver();
       // SRC-MAP lat 2: doi chieu spot tu gate chu ky trong service.
       void this.spotCheck.tick();
+      // SRC-MAP lat 5: funding/OI tu gate chu ky trong service.
+      void this.binanceFunding.tick();
       // V11-3 §4.2: lam moi Decision Panel 1 lan/giay (khong can tick-by-tick).
       this.refreshDecisionPanels();
     }, 1000);
@@ -1676,6 +1693,8 @@ class Engine implements EngineHandle {
       // SRC-MAP lat 2: dong doi chieu spot cua ma dang xem doc tu
       // cache poll; null (demo/dong/thieu key/loi) -> an (D-SRC-03).
       spotCheck: this.spotCheck.current(symbol),
+      // SRC-MAP lat 5: funding/OI doc tu cache poll; rong -> an muc.
+      fundingOi: this.binanceFunding.current(),
       contractSpec: {
         present: usableSpec !== null,
         source: spec?.source ?? null,
@@ -3416,6 +3435,7 @@ class Engine implements EngineHandle {
     this.disposed = true;
     this.fredMacro.dispose();
     this.spotCheck.dispose();
+    this.binanceFunding.dispose();
     clearInterval(this.timer);
     if (this.candlesChangedTrailing !== null) {
       clearTimeout(this.candlesChangedTrailing);

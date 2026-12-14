@@ -4,6 +4,7 @@ import type { Decision, RiskAccountSource, ScoreBreakdown, TradePlan } from "@go
 import type { Regime } from "@goldpulse/regime";
 import type { MacroSnapshot } from "@goldpulse/market-context";
 import type { SpotCheck } from "./spot-check-service.js";
+import type { FundingRow } from "./binance-funding-service.js";
 
 /**
  * View-model Decision Panel (V11-3 §4.2, R3) — engine xay tu Hub +
@@ -246,6 +247,14 @@ export interface DecisionPanelView {
    * dong doi chieu (D-SRC-03, khong bia so).
    */
   spotCheck: SpotCheck | null;
+
+  /**
+   * SRC-MAP lat 5 (R3 §3.7): funding rate + open interest Binance
+   * futures (BTC/ETH/XAUUSDT), mo ta thuan. Rong khi demo / loi /
+   * 429 backoff / du lieu cu -> an muc (D-SRC-03). Khong vao diem
+   * so hay cong nao.
+   */
+  fundingOi: FundingRow[];
 
   /** Canh bao dieu kien (v1.0) cua ma — khong dung chu MUA/BAN (R5 §1.2, S-4). */
   conditionAlerts: {

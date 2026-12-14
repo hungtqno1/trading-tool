@@ -22,6 +22,12 @@ import {
   formatSpotPrice,
   type SpotCheck,
 } from "../engine/spot-check-service.js";
+import {
+  formatFundingPct,
+  formatOpenInterest,
+  FUNDING_EXTREME_THRESHOLD_PCT,
+  type FundingRow,
+} from "../engine/binance-funding-service.js";
 
 /** localStorage: ngay da hien tooltip thiet lap lan dau / nhac nhe trong ngay. */
 const FIRST_SETUP_TIP_KEY = "goldpulse.onboarding.firstSetupTip.v1";
@@ -247,6 +253,34 @@ function spotCheckValueText(
     parts.push(`${changeWord} ${formatSpotPct(check.change24hPct, lang, 1)}`);
   }
   parts.push(time);
+  return parts.join(" · ");
+}
+
+/**
+ * Dong funding/OI (SRC-MAP lat 5, R3 §3.7): "Funding +0,0100% ·
+ * ky tiep theo 15:00 (gio VN) · Open interest 12.345,68".
+ * So thuan mo ta, khong ham y huong.
+ */
+function fundingRowText(
+  t: (key: string) => string,
+  row: FundingRow,
+  lang: "vi" | "en",
+): string {
+  const parts = [
+    `${tx(t, "decision.fundingRate", "Funding")} ${formatFundingPct(row.fundingRatePct, lang)}`,
+  ];
+  if (row.nextFundingTimeMs !== null) {
+    const time = new Date(row.nextFundingTimeMs).toLocaleTimeString(
+      lang === "vi" ? "vi-VN" : "en-US",
+      { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Ho_Chi_Minh" },
+    );
+    parts.push(`${tx(t, "decision.fundingNext", "kỳ tiếp theo")} ${time} (${lang === "vi" ? "giờ VN" : "VN time"})`);
+  }
+  if (row.openInterest !== null) {
+    parts.push(
+      `${tx(t, "decision.fundingOi", "Open interest")} ${formatOpenInterest(row.openInterest, lang)}`,
+    );
+  }
   return parts.join(" · ");
 }
 
@@ -898,6 +932,40 @@ export function DecisionPanel({ symbol }: { symbol: string }) {
               </a>
             </div>
           )}
+        </Section>
+      )}
+
+      {/* 2a4. Funding & Open Interest Binance (SRC-MAP lát 5,
+          R3 §3.7) — mô tả thuần, kèm attribution; không dữ liệu
+          (demo/lỗi/429/cũ) thì ẩn hẳn (D-SRC-03). Điều khoản:
+          dùng cá nhân trước; trước khi bán thương mại phải có
+          giấy phép Binance hoặc gỡ/gate mục này. */}
+      {view.fundingOi.length > 0 && (
+        <Section title={tx(t, "decision.fundingTitle", "Funding & Open Interest (Binance)")}>
+          {view.fundingOi.map((row) => (
+            <Row key={row.symbol} label={row.symbol} value={fundingRowText(t, row, language)} />
+          ))}
+          {view.fundingOi
+            .filter((row) => Math.abs(row.fundingRatePct) >= FUNDING_EXTREME_THRESHOLD_PCT)
+            .map((row) => (
+              <div key={`extreme-${row.symbol}`} className="gp-decision-note">
+                {fillTemplate(
+                  tx(
+                    t,
+                    "decision.fundingExtreme",
+                    "{symbol}: Funding đang ở mức cực đoan ({rate}/kỳ) — vị thế đòn bẩy một phía đang đông, biến động có thể mạnh.",
+                  ),
+                  { symbol: row.symbol, rate: formatFundingPct(row.fundingRatePct, language) },
+                )}
+              </div>
+            ))}
+          <div className="gp-decision-note">
+            {tx(
+              t,
+              "decision.fundingNote",
+              "Số liệu hợp đồng tương lai Binance, chỉ để tham khảo bối cảnh — không đổi điểm số hay quyết định. Nguồn: Binance.",
+            )}
+          </div>
         </Section>
       )}
 

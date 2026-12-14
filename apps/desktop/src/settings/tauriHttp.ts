@@ -47,6 +47,7 @@ export const TAURI_HTTP_ALLOWED_HOSTS: readonly string[] = [
   "api.telegram.org",
   "data-api.binance.vision",
   "data-stream.binance.vision",
+  "fapi.binance.com",
   "api.frankfurter.dev",
   "api.fxmacrodata.com",
 ];

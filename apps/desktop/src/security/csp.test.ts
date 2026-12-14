@@ -35,6 +35,7 @@ const EXPECTED_ORIGINS: readonly string[] = [
   "https://api.telegram.org",
   "https://data-api.binance.vision",
   "wss://data-stream.binance.vision",
+  "https://fapi.binance.com",
   "https://api.frankfurter.dev",
   "https://api.fxmacrodata.com",
 ];
