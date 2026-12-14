@@ -887,10 +887,15 @@ void OnTimer()
       uchar rest[65536];
       int rn = SocketRead(g_socket, rest, 65536, 100);
       string tail = (rn > 0) ? CharArrayToString(rest, 0, rn, CP_UTF8) : "";
-      StringTrimRight(tail);
-      if(StringLen(tail) > 0)
-         PrintFormat("GoldPulseBridge: socket disconnected, server said: %s (token length %d)",
-                     tail, StringLen(g_token));
+      // Chi trich ma ERROR cua server de log — TUYET DOI khong log
+      // tail tho: buffer co the chua request frontend->EA kem
+      // truong auth = session token (R7 QC PR #67 D2).
+      string errCode = "";
+      if(StringFind(tail, "\"type\":\"ERROR\"") >= 0)
+         JsonGetString(tail, "code", errCode);
+      if(StringLen(errCode) > 0)
+         PrintFormat("GoldPulseBridge: socket disconnected, server error %s (token length %d)",
+                     errCode, StringLen(g_token));
       else
          PrintFormat("GoldPulseBridge: socket disconnected, server closed without error (token length %d)",
                      StringLen(g_token));
