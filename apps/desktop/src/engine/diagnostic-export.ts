@@ -9,9 +9,18 @@ import type { DiagnosticEvent } from "@goldpulse/core";
  */
 
 const SENSITIVE_KEY = /token|key|secret|auth|password|license/i;
+/** Chuoi giong token (hex dai) trong chuoi tu do — khu luon (R7 E2). */
+const TOKEN_LIKE = /\b[0-9a-fA-F]{32,}\b/g;
+const MAX_STRING = 500;
+
+function sanitizeString(s: string): string {
+  const redacted = s.replace(TOKEN_LIKE, "[redacted]");
+  return redacted.length > MAX_STRING ? redacted.slice(0, MAX_STRING) + "…" : redacted;
+}
 
 /** Khu nhay cam de quy: object/array long nhau, khoa nhay cam -> "[redacted]". */
 export function sanitizeDiagnosticValue(value: unknown): unknown {
+  if (typeof value === "string") return sanitizeString(value);
   if (Array.isArray(value)) return value.map(sanitizeDiagnosticValue);
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {};
@@ -28,7 +37,7 @@ function parseDetail(detail: string): unknown {
   try {
     return sanitizeDiagnosticValue(JSON.parse(detail) as unknown);
   } catch {
-    return detail;
+    return sanitizeString(detail);
   }
 }
 
