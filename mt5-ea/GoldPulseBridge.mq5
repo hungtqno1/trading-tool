@@ -67,6 +67,7 @@ int    g_socket = INVALID_HANDLE;
 bool   g_connected = false;
 ulong  g_nextConnectAt = 0;     // GetTickCount64 ms
 ulong  g_lastPingSentMs = 0;
+ulong  g_lastPongMs = 0;       // lan cuoi nhan du lieu hop le tu server
 int    g_backoffIndex = 0;      // 0:1s, 1:2s, 2:5s, 3:30s (toi da)
 bool   g_authRetryUsed = false; // da thu lai 1 lan sau AUTH_FAILED chua (Q-01)
 string g_recvBuffer = "";
@@ -254,14 +255,16 @@ string Envelope(string id, string type, string payloadJson)
                        id, type, JsonEscape(g_token), payloadJson));
 }
 
-void SendLine(string line)
+bool SendLine(string line)
 {
    if(!g_connected || g_socket == INVALID_HANDLE)
-      return;
+      return(false);
    uchar bytes[];
    int n = StringToCharArray(line + "\n", bytes, 0, WHOLE_ARRAY, CP_UTF8);
-   if(n > 1)
-      SocketSend(g_socket, bytes, n - 1); // n gom ca ky tu ket thuc \0
+   if(n <= 1)
+      return(false);
+   // n gom ca ky tu ket thuc \0
+   return(SocketSend(g_socket, bytes, n - 1) == n - 1);
 }
 
 void SendHello()
@@ -278,10 +281,11 @@ void SendHello()
    PrintFormat("GoldPulseBridge: HELLO sent (login %I64d, build %I64d, tradeMode %I64d)", login, build, tradeMode);
 }
 
-void SendPing()
+bool SendPing()
 {
-   SendLine(Envelope(NewId("ping"), "PING", "{}"));
+   bool ok = SendLine(Envelope(NewId("ping"), "PING", "{}"));
    g_lastPingSentMs = GetTickCount64();
+   return(ok);
 }
 
 void ScheduleBackoff()
@@ -344,6 +348,7 @@ void TryConnect(const bool isAuthRetry)
    g_connected = true;
    g_backoffIndex = 0; // noi duoc: reset backoff
    g_lastPingSentMs = GetTickCount64();
+   g_lastPongMs = GetTickCount64();
    g_recvBuffer = "";
    SendHello();
 }
@@ -390,6 +395,7 @@ void HandleLine(string line)
       return;
    string id = "";
    JsonGetString(line, "id", id);
+   g_lastPongMs = GetTickCount64(); // moi dong hop le = server con song
    if(type == "PONG")
       return; // socket con song — khong can lam gi
    if(type == "ERROR")
@@ -880,13 +886,13 @@ void OnTimer()
          TryConnect(false);
       return;
      }
-   if(!SocketIsConnected(g_socket))
+   // KHONG dung SocketIsConnected de quyet dinh ngat: sau
+   // SocketRead timeout ham nay bao chet gia (Buoc D 14/12:
+   // disconnect dung 2s sau HELLO, lastError 5273, server khong
+   // dong). Giu ket noi theo heartbeat: qua 15s khong nhan du
+   // lieu hop le (PONG/request) moi coi la mat ket noi.
+   if(GetTickCount64() - g_lastPongMs > 15000)
      {
-      // Socket chet (server dung / mang loi): doc not du lieu con
-      // trong socket de log dong ERROR cua server neu co (vd
-      // AUTH_FAILED gui truoc khi dong — doc sau khi socket chet
-      // van lay duoc du lieu da ve). Tuyet doi khong log token,
-      // chi log do dai token da doc tu session file.
       int lastErr = GetLastError();
       uchar rest[65536];
       int rn = SocketRead(g_socket, rest, 65536, 100);
@@ -898,12 +904,13 @@ void OnTimer()
       if(StringFind(tail, "\"type\":\"ERROR\"") >= 0)
          JsonGetString(tail, "code", errCode);
       if(StringLen(errCode) > 0)
-         PrintFormat("GoldPulseBridge: socket disconnected, server error %s (token length %d, lastError %d)",
+         PrintFormat("GoldPulseBridge: heartbeat timeout, server error %s (token length %d, lastError %d)",
                      errCode, StringLen(g_token), lastErr);
       else
-         PrintFormat("GoldPulseBridge: socket disconnected, server closed without error (token length %d, lastError %d)",
+         PrintFormat("GoldPulseBridge: heartbeat timeout, no PONG for 15s (token length %d, lastError %d)",
                      StringLen(g_token), lastErr);
       HandleDisconnect();
+      ScheduleBackoff();
       return;
      }
    uchar buf[65536];
@@ -919,7 +926,14 @@ void OnTimer()
    // Heartbeat: PING moi 5s (Rust tra PONG; moi dong hop le tu EA
    // deu cap nhat lastPingAtMs phia server — xem mt5_server.rs).
    if(GetTickCount64() - g_lastPingSentMs >= PING_INTERVAL_MS)
-      SendPing();
+     {
+      if(!SendPing())
+        {
+         PrintFormat("GoldPulseBridge: PING send failed (lastError %d) — reconnecting", GetLastError());
+         HandleDisconnect();
+         ScheduleBackoff();
+        }
+     }
 }
 
 int OnInit()
