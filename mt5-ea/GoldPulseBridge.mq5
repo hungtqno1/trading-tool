@@ -925,8 +925,8 @@ void OnTimer()
      {
       uint want = (readable > 65536) ? 65536 : readable;
       ResetLastError();
-      n = SocketRead(g_socket, buf, want, 100);
-      PrintFormat("GoldPulseBridge: read n=%d lastError=%d", n, GetLastError());
+      n = SocketRead(g_socket, buf, want, 1000);
+      PrintFormat("GoldPulseBridge: readable=%u read n=%d lastError=%d", readable, n, GetLastError());
      }
    if(n > 0)
      {
