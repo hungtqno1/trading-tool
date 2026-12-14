@@ -47,7 +47,7 @@
 //| (0 DEMO / 1 CONTEST / 2 REAL) — app map DEMO/CONTEST -> demo o TS;|
 //| EA khong biet demo/that (chi tra so tho).                        |
 //+------------------------------------------------------------------+
-#property version   "1.0.0"
+#property version   "1.00"
 #property description "GoldPulse Bridge — executes orders sent by GoldPulse Desktop (S3, ADR-0052)"
 
 input int InpEaPort    = 17342; // Cong TCP cua Rust server (phai khop app)
@@ -258,7 +258,10 @@ void SendLine(string line)
 {
    if(!g_connected || g_socket == INVALID_HANDLE)
       return;
-   SocketSend(g_socket, line + "\n");
+   uchar bytes[];
+   int n = StringToCharArray(line + "\n", bytes, 0, WHOLE_ARRAY, CP_UTF8);
+   if(n > 1)
+      SocketSend(g_socket, bytes, n - 1); // n gom ca ky tu ket thuc \0
 }
 
 void SendHello()
@@ -436,7 +439,7 @@ void ProcessRecvBuffer()
         }
       string line = StringSubstr(g_recvBuffer, 0, nl);
       g_recvBuffer = StringSubstr(g_recvBuffer, nl + 1);
-      line = StringTrimRight(line); // bo \r cuoi dong (neu co)
+      StringTrimRight(line); // bo \r cuoi dong (neu co) — sua tai cho, tra ve so ky tu da cat
       if(StringLen(line) == 0)
          continue;
       HandleLine(line);
@@ -882,7 +885,7 @@ void OnTimer()
       return;
      }
    uchar buf[65536];
-   int n = SocketReceive(g_socket, buf, 65536, 100);
+   int n = SocketRead(g_socket, buf, 65536, 100);
    if(n > 0)
      {
       string chunk = CharArrayToString(buf, 0, n, CP_UTF8);
