@@ -2038,9 +2038,11 @@ describe("Hotfix WS — gap cooldown + diagnostic + circuit-open (ADR-0050)", ()
       seedWeekdayCandles(provider);
       const diagnostics: DiagnosticEventPayload[] = [];
       bus.on("diagnostic", (p) => diagnostics.push(p));
+      // Mock gio TRUOC khi connected: watchdog tinh tuoi im lang tu
+      // max(lastTickAt, lastConnectedAt) nen moc noi phai cung he MONDAY.
+      const nowSpy = vi.spyOn(Date, "now").mockReturnValue(MONDAY);
       await hub.start("XAUUSD", provider);
       provider.emitStatus("connected");
-      const nowSpy = vi.spyOn(Date, "now").mockReturnValue(MONDAY);
       try {
         // Tick WS ve luc MONDAY (qua callback subscribe -> receivedWsTick).
         provider.emitTick({ symbol: "XAUUSD", ts: MONDAY, last: 3777.29 });
@@ -2152,6 +2154,33 @@ describe("Hotfix WS — gap cooldown + diagnostic + circuit-open (ADR-0050)", ()
         nowSpy.mockReturnValue(MONDAY + 31_000);
         hub.getSourceState("XAUUSD");
         expect(provider.forceCloseReason).toBeNull();
+      } finally {
+        nowSpy.mockRestore();
+      }
+      await hub.stop("XAUUSD");
+    });
+    it("regression grace: vua reconnect thi tuoi im lang tinh tu luc noi, khong ep dong vi lastTickAt cu", async () => {
+      const { hub } = makeHub();
+      const provider = new FakeProvider();
+      seedWeekdayCandles(provider);
+      const nowSpy = vi.spyOn(Date, "now").mockReturnValue(MONDAY);
+      try {
+        await hub.start("XAUUSD", provider);
+        provider.emitStatus("connected");
+        provider.emitTick({ symbol: "XAUUSD", ts: MONDAY, last: 3777.29 });
+        // Rot luc +10s, noi lai luc +50s (lastTickAt da cu 50s).
+        nowSpy.mockReturnValue(MONDAY + 10_000);
+        provider.emitStatus("reconnecting");
+        nowSpy.mockReturnValue(MONDAY + 50_000);
+        provider.emitStatus("connected");
+        // +55s: tick cu 55s nhung socket moi moi 5s -> an han, khong ep dong.
+        nowSpy.mockReturnValue(MONDAY + 55_000);
+        hub.getSourceState("XAUUSD");
+        expect(provider.forceCloseReason).toBeNull();
+        // +81s: socket moi im lang 31s ke tu luc noi -> watchdog kich hoat.
+        nowSpy.mockReturnValue(MONDAY + 81_000);
+        hub.getSourceState("XAUUSD");
+        expect(provider.forceCloseReason).toBe("ws-silence");
       } finally {
         nowSpy.mockRestore();
       }

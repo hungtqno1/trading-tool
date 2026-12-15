@@ -1,12 +1,18 @@
 /**
  * Hang doi credit — V11-1b §5.1 (D-29, thiet ke R3).
  *
- * Token bucket, refill lien tuc 8 token/phut (8/60 token/giay),
- * bucket toi da 8 token. `acquire(1)` truoc moi request REST cua
- * provider bi gioi han. Dat o tang fetch (khong dat o Hub) vi Hub
- * khong goi HTTP truc tiep — moi call REST di qua fetchJson nen
- * chi tang fetch la diem choke duy nhat (ke ca IngestionService
- * va poll bac).
+ * Sliding window: toi da `creditsPerMinute` credit duoc cap trong
+ * BAT KY cua so truot 60.000 ms nao (luu moc thoi gian tung lan
+ * cap). Ban token-bucket cu refill lien tuc 8/60 token/giay nen
+ * burst 8 luc t=0 + 1 token moi 7,5s — trong cua so [0,60s) co
+ * the cap toi 15 credit, vuot han 8/phut cua Twelve Data (nguon
+ * goc cac dot 429). Sliding window chan dung han: credit cap luc
+ * t chi "tra lai" khi t roi khoi cua so (t + 60.000 ms).
+ *
+ * `acquire(1)` truoc moi request REST cua provider bi gioi han.
+ * Dat o tang fetch (khong dat o Hub) vi Hub khong goi HTTP truc
+ * tiep — moi call REST di qua fetchJson nen chi tang fetch la diem
+ * choke duy nhat (ke ca IngestionService va poll bac).
  *
  * Pham vi ap dung: CHI twelvedata (gioi han 8 credits/phut da
  * xac minh). Binance mien phi, AllTick co han rieng — KHONG
@@ -21,17 +27,19 @@
  * bang dong ho gia (khong sleep that trong test).
  */
 export interface CreditQueueConfig {
-  /** So credit toi da moi phut (= suc chua bucket). Phai la so nguyen > 0. */
+  /** So credit toi da trong moi cua so truot 60s. Phai la so nguyen > 0. */
   creditsPerMinute: number;
 }
 
+/** Do dai cua so truot (ms). */
+const WINDOW_MS = 60_000;
+
 export class CreditQueue {
   private readonly capacity: number;
-  private readonly refillPerMs: number;
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
-  private tokens: number;
-  private lastRefillMs: number;
+  /** Moc cap credit con trong cua so (tang dan). Moi credit 1 moc. */
+  private grants: number[] = [];
   /** Chuoi FIFO: acquire sau chi chay khi acquire truoc xong. */
   private tail: Promise<void> = Promise.resolve();
 
@@ -45,22 +53,20 @@ export class CreditQueue {
       );
     }
     this.capacity = config.creditsPerMinute;
-    this.refillPerMs = this.capacity / 60_000;
     this.now = opts?.now ?? Date.now;
     this.sleep = opts?.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
-    this.tokens = this.capacity;
-    this.lastRefillMs = this.now();
   }
 
-  /** So token hien co (de test + UI chan doan). */
+  /** So credit con cap duoc ngay luc nay (de test + UI chan doan). */
   availableNow(): number {
-    this.refill();
-    return this.tokens;
+    this.prune(this.now());
+    return this.capacity - this.grants.length;
   }
 
   /**
-   * Cho toi khi du token cho `credits` roi tru. FIFO theo thu tu goi.
-   * credits > capacity thi throw ngay (bucket khong bao gio du).
+   * Cho toi khi cua so con cho cho `credits` roi ghi moc cap.
+   * FIFO theo thu tu goi. credits > capacity thi throw ngay
+   * (cua so khong bao gio du cho).
    */
   acquire(credits: number): Promise<void> {
     if (!Number.isInteger(credits) || credits <= 0) {
@@ -71,7 +77,7 @@ export class CreditQueue {
         `So credit can lay (${credits}) vuot suc chua bucket (${this.capacity}) — khong bao gio du token`,
       );
     }
-    const run = this.tail.then(() => this.waitForTokens(credits));
+    const run = this.tail.then(() => this.waitForWindow(credits));
     // Giu chuoi song ke ca khi run reject (khong lam ket cac acquire sau).
     this.tail = run.then(
       () => undefined,
@@ -80,24 +86,30 @@ export class CreditQueue {
     return run;
   }
 
-  private refill(): void {
-    const nowMs = this.now();
-    const elapsed = nowMs - this.lastRefillMs;
-    if (elapsed <= 0) return;
-    this.tokens = Math.min(this.capacity, this.tokens + elapsed * this.refillPerMs);
-    this.lastRefillMs = nowMs;
+  /** Bo cac moc da roi khoi cua so (<= now - 60.000 ms). */
+  private prune(nowMs: number): void {
+    const cutoff = nowMs - WINDOW_MS;
+    let drop = 0;
+    while (drop < this.grants.length && (this.grants[drop] as number) <= cutoff) {
+      drop++;
+    }
+    if (drop > 0) this.grants.splice(0, drop);
   }
 
-  private async waitForTokens(credits: number): Promise<void> {
+  private async waitForWindow(credits: number): Promise<void> {
     for (;;) {
-      this.refill();
-      if (this.tokens >= credits) {
-        this.tokens -= credits;
+      const nowMs = this.now();
+      this.prune(nowMs);
+      if (this.grants.length + credits <= this.capacity) {
+        for (let i = 0; i < credits; i++) this.grants.push(nowMs);
         return;
       }
-      const deficit = credits - this.tokens;
-      const waitMs = Math.ceil(deficit / this.refillPerMs);
-      await this.sleep(waitMs);
+      // Cho den khi du moc cu nhat roi khoi cua so de giai phong
+      // cho: can giai phong (grants + credits - capacity) moc,
+      // moc thu k (0-based) het han luc grants[k] + 60.000 ms.
+      const freeNeeded = this.grants.length + credits - this.capacity;
+      const expiry = (this.grants[freeNeeded - 1] as number) + WINDOW_MS;
+      await this.sleep(Math.max(1, expiry - nowMs));
     }
   }
 }

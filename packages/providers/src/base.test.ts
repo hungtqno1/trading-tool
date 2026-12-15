@@ -256,7 +256,7 @@ describe("fetchJson — P1b: giu message loi API (D-55)", () => {
 });
 
 describe("createThrottledFetch (V11-1b §5.1, D-29)", () => {
-  it("8 request dau qua ngay; request thu 9 cho ~7,5s (dong ho gia, khong sleep that)", async () => {
+  it("8 request dau qua ngay; request thu 9 cho moc cu nhat het han cua so 60s (dong ho gia)", async () => {
     let nowMs = 0;
     const sleeps: number[] = [];
     const queue = new CreditQueue(
@@ -279,11 +279,11 @@ describe("createThrottledFetch (V11-1b §5.1, D-29)", () => {
       await throttled("https://example.test/x");
     }
     expect(calls).toBe(9);
-    expect(sleeps).toEqual([7500]);
-    expect(nowMs).toBe(7500);
+    expect(sleeps).toEqual([60_000]);
+    expect(nowMs).toBe(60_000);
   });
 
-  it("creditsPerRequest = 2: 4 request het bucket; request thu 5 cho 15s", async () => {
+  it("creditsPerRequest = 2: 4 request day cua so; request thu 5 cho 60s", async () => {
     let nowMs = 0;
     const sleeps: number[] = [];
     const queue = new CreditQueue(
@@ -306,7 +306,7 @@ describe("createThrottledFetch (V11-1b §5.1, D-29)", () => {
       await throttled("https://example.test/x");
     }
     expect(calls).toBe(5);
-    // Het 8 token sau 4 call; call 5 thieu 2 token -> cho 15s.
-    expect(sleeps).toEqual([15000]);
+    // Day 8 credit sau 4 call luc t=0; call 5 cho moc t=0 het han.
+    expect(sleeps).toEqual([60_000]);
   });
 });

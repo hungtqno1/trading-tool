@@ -277,6 +277,13 @@ interface SymbolState {
    * diagnostic "ws-silence". Null khi chua kich hoat / da tieu thu.
    */
   lastSilenceMs: number | null;
+  /**
+   * Moc lan gan nhat provider bao "connected" (clock cua Hub) —
+   * watchdog im lang tinh tuoi tu max(lastTickAt, lastConnectedAt)
+   * de socket vua noi lai co 30s an han cho tick dau, khong bi ep
+   * dong ngay vi lastTickAt cu tu truoc khi rot. Null khi chua noi.
+   */
+  lastConnectedAt: number | null;
 }
 
 const MIN_MS = 60_000;
@@ -435,6 +442,7 @@ export class MarketDataHub {
       lastWsClose: null,
       receivedWsTick: false,
       lastSilenceMs: null,
+      lastConnectedAt: null,
     };
     this.symbols.set(symbol, state);
     // Dang ky status$ TRUOC connect() de khong lo event "connected" dau tien.
@@ -1582,8 +1590,12 @@ export class MarketDataHub {
       if (state.light !== prevLight) this.emitSourceStatus(symbol, state);
     }
     // Hotfix watchdog im lang WS (§10): kiem tra im lang sau khi
-    // tinh stale (xem checkSilence).
-    this.checkSilence(state, age);
+    // tinh stale (xem checkSilence). Tuoi im lang tinh tu moc moi
+    // hon trong (tick cuoi, lan noi gan nhat): socket vua reconnect
+    // duoc an han tron nguong 30s cho tick dau thay vi bi ep dong
+    // ngay vi lastTickAt cu. Stale van tinh theo lastTickAt nhu cu.
+    const silenceBase = Math.max(state.lastTickAt, state.lastConnectedAt ?? 0);
+    this.checkSilence(state, Math.max(0, nowMs - silenceBase));
   }
 
   /**
@@ -1815,6 +1827,9 @@ export class MarketDataHub {
     const prevStatus = state.providerStatus;
     const prevLight = state.light;
     state.providerStatus = status;
+    if (status === "connected" && prevStatus !== "connected") {
+      state.lastConnectedAt = this.clock.now();
+    }
     state.light = this.computeLight(state);
     if (state.light !== prevLight || status !== prevStatus) {
       this.emitSourceStatus(symbol, state);

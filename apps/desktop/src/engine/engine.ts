@@ -3782,6 +3782,18 @@ class Engine implements EngineHandle {
       return new TwelveDataProvider({
         apiKeyStore: createApiKeyStore(getCredentialStore()),
         fetchImpl: createThrottledFetch(fetch, this.sharedCreditQueue()),
+        // Subscribe-status WS (thanh cong/that bai + message) ghi
+        // diagnostic thay vi bi nuot im lang; message da khu key o
+        // provider truoc khi toi day.
+        onSubscribeStatus: (status) =>
+          this.logDiagnostic("ws-subscribe-status", {
+            provider: "twelvedata",
+            status: status.status,
+            success: status.success,
+            fails: status.fails,
+            message: status.message,
+            atMs: status.atMs,
+          }),
       });
     }
     return new BinanceProvider({ symbols: [symbol] });
