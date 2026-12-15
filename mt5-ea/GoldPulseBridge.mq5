@@ -277,8 +277,7 @@ void SendHello()
    long tradeMode = AccountInfoInteger(ACCOUNT_TRADE_MODE);
    string payload = StringFormat("{\"eaVersion\":\"%s\",\"accountLogin\":%I64d,\"terminalBuild\":%I64d,\"port\":%d,\"tradeMode\":%I64d}",
                                  EA_VERSION, login, build, InpEaPort, tradeMode);
-   bool helloOk = SendLine(Envelope(NewId("hello"), "HELLO", payload));
-   PrintFormat("GoldPulseBridge: HELLO send %s (lastError %d)", helloOk ? "ok" : "FAILED", GetLastError());
+   SendLine(Envelope(NewId("hello"), "HELLO", payload));
    PrintFormat("GoldPulseBridge: HELLO sent (login %I64d, build %I64d, tradeMode %I64d)", login, build, tradeMode);
 }
 
@@ -408,9 +407,6 @@ void HandleLine(string line)
       HandleRustError(code);
       return;
      }
-   // Chan doan Buoc D: log type request nhan duoc (chi type,
-   // khong log noi dung/auth) de biet app gui gi truoc khi ngat.
-   PrintFormat("GoldPulseBridge: request %s", type);
    // Request tu app: dispatch theo type (id tra lai nguyen ven).
    if(type == "PLACE_ORDER")
       HandlePlaceOrder(id, line);
@@ -918,15 +914,17 @@ void OnTimer()
    // byte san co: SocketRead cho du lieu voi timeout het han
    // tra -1/5273 va lam hong socket (Buoc D 14/12: read n=-1
    // lastError=5273 ngay tick dau sau HELLO, PING sau do loi).
+   // SocketIsReadable tra 1 gia tri tham do khi buffer rong (tai
+   // lieu MQL5): SocketRead luc do tra -1/5273 va lam hong socket
+   // (Buoc D 14-15/12). Moi dong giao thuc deu >1 byte, nen chi
+   // doc khi readable > 1.
    uint readable = SocketIsReadable(g_socket);
    int n = 0;
    uchar buf[65536];
-   if(readable > 0)
+   if(readable > 1)
      {
       uint want = (readable > 65536) ? 65536 : readable;
-      ResetLastError();
       n = SocketRead(g_socket, buf, want, 1000);
-      PrintFormat("GoldPulseBridge: readable=%u read n=%d lastError=%d", readable, n, GetLastError());
      }
    if(n > 0)
      {
