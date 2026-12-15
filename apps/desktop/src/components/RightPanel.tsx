@@ -19,7 +19,7 @@ import {
   tryParseRulePreset,
   type RulePreset,
 } from "@goldpulse/alerts";
-import { downloadJsonFile, pickJsonFile } from "../json-file.js";
+import { pickJsonFile, saveJsonFile } from "../json-file.js";
 import { deleteRulePreset, loadRulePresets, saveRulePreset } from "../rule-presets.js";
 import {
   computeAlertStats,
@@ -325,9 +325,10 @@ function AlertsTab() {
     setNotice(`${tx(t, "preset.saved", "Đã lưu preset")} "${name}"`);
   }
 
-  function handleExportPreset(preset: RulePreset): void {
+  async function handleExportPreset(preset: RulePreset): Promise<void> {
     try {
-      downloadJsonFile(rulePresetFileName(preset), serializeRulePreset(preset));
+      const path = await saveJsonFile(rulePresetFileName(preset), serializeRulePreset(preset));
+      setNotice(`${tx(t, "preset.exported", "Đã xuất preset")}: ${path}`);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : String(err));
     }

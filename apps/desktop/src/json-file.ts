@@ -2,6 +2,11 @@
  * Helper file .json cho desktop (browser/Tauri webview, GĐ5 nhóm C):
  * tải file xuống + chọn file để nhập. Không dùng trong packages/*.
  */
+import {
+  defaultInvoke,
+  isTauriRuntime,
+  type TauriInvokeFn,
+} from "./credentials/tauriCredentialStore.js";
 
 /** Tải chuỗi JSON xuống thành file (qua Blob + thẻ <a> tạm). */
 export function downloadJsonFile(filename: string, json: string): void {
@@ -38,4 +43,31 @@ export function pickJsonFile(): Promise<string | null> {
     input.oncancel = () => resolve(null);
     input.click();
   });
+}
+
+export interface SaveJsonFileDeps {
+  isTauri?: boolean;
+  invokeFn?: TauriInvokeFn;
+  downloadFn?: (filename: string, json: string) => void;
+}
+
+/**
+ * Lưu JSON ra file và trả đường dẫn để UI hiển thị. Trong Tauri:
+ * ghi vào thư mục Downloads qua lệnh Rust save_export_file, trả
+ * đường dẫn đầy đủ (Blob download không cho biết file ở đâu).
+ * Ngoài Tauri (web): Blob download như cũ, trả tên file.
+ */
+export async function saveJsonFile(
+  filename: string,
+  json: string,
+  deps: SaveJsonFileDeps = {},
+): Promise<string> {
+  const isTauri = deps.isTauri ?? isTauriRuntime();
+  if (!isTauri) {
+    (deps.downloadFn ?? downloadJsonFile)(filename, json);
+    return filename;
+  }
+  const invokeFn = deps.invokeFn ?? defaultInvoke;
+  const path = await invokeFn("save_export_file", { filename, content: json });
+  return typeof path === "string" && path.length > 0 ? path : filename;
 }

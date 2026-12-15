@@ -17,7 +17,7 @@ import {
   tryParseChartTemplate,
   upsertSavedTemplate,
 } from "../chart-template-io.js";
-import { downloadJsonFile, pickJsonFile } from "../json-file.js";
+import { pickJsonFile, saveJsonFile } from "../json-file.js";
 import "../chrome.css";
 
 const TIMEFRAMES = ["M1", "M3", "M5", "M9", "M15", "M20", "M30", "M45", "H1", "H4", "D1"];
@@ -113,7 +113,7 @@ export function TopBar() {
   }
 
   /** FR-11 (GĐ5 nhóm C): xuất layout + cell hiện tại ra file .json. */
-  function handleExportTemplate(): void {
+  async function handleExportTemplate(): Promise<void> {
     const { layout, cells } = useAppStore.getState();
     const hhmm = new Date().toLocaleTimeString("vi-VN", {
       hour: "2-digit",
@@ -122,8 +122,8 @@ export function TopBar() {
     });
     const tpl: SavedTemplate = { name: `Template ${hhmm}`, layout, cells };
     try {
-      downloadJsonFile(chartTemplateFileName(tpl.name), serializeChartTemplate(tpl));
-      setNotice(`${tx(t, "preset.templateExported", "Đã xuất template")} "${tpl.name}"`);
+      const path = await saveJsonFile(chartTemplateFileName(tpl.name), serializeChartTemplate(tpl));
+      setNotice(`${tx(t, "preset.templateExported", "Đã xuất template")} "${tpl.name}": ${path}`);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : String(err));
     }
