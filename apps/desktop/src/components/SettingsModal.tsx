@@ -24,7 +24,7 @@ import { testProviderConnection, type ConnectionCheckResult } from "../settings/
 import { UpdateSettingsSection } from "../updater/UpdateSettingsSection.js";
 import { RiskSettingsSection } from "./RiskSettingsSection.js";
 import { Mt5SettingsSection } from "./Mt5Settings.js";
-import { downloadJsonFile } from "../json-file.js";
+import { saveJsonFile } from "../json-file.js";
 import {
   ALL_FEATURES,
   PLAN_LABELS,
@@ -300,7 +300,7 @@ export function SettingsModal() {
 
   // Xuat chan doan: chi diagnostic_events (engine khu nhay cam),
   // khong settings/credential/key — dung cau chu R5 14/12.
-  function handleExportDiagnostics(): void {
+  async function handleExportDiagnostics(): Promise<void> {
     try {
       const json = getEngine().exportDiagnosticsJson();
       const parsed = JSON.parse(json) as { events?: unknown[] };
@@ -311,11 +311,11 @@ export function SettingsModal() {
       }
       const stamp = new Date().toISOString().replace(/[:.]/g, "-");
       const filename = `goldpulse-diagnostics-${stamp}.json`;
-      downloadJsonFile(filename, json);
+      const path = await saveJsonFile(filename, json);
       setDiagnosticsMsg(
         t("settings.diagnosticsExported")
           .replace("{count}", String(count))
-          .replace("{path}", filename),
+          .replace("{path}", path),
       );
     } catch (e) {
       const reason = e instanceof Error ? e.message : String(e);

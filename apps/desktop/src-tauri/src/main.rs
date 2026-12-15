@@ -433,6 +433,72 @@ mod machine_fingerprint_tests {
     }
 }
 
+/// Lam sach ten file xuat: chi lay basename (bo moi thanh phan
+/// thu muc / hoac \), bo ky tu khong hop le tren Windows, bat
+/// buoc duoi .json. Ten rong/dotfile -> "export.json".
+fn sanitize_export_filename(filename: &str) -> String {
+    let base = filename
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .trim();
+    let cleaned: String = base
+        .chars()
+        .filter(|c| !matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') && !c.is_control())
+        .collect();
+    let cleaned = cleaned.trim().trim_matches('.').trim().to_string();
+    if cleaned.is_empty() {
+        return "export.json".to_string();
+    }
+    if cleaned.to_ascii_lowercase().ends_with(".json") {
+        cleaned
+    } else {
+        format!("{cleaned}.json")
+    }
+}
+
+/// Ghi file xuat (.json) vao thu muc Downloads cua nguoi dung va
+/// tra duong dan day du de UI hien thi (Blob download trong
+/// webview khong cho biet file nam o dau — Founder khong tim
+/// thay file chan doan 15/12).
+#[tauri::command]
+fn save_export_file(app: AppHandle, filename: String, content: String) -> Result<String, String> {
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|_| "export failed: no Downloads folder".to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|_| "export failed".to_string())?;
+    let dest = dir.join(sanitize_export_filename(&filename));
+    std::fs::write(&dest, content).map_err(|_| "export failed".to_string())?;
+    Ok(dest.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod export_tests {
+    use super::sanitize_export_filename;
+
+    #[test]
+    fn keeps_plain_json_name() {
+        assert_eq!(
+            sanitize_export_filename("goldpulse-diagnostics-2026.json"),
+            "goldpulse-diagnostics-2026.json"
+        );
+    }
+
+    #[test]
+    fn strips_directory_components() {
+        assert_eq!(sanitize_export_filename("../../etc/passwd.json"), "passwd.json");
+        assert_eq!(sanitize_export_filename(r"C:\Users\x\a.json"), "a.json");
+    }
+
+    #[test]
+    fn appends_json_extension_and_rejects_empty() {
+        assert_eq!(sanitize_export_filename("preset"), "preset.json");
+        assert_eq!(sanitize_export_filename(""), "export.json");
+        assert_eq!(sanitize_export_filename(".."), "export.json");
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         // Chi 1 tien trinh (lat tray, ADR-0051): dang ky DAU TIEN, truoc
@@ -471,7 +537,8 @@ fn main() {
             mt5_server::mt5_start_server,
             mt5_server::mt5_stop_server,
             mt5_server::mt5_send,
-            mt5_server::mt5_export_ea
+            mt5_server::mt5_export_ea,
+            save_export_file
         ])
         .setup(|app| {
             // Menu tray: Hien thi/An, so canh bao dang chay, Thoat.
