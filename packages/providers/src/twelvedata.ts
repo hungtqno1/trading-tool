@@ -8,6 +8,7 @@ import type {
   Tick,
   VolumeKind,
   WsCloseInfo,
+  WsSubscribeStatus,
 } from "@goldpulse/core";
 import {
   createStatusSubject,
@@ -27,6 +28,13 @@ export interface TwelveDataProviderOptions {
   wsBase?: string;
   fetchImpl?: typeof fetch;
   webSocketFactory?: WebSocketFactory;
+  /**
+   * Nhan ket qua event "subscribe-status" cua WS (thanh cong/that bai
+   * + message server) de engine ghi diagnostic — truoc day onmessage
+   * nuot moi event khong phai "price" nen subscribe fail im lang.
+   * Message da khu key/token + cat ngan truoc khi goi callback.
+   */
+  onSubscribeStatus?: (status: WsSubscribeStatus) => void;
 }
 
 const DEFAULT_SYMBOLS = ["XAUUSD", "XAGUSD"];
@@ -159,6 +167,8 @@ export class TwelveDataProvider implements IMarketDataProvider {
   private readonly wsBase: string;
   private readonly fetchImpl: typeof fetch;
   private readonly webSocketFactory: WebSocketFactory;
+  private readonly onSubscribeStatus: ((status: WsSubscribeStatus) => void) | null;
+  private lastSubscribeStatusValue: WsSubscribeStatus | null = null;
 
   private cachedKey: string | null = null;
   /**
@@ -218,6 +228,7 @@ export class TwelveDataProvider implements IMarketDataProvider {
     this.configuredSymbols = opts.symbols ?? [...DEFAULT_SYMBOLS];
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.webSocketFactory = opts.webSocketFactory ?? defaultWebSocketFactory;
+    this.onSubscribeStatus = opts.onSubscribeStatus ?? null;
   }
 
   get status$(): ObservableLike<ProviderStatus> {
@@ -237,6 +248,45 @@ export class TwelveDataProvider implements IMarketDataProvider {
   /** Thong tin dong socket gan nhat (hotfix WS, ADR-0050) — null khi chua dong lan nao. */
   get lastClose(): WsCloseInfo | null {
     return this.lastCloseValue;
+  }
+
+  /** Ket qua subscribe WS gan nhat (event "subscribe-status") — null khi chua nhan. */
+  get lastSubscribeStatus(): WsSubscribeStatus | null {
+    return this.lastSubscribeStatusValue;
+  }
+
+  /**
+   * Xu ly event khong phai "price": chi "subscribe-status" moi co y
+   * nghia chan doan (dang ky symbol thanh cong/that bai + message).
+   * Luu vao lastSubscribeStatus + goi callback diagnostic. Message
+   * server duoc khu key hien tai + tham so apikey/token trong URL
+   * va cat 300 ky tu — khong bao gio log key.
+   */
+  private handleSubscribeStatus(data: Record<string, unknown>): void {
+    const symbolsOf = (v: unknown): string[] =>
+      Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+    let message = typeof data.message === "string" ? data.message : null;
+    if (message !== null) {
+      if (this.cachedKey !== null && this.cachedKey !== "") {
+        message = message.split(this.cachedKey).join("[redacted]");
+      }
+      message = message
+        .replace(/([?&](?:apikey|api_key|token)=)[^&\s"']+/gi, "$1[redacted]")
+        .slice(0, 300);
+    }
+    const status: WsSubscribeStatus = {
+      status: typeof data.status === "string" ? data.status : "unknown",
+      success: symbolsOf(data.success),
+      fails: symbolsOf(data.fails),
+      message,
+      atMs: Date.now(),
+    };
+    this.lastSubscribeStatusValue = status;
+    try {
+      this.onSubscribeStatus?.(status);
+    } catch {
+      // Callback diagnostic loi khong duoc lam hong luong tick.
+    }
   }
 
   /** Trang thai circuit breaker (hotfix WS, ADR-0050). */
@@ -522,7 +572,14 @@ export class TwelveDataProvider implements IMarketDataProvider {
           bid?: unknown;
           ask?: unknown;
         };
-        if (data.event !== "price") return;
+        if (data.event !== "price") {
+          // Khong nuot event subscribe-status: subscribe fail (sai
+          // goi/symbol khong co quyen) truoc day im lang tuyet doi.
+          if (data.event === "subscribe-status") {
+            this.handleSubscribeStatus(data as Record<string, unknown>);
+          }
+          return;
+        }
         const ts = Number(data.timestamp) * 1000;
         if (!Number.isFinite(ts)) return;
         // Hotfix watchdog im lang WS (§10, Bo sung 2): socket nay da

@@ -63,6 +63,20 @@ export interface WsCloseInfo {
  * breaker (null khi breaker dong); cooldownMs = thoi gian nghi
  * truoc khi mo 1 socket tham do (60.000 ms).
  */
+/**
+ * Ket qua subscribe WS gan nhat provider bat duoc (Twelve Data event
+ * "subscribe-status"): success = danh sach symbol dang ky thanh cong,
+ * fails = symbol bi tu choi, message = thong diep server (da khu
+ * key/token + cat ngan truoc khi ghi diagnostic). atMs = luc nhan.
+ */
+export interface WsSubscribeStatus {
+  status: string;
+  success: string[];
+  fails: string[];
+  message: string | null;
+  atMs: number;
+}
+
 export interface CircuitState {
   open: boolean;
   openedAtMs: number | null;
@@ -73,6 +87,7 @@ export interface CircuitState {
 export type DiagnosticEventKind =
   | "ws-close"
   | "ws-silence"
+  | "ws-subscribe-status"
   | "chart-refill"
   | "chart-cleared"
   | "mt5-late-response"
@@ -151,6 +166,8 @@ export interface IMarketDataProvider {
    * chan doan — khong them event bus moi.
    */
   lastClose?: WsCloseInfo | null;
+  /** Ket qua subscribe WS gan nhat (chi provider nao theo doi moi cai dat). */
+  lastSubscribeStatus?: WsSubscribeStatus | null;
   /** Hotfix WS (ADR-0050): trang thai circuit breaker (neu provider co). */
   circuitState?: () => CircuitState;
   status$: ObservableLike<ProviderStatus>;

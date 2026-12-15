@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TwelveDataProvider } from "./twelvedata.js";
+import type { WsSubscribeStatus } from "@goldpulse/core";
 import type { ApiKeyStore } from "./base.js";
 
 type Handler = ((event: unknown) => void) | null;
@@ -68,10 +69,12 @@ function makeProvider(
   opts: {
     store?: ApiKeyStore;
     fetchImpl?: (url: string) => Promise<Response>;
+    onSubscribeStatus?: (status: WsSubscribeStatus) => void;
   } = {},
 ): TwelveDataProvider {
   return new TwelveDataProvider({
     apiKeyStore: opts.store ?? keyStore,
+    onSubscribeStatus: opts.onSubscribeStatus,
     fetchImpl: (opts.fetchImpl ?? (async () => jsonResponse(200, {}))) as unknown as typeof fetch,
     webSocketFactory: ((url: string) => new FakeWebSocket(url)) as unknown as (
       url: string,
@@ -325,6 +328,43 @@ describe("TwelveDataProvider", () => {
     expect(p.lastLatencyMs).toBeLessThan(10_000);
     off();
     expect(ws.closed).toBe(true);
+  });
+
+  it("subscribe-status: success/fail + message duoc day qua callback diagnostic, khong lo key", async () => {
+    const statuses: WsSubscribeStatus[] = [];
+    const p = makeProvider({ onSubscribeStatus: (st) => statuses.push(st) });
+    await p.connect();
+    const ticks: unknown[] = [];
+    const off = p.subscribe(["XAUUSD", "XAGUSD"], (t) => ticks.push(t));
+    const ws = FakeWebSocket.instances[0]!;
+    ws.open();
+    ws.receive({
+      event: "subscribe-status",
+      status: "ok",
+      success: ["XAU/USD"],
+      fails: ["XAG/USD"],
+    });
+    ws.receive({
+      event: "subscribe-status",
+      status: "error",
+      success: [],
+      fails: ["XAU/USD", "XAG/USD"],
+      message: `Symbol not available for your plan (apikey=${TEST_KEY})`,
+    });
+    expect(statuses).toHaveLength(2);
+    expect(statuses[0]).toMatchObject({
+      status: "ok",
+      success: ["XAU/USD"],
+      fails: ["XAG/USD"],
+      message: null,
+    });
+    expect(statuses[1]).toMatchObject({ status: "error", fails: ["XAU/USD", "XAG/USD"] });
+    expect(statuses[1]?.message).toContain("Symbol not available");
+    expect(statuses[1]?.message).not.toContain(TEST_KEY);
+    expect(p.lastSubscribeStatus).toEqual(statuses[1]);
+    // Event khong phai price khong tao tick.
+    expect(ticks).toEqual([]);
+    off();
   });
 
   it("heartbeat duoc gui moi 10s", async () => {
