@@ -269,3 +269,18 @@ describe("onboarding i18n (V11-6)", () => {
     expect(guideEn).toContain("The score measures signal agreement, not win probability.");
   });
 });
+
+describe("risk.policyAuditNote — dong policy muc Risk (ADM-HIDE delta, R6 quyet 10/12)", () => {
+  it("vi+en du, khop nguyen van R5, khong con chu 'Admin'", () => {
+    const vi = STRINGS["vi"]["risk.policyAuditNote"];
+    const en = STRINGS["en"]["risk.policyAuditNote"];
+    expect(vi).toBe(
+      "Sửa policy cũng bị ghi log. Sửa policy KHÔNG bypass RiskGate — mọi lệnh mới vẫn phải qua RiskGate, hộp xác nhận và kill switch.",
+    );
+    expect(en).toBe(
+      "Policy changes are also logged. Changing a policy does NOT bypass RiskGate — every new order still has to pass RiskGate, the confirmation dialog, and the kill switch.",
+    );
+    expect(vi).not.toContain("Admin");
+    expect(en).not.toContain("Admin");
+  });
+});

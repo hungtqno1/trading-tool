@@ -19,13 +19,7 @@ import {
   type OrderResult,
   type TransportOrder,
 } from "@goldpulse/execution";
-import {
-  ADMIN_SESSION,
-  NO_LICENSE,
-  USER_SESSION,
-  type LicenseState,
-  type Session,
-} from "@goldpulse/licensing";
+import { NO_LICENSE, type LicenseState } from "@goldpulse/licensing";
 import { FxMacroNewsPause, parseTimeframeMinutes } from "./execution-service.js";
 import {
   ExecutionService,
@@ -114,13 +108,11 @@ interface Harness {
   /** S3 PR C: context live hien tai (mac dinh null = chua co live). */
   liveCtxRef: { ctx: LiveOrderContext | null };
   licenseRef: { license: LicenseState };
-  sessionRef: { session: Session };
 }
 
 function makeService(
   opts: {
     license?: LicenseState;
-    session?: Session;
     newsPause?: NewsPauseProvider;
     atr?: number | null;
     store?: ExecutionStore;
@@ -148,7 +140,6 @@ function makeService(
   const modeRef: { mode: TradingMode } = { mode: opts.mode ?? "PAPER" };
   const liveCtxRef: { ctx: LiveOrderContext | null } = { ctx: opts.liveCtx ?? null };
   const licenseRef: { license: LicenseState } = { license: opts.license ?? PRO_LICENSE };
-  const sessionRef: { session: Session } = { session: opts.session ?? USER_SESSION };
   let snapshots = 0;
   const flushRef = { count: 0 };
   const deps: ExecutionServiceDeps = {
@@ -157,7 +148,6 @@ function makeService(
     paperEquityStore: new MemoryPaperEquityStore(),
     newsPause: opts.newsPause,
     getLicense: () => licenseRef.license,
-    getSession: () => sessionRef.session,
     getLastPrice: (symbol) => (symbol === "XAUUSD" ? 3650 : symbol === "BTCUSDT" ? 97000 : null),
     getAtr14: () => atrRef.atr,
     isReliable: () => reliableRef.reliable,
@@ -199,7 +189,6 @@ function makeService(
     modeRef,
     liveCtxRef,
     licenseRef,
-    sessionRef,
   };
 }
 
@@ -317,8 +306,8 @@ describe("onAlertConfirm — luong chinh", () => {
     expect(h.store.listIntents()).toHaveLength(0);
   });
 
-  it("Free + user thuong -> REJECTED FEATURE_NOT_ALLOWED, co notify", async () => {
-    const h = makeService({ license: NO_LICENSE, session: USER_SESSION });
+  it("Free -> REJECTED FEATURE_NOT_ALLOWED, co notify", async () => {
+    const h = makeService({ license: NO_LICENSE });
     const out = await h.service.onAlertConfirm(confirmPayload(), xauRule(), "evt-1", NOW);
     expect(out.kind).toBe("rejected");
     if (out.kind !== "rejected") return;
@@ -329,20 +318,24 @@ describe("onAlertConfirm — luong chinh", () => {
     expect(h.notifies.join(" ")).toContain("Không đặt được lệnh Paper");
   });
 
-  it("Admin + Free -> duoc bypass license (audit risk_events), isAdminTest = true", async () => {
-    const h = makeService({ license: NO_LICENSE, session: ADMIN_SESSION });
+  it("ADM-HIDE: Free KHONG con duoc bypass — REJECTED, isAdminTest=false, khong co ADMIN_BYPASS", async () => {
+    // DOI KY VONG so voi GD7 (ghi ro): truoc day Admin + Free duoc bypass
+    // license (audit risk_events) + isAdminTest=true; ADM-HIDE bo Admin
+    // han nen Free bi khoa nhu user thuong, khong con su kien ADMIN_BYPASS.
+    const h = makeService({ license: NO_LICENSE });
     const out = await h.service.onAlertConfirm(confirmPayload(), xauRule(), "evt-1", NOW);
-    expect(out.kind).toBe("pending-confirm");
-    if (out.kind !== "pending-confirm") return;
+    expect(out.kind).toBe("rejected");
+    if (out.kind !== "rejected") return;
+    expect(out.code).toBe("FEATURE_NOT_ALLOWED");
     const intent = h.store.getIntent(out.intentId);
-    expect(intent?.isAdminTest).toBe(true);
+    expect(intent?.isAdminTest).toBe(false);
     const riskEvents = h.store.listRiskEvents(10);
-    expect(riskEvents.some((e) => e.kind === "ADMIN_BYPASS")).toBe(true);
+    expect(riskEvents.some((e) => e.kind === "ADMIN_BYPASS")).toBe(false);
   });
 
-  it("Admin KHONG bypass kill switch: kill switch bat -> REJECTED KILL_SWITCH_ON", async () => {
-    const h = makeService({ license: NO_LICENSE, session: ADMIN_SESSION });
-    h.service.enableKillSwitch("admin", "test", NOW);
+  it("kill switch bat -> REJECTED KILL_SWITCH_ON (ke ca khi co license Pro)", async () => {
+    const h = makeService({ license: PRO_LICENSE });
+    h.service.enableKillSwitch("user", "test", NOW);
     const out = await h.service.onAlertConfirm(confirmPayload(), xauRule(), "evt-1", NOW);
     expect(out.kind).toBe("rejected");
     if (out.kind !== "rejected") return;

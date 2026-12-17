@@ -581,23 +581,17 @@ describe("Mt5LiveService — O-b/O-d (follow-up PR #45)", () => {
     expect(h.specStore.get("XAUUSD")?.accountCurrency).toBe("USD");
   });
 
-  it("O-d: Admin mo khoa -> unlockedBy 'admin'; mac dinh -> 'user'", async () => {
-    const admin = makeService({ getSessionRole: () => "admin" });
-    await connectEa(admin);
-    await mapSymbol(admin);
-    seedPaperFilled(admin);
-    admin.service.acceptDisclaimer(ACCOUNT_ID);
-    expect(admin.store.getUnlock(ACCOUNT_ID)?.unlockedBy).toBe("admin");
-    expect(admin.service.setLiveToggle(ACCOUNT_ID, true).ok).toBe(true);
-    expect(admin.store.getUnlock(ACCOUNT_ID)?.unlockedBy).toBe("admin");
-
-    const user = makeService();
-    await connectEa(user);
-    await mapSymbol(user);
-    seedPaperFilled(user);
-    user.service.acceptDisclaimer(ACCOUNT_ID);
-    expect(user.store.getUnlock(ACCOUNT_ID)?.unlockedBy).toBe("user");
-    expect(user.service.setLiveToggle(ACCOUNT_ID, true).ok).toBe(true);
-    expect(user.store.getUnlock(ACCOUNT_ID)?.unlockedBy).toBe("user");
+  it("ADM-HIDE: unlock moi luon unlockedBy 'user' (khong con Admin)", async () => {
+    // DOI KY VONG so voi S3 PR C (ghi ro): truoc day Admin mo khoa ghi
+    // unlockedBy 'admin'; ADM-HIDE bo Admin han (D-ADM-01/04) nen ban
+    // ghi moi luon 'user'; cot unlocked_by chi con doc du lieu cu.
+    const h = makeService();
+    await connectEa(h);
+    await mapSymbol(h);
+    seedPaperFilled(h);
+    h.service.acceptDisclaimer(ACCOUNT_ID);
+    expect(h.store.getUnlock(ACCOUNT_ID)?.unlockedBy).toBe("user");
+    expect(h.service.setLiveToggle(ACCOUNT_ID, true).ok).toBe(true);
+    expect(h.store.getUnlock(ACCOUNT_ID)?.unlockedBy).toBe("user");
   });
 });

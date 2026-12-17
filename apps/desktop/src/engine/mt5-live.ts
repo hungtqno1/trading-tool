@@ -50,13 +50,6 @@ export interface Mt5LiveServiceDeps {
   logRiskEvent?: (kind: string, detail: Record<string, unknown>, actor: string) => void;
   invokeTauri?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
   isKillSwitchOn?: () => boolean;
-  /**
-   * Vai tro phien hien tai (GD7: Admin la cong tac local cua chu may,
-   * doc qua loadSessionState — giong getSession cua ExecutionService).
-   * Dung de ghi unlockedBy 'admin' thay vi 'user' khi admin mo khoa.
-   * Thieu -> mac dinh 'user' (test / chay khong co session).
-   */
-  getSessionRole?: () => "admin" | "user";
   /** Goi khi trang thai live thay doi (UI doc lai snapshot). */
   onSnapshot?: () => void;
 }
@@ -293,9 +286,13 @@ export class Mt5LiveService {
     };
   }
 
-  /** Vai tro cua nguoi dang thao tac (O-d): 'admin' khi phien Admin dang bat, 'user' neu khong. */
+  /**
+   * Vai tro cua nguoi dang thao tac — ADM-HIDE (ADR-0059): Admin da bo
+   * han nen moi lan mo khoa deu ghi 'user'. Giu phuong thuc de khong doi
+   * chu ky saveUnlock; cot `unlocked_by` chi con doc du lieu cu (D-ADM-04).
+   */
   private actorRole(): "admin" | "user" {
-    return this.deps.getSessionRole?.() === "admin" ? "admin" : "user";
+    return "user";
   }
 
   /** Buoc 3: ghi nhan da doc + tick tuyen bo rui ro (version "1.0"). */
