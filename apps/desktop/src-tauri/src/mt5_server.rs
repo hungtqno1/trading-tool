@@ -64,6 +64,28 @@ pub const MT5_HEARTBEAT_TIMEOUT_MS: u64 = 200;
 /// the heartbeat / shutdown flag.
 const READ_TIMEOUT_MS: u64 = 500;
 
+/// Min gap between connected-status emits triggered by EA PINGs.
+/// PINGs arrive every 5s; emitting a fresh `mt5-status` (with the
+/// updated `lastPingAtMs`) on PING keeps the TS checklist heartbeat
+/// fresh — without it `lastPingAtMs` froze at HELLO and the checklist
+/// went red 15s after connect while the EA was still connected
+/// (Founder screenshot 2026-12-15). 4s < 5s PING cadence so every
+/// PING emits, but a flooding EA cannot emit more than ~1 status/4s.
+/// Only PING triggers this; other lines never emit heartbeat status.
+#[cfg(not(test))]
+const MT5_HEARTBEAT_STATUS_MIN_GAP_MS: u64 = 4_000;
+/// Tests use a short gap so the PING-status test stays fast.
+#[cfg(test)]
+const MT5_HEARTBEAT_STATUS_MIN_GAP_MS: u64 = 50;
+
+/// True when a PING may emit a connected status now (throttle).
+fn should_emit_heartbeat_status(last_emit_at_ms: Option<u64>, now: u64) -> bool {
+    match last_emit_at_ms {
+        None => true,
+        Some(last) => now.saturating_sub(last) >= MT5_HEARTBEAT_STATUS_MIN_GAP_MS,
+    }
+}
+
 /// Session file name inside the MT5 Common Files folder (see module docs).
 pub const MT5_SESSION_FILE_NAME: &str = "GoldPulse-mt5-session.json";
 
@@ -157,6 +179,9 @@ struct State {
     ea_version: Option<String>,
     account_login: Option<String>,
     last_ping_at_ms: Option<u64>,
+    /// When the last connected `mt5-status` was emitted (HELLO or a
+    /// PING heartbeat refresh) — throttles PING-triggered emits.
+    last_status_emit_at_ms: Option<u64>,
     local_addr: Option<std::net::SocketAddr>,
     sink: Option<Arc<dyn Mt5EventSink>>,
     session_path: PathBuf,
@@ -173,6 +198,7 @@ impl State {
             ea_version: None,
             account_login: None,
             last_ping_at_ms: None,
+            last_status_emit_at_ms: None,
             local_addr: None,
             sink: None,
             session_path: PathBuf::new(),
@@ -275,6 +301,7 @@ impl Mt5Server {
             st.ea_version = None;
             st.account_login = None;
             st.last_ping_at_ms = None;
+            st.last_status_emit_at_ms = None;
             (writer, st.sink.clone(), st.session_path.clone())
         };
         if let Some(mut w) = writer {
@@ -365,6 +392,7 @@ impl Mt5Server {
             let writer = st.writer.take();
             st.ea_version = None;
             st.account_login = None;
+            st.last_status_emit_at_ms = None;
             let last_ping = st.last_ping_at_ms;
             (writer, st.sink.clone(), last_ping)
         };
@@ -380,6 +408,42 @@ impl Mt5Server {
     fn note_activity(&self) {
         if let Ok(mut st) = self.state.lock() {
             st.last_ping_at_ms = Some(now_ms());
+        }
+    }
+
+    /// Emit a connected `mt5-status` with the current EA metadata +
+    /// `lastPingAtMs`. HELLO forces it; PING refreshes it throttled
+    /// (see `MT5_HEARTBEAT_STATUS_MIN_GAP_MS`) so the TS checklist
+    /// heartbeat stays fresh while the EA is connected. No-op before
+    /// HELLO (no account yet) or when disconnected. The state lock is
+    /// released before emitting (sink must not run under the lock).
+    fn emit_connected_status(&self, force: bool) {
+        let now = now_ms();
+        let (status, sink) = {
+            let mut st = match self.state.lock() {
+                Ok(st) => st,
+                Err(_) => return,
+            };
+            if st.writer.is_none() || st.account_login.is_none() {
+                return;
+            }
+            if !force && !should_emit_heartbeat_status(st.last_status_emit_at_ms, now) {
+                return;
+            }
+            st.last_status_emit_at_ms = Some(now);
+            (
+                Mt5StatusEvent {
+                    connected: true,
+                    ea_version: st.ea_version.clone(),
+                    account_login: st.account_login.clone(),
+                    last_ping_at_ms: st.last_ping_at_ms,
+                    reason: None,
+                },
+                st.sink.clone(),
+            )
+        };
+        if let Some(sink) = sink {
+            sink.emit_status(&status);
         }
     }
 
@@ -481,6 +545,7 @@ impl Mt5Server {
                 Ok(writer) => {
                     st.writer = Some(writer);
                     st.last_ping_at_ms = Some(now_ms());
+                    st.last_status_emit_at_ms = None;
                     st.token.clone()
                 }
                 Err(_) => return,
@@ -589,12 +654,16 @@ impl Mt5Server {
         let msg_type = value.get("type").and_then(|v| v.as_str()).unwrap_or("");
         match msg_type {
             "PING" => {
-                // Answer directly; PING never goes up to TS.
+                // Answer directly; PING never goes up to TS as a
+                // message. It does refresh the connected status
+                // (throttled) so `lastPingAtMs` in TS tracks the
+                // heartbeat instead of freezing at HELLO.
                 let pong = format!(
                     "{{\"protocol\":1,\"type\":\"PONG\",\"serverTime\":{}}}",
                     now_ms()
                 );
                 self.send_to_ea(&pong);
+                self.emit_connected_status(false);
                 true
             }
             "HELLO" => {
@@ -607,23 +676,10 @@ impl Mt5Server {
                         Ok(st) => st,
                         Err(_) => return false,
                     };
-                    st.ea_version = ea_version.clone();
-                    st.account_login = account_login.clone();
+                    st.ea_version = ea_version;
+                    st.account_login = account_login;
                 }
-                let last_ping = self
-                    .state
-                    .lock()
-                    .ok()
-                    .and_then(|st| st.last_ping_at_ms);
-                if let Some(sink) = self.sink() {
-                    sink.emit_status(&Mt5StatusEvent {
-                        connected: true,
-                        ea_version,
-                        account_login,
-                        last_ping_at_ms: last_ping,
-                        reason: None,
-                    });
-                }
+                self.emit_connected_status(true);
                 if let Some(sink) = self.sink() {
                     sink.emit_message(line);
                 }
@@ -1024,6 +1080,73 @@ mod tests {
         assert_eq!(connected.account_login.as_deref(), Some("123456"));
         assert!(connected.last_ping_at_ms.is_some());
         assert!(connected.reason.is_none());
+        server.stop();
+        cleanup(&session_path);
+    }
+
+    #[test]
+    fn heartbeat_status_throttle() {
+        // No prior emit -> emit; inside the gap -> skip; at/after -> emit.
+        assert!(should_emit_heartbeat_status(None, 1_000));
+        assert!(!should_emit_heartbeat_status(Some(1_000), 1_000));
+        assert!(!should_emit_heartbeat_status(
+            Some(1_000),
+            1_000 + MT5_HEARTBEAT_STATUS_MIN_GAP_MS - 1
+        ));
+        assert!(should_emit_heartbeat_status(
+            Some(1_000),
+            1_000 + MT5_HEARTBEAT_STATUS_MIN_GAP_MS
+        ));
+    }
+
+    #[test]
+    fn ping_after_hello_refreshes_connected_status() {
+        // Regression 2026-12-15: lastPingAtMs froze at HELLO, so the
+        // TS checklist heartbeat went red 15s after connect. A PING
+        // must emit a fresh connected status with a newer lastPing.
+        let (server, sink, session_path, port) = start_test_server("ping-status");
+        let mut client = TestClient::connect(port);
+        client.send_line(&envelope(
+            "hello-1",
+            "HELLO",
+            "tok-test-32byte-session",
+            "{\"eaVersion\":\"1.0.0\",\"accountLogin\":123456,\"terminalBuild\":4567,\"port\":17342}",
+        ));
+        let mut hello_ping = None;
+        for _ in 0..50 {
+            if let Some(s) = sink.statuses().iter().find(|s| s.connected) {
+                hello_ping = s.last_ping_at_ms;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let hello_ping = hello_ping.expect("connected status after HELLO");
+        // Past the throttle gap (50ms in tests), still inside the
+        // 200ms test heartbeat timeout.
+        std::thread::sleep(Duration::from_millis(80));
+        client.send_line(&envelope("ping-1", "PING", "tok-test-32byte-session", "{}"));
+        let pong = client.read_line().expect("PONG line");
+        assert!(pong.contains("\"PONG\""), "{pong}");
+        let mut refreshed = None;
+        for _ in 0..50 {
+            let connected: Vec<_> =
+                sink.statuses().into_iter().filter(|s| s.connected).collect();
+            if connected.len() >= 2 {
+                refreshed = connected.last().cloned();
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let refreshed = refreshed.expect("PING emits a fresh connected status");
+        assert_eq!(refreshed.account_login.as_deref(), Some("123456"));
+        assert_eq!(refreshed.ea_version.as_deref(), Some("1.0.0"));
+        assert!(
+            refreshed.last_ping_at_ms.unwrap_or(0) > hello_ping,
+            "lastPingAtMs must advance on PING: {:?} vs {hello_ping}",
+            refreshed.last_ping_at_ms
+        );
+        // PING still never forwarded as a message (only HELLO was).
+        assert_eq!(sink.messages().len(), 1);
         server.stop();
         cleanup(&session_path);
     }

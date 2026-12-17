@@ -422,6 +422,31 @@ describe("Mt5LiveService — server + checklist + disconnect", () => {
     expect(items.every((i) => i.ok === true)).toBe(true);
   });
 
+  it("Checklist heartbeat: status PING moi lam tuoi lai sau 15s (regression 15/12)", async () => {
+    const port = new StatusPort();
+    const h = makeService({ port });
+    await connectEa(h);
+    const connectedStatus = (lastPingAtMs: number): Mt5StatusPayload => ({
+      connected: true,
+      eaVersion: "1.0.0",
+      accountLogin: "123456",
+      lastPingAtMs,
+      reason: null,
+    });
+    port.emitStatus(connectedStatus(NOW));
+    const eaItem = () => h.service.getChecklist().find((i) => i.id === "ea-connected");
+    expect(eaItem()?.ok).toBe(true);
+    // 16s sau HELLO ma khong co status moi -> heartbeat do (bug cu:
+    // Rust khong emit status khi PING nen lastPingAtMs dong bang).
+    h.nowRef.now = NOW + 16_000;
+    expect(eaItem()?.ok).toBe(false);
+    // Rust emit status moi tren PING -> xanh lai, van connected.
+    port.emitStatus(connectedStatus(NOW + 16_000));
+    expect(eaItem()?.ok).toBe(true);
+    expect(h.service.getStatus().eaConnected).toBe(true);
+    expect(h.diagnostics).toHaveLength(0);
+  });
+
   it("EA ngat sau khi noi -> diagnostic mt5-ea-disconnect; ngat khi chua tung noi -> khong ghi", async () => {
     const port = new StatusPort();
     const h = makeService({ port });
