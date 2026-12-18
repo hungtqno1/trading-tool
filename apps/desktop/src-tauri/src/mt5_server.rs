@@ -737,14 +737,6 @@ fn parse_hello(value: &serde_json::Value) -> (Option<String>, Option<String>) {
 // Windows, app_data_dir() elsewhere).
 // ---------------------------------------------------------------------------
 
-/// `%APPDATA%\GoldPulse` (or the Tauri app data dir off Windows).
-fn goldpulse_dir(app: &AppHandle) -> PathBuf {
-    if let Ok(appdata) = std::env::var("APPDATA") {
-        return PathBuf::from(appdata).join("GoldPulse");
-    }
-    app.path().app_data_dir().unwrap_or_default()
-}
-
 /// Session file path — see the module docs (MQL5 sandbox deviation):
 /// `%APPDATA%\MetaQuotes\Terminal\Common\Files\GoldPulse-mt5-session.json`
 /// on Windows (EA reads it with FILE_COMMON), app data dir elsewhere.
@@ -853,13 +845,18 @@ pub fn mt5_send(message: String) -> Result<(), String> {
     server().send(message)
 }
 
-/// Copy the bundled EA file to `%APPDATA%\GoldPulse\GoldPulseBridge.mq5`
-/// (overwrite) and return the path for the UI. The user copies it into
+/// Copy the bundled EA file to the user's Downloads folder
+/// `GoldPulseBridge.mq5` (overwrite, same place as JSON exports) and
+/// return the full path for the UI. The user copies it into
 /// `MQL5/Experts/` by hand — the app never writes into the MT5 folder.
 #[tauri::command]
 pub fn mt5_export_ea(app: AppHandle) -> Result<Mt5ExportEaResponse, String> {
     let source = ea_resource_path(&app)?;
-    let dest = goldpulse_dir(&app).join(MT5_EA_FILE_NAME);
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|_| "ea export failed: no Downloads folder".to_string())?;
+    let dest = dir.join(MT5_EA_FILE_NAME);
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent).map_err(|_| "ea export failed".to_string())?;
     }

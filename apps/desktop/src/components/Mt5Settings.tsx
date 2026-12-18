@@ -188,7 +188,8 @@ export function Mt5SettingsSection() {
           onClick={() =>
             void run(async () => {
               const path = await exportEa();
-              if (path !== null) setNotice(path);
+              if (path !== null)
+                setNotice(tx(t, "mt5.exportEaDone", "Đã xuất EA: {path}").replace("{path}", path));
             })
           }
         >
