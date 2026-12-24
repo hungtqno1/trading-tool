@@ -3,7 +3,7 @@
  *
  * Section trong SettingsModal: trang thai server/EA, checklist §5.3,
  * map symbol (GET_SYMBOLS + GET_SYMBOL_SPEC), wizard mo khoa live
- * 5 buoc (tuyen bo rui ro NGUYEN VAN R5, version "1.0"), mode switch
+ * 4 buoc (tuyen bo rui ro NGUYEN VAN R5, version "1.0"), mode switch
  * Paper/Live. KHONG co nut "Dong bo vi the" (buoc 7, ngoai pham vi PR C).
  */
 import { useEffect, useState } from "react";
@@ -274,7 +274,7 @@ export function Mt5SettingsSection() {
         </>
       )}
 
-      {/* Wizard mo khoa 5 buoc (§5.1) */}
+      {/* Wizard mo khoa 4 buoc (§5.1) */}
       {account !== null && accountId !== null && unlock !== null && (
         <>
           <div className="gp-alert-section">
@@ -282,24 +282,19 @@ export function Mt5SettingsSection() {
           </div>
           <ul className="gp-mt5-checklist">
             <li>
-              {unlock.paperFilled >= unlock.paperFilledRequired ? "✅" : "❌"}{" "}
-              {tx(t, "mt5.unlockStep1", "Lệnh Paper FILLED")} ({unlock.paperFilled}/
-              {unlock.paperFilledRequired})
-            </li>
-            <li>
               {unlock.eaConnected && unlock.hasMappedSpec ? "✅" : "❌"}{" "}
-              {tx(t, "mt5.unlockStep2", "EA kết nối + spec")}
+              {tx(t, "mt5.unlockStep1", "EA kết nối + spec")}
             </li>
             <li>
               {unlock.disclaimerAccepted ? "✅" : "❌"}{" "}
-              {tx(t, "mt5.unlockStep3", "Đọc tuyên bố rủi ro")}
+              {tx(t, "mt5.unlockStep2", "Đọc tuyên bố rủi ro")}
             </li>
             <li>
               {unlock.liveToggle ? "✅" : "❌"}{" "}
-              {tx(t, "mt5.unlockStep4", "Bật cho phép giao dịch live")}
+              {tx(t, "mt5.unlockStep3", "Bật cho phép giao dịch live")}
             </li>
             <li>
-              {unlock.isDemo ? "✅" : "❌"} {tx(t, "mt5.unlockStep5", "Tài khoản demo")}:{" "}
+              {unlock.isDemo ? "✅" : "❌"} {tx(t, "mt5.unlockStep4", "Tài khoản demo")}:{" "}
               {tx(
                 t,
                 ACCOUNT_TYPE_KEYS[mt5AccountTypeKey(unlock.tradeMode)] ?? "mt5.accountTypeUnknown",
@@ -341,7 +336,7 @@ export function Mt5SettingsSection() {
                   setNotice(null);
                 }}
               >
-                {tx(t, "mt5.unlockStep3", "Đọc tuyên bố rủi ro")}
+                {tx(t, "mt5.unlockStep2", "Đọc tuyên bố rủi ro")}
               </button>
             )}
           </div>
