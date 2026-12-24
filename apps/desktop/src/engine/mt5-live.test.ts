@@ -186,37 +186,6 @@ async function mapSymbol(h: Harness): Promise<void> {
   await h.symbolMap.fetchAndSet("XAUUSD", "XAUUSD.r", ACCOUNT_ID, "USD");
 }
 
-/** Chen 5 lenh Paper FILLED (buoc 1 mo khoa). */
-function seedPaperFilled(h: Harness, count = 5): void {
-  for (let i = 0; i < count; i++) {
-    h.execStore.saveIntent({
-      id: `gp-paper-${i}`,
-      ruleId: "rule-1",
-      alertEventId: null,
-      symbol: "XAUUSD",
-      side: "BUY",
-      mode: "PAPER",
-      state: "FILLED",
-      entryPrice: 3650,
-      stopLoss: 3645,
-      takeProfit: 3660,
-      lot: 0.1,
-      riskAmount: 50,
-      riskPct: 0.005,
-      retcode: 10009,
-      brokerTicket: null,
-      fillPrice: 3650,
-      rejectCode: null,
-      rejectReason: null,
-      decisionId: null,
-      isPaper: true,
-      isAdminTest: false,
-      createdAt: NOW,
-      updatedAt: NOW,
-    });
-  }
-}
-
 describe("Mt5LiveService — HELLO + account", () => {
   it("HELLO -> dang ky account (server that tu GET_ACCOUNT) + eaConnected", async () => {
     const h = makeService();
@@ -245,15 +214,13 @@ describe("Mt5LiveService — HELLO + account", () => {
   });
 });
 
-describe("Mt5LiveService — unlock 5 buoc (§5)", () => {
-  it("Du 5 buoc -> unlocked true; thieu 1 buoc -> false", async () => {
+describe("Mt5LiveService — unlock 4 buoc (§5)", () => {
+  it("Du 4 buoc -> unlocked true; thieu 1 buoc -> false", async () => {
     const h = makeService();
     await connectEa(h);
     await mapSymbol(h);
-    seedPaperFilled(h);
-    // Thieu buoc 3 (disclaimer) + buoc 4 (toggle).
+    // Thieu buoc 2 (disclaimer) + buoc 3 (toggle).
     let state = h.service.getUnlockState(ACCOUNT_ID);
-    expect(state.paperFilled).toBe(5);
     expect(state.eaConnected).toBe(true);
     expect(state.hasMappedSpec).toBe(true);
     expect(state.disclaimerAccepted).toBe(false);
@@ -274,23 +241,20 @@ describe("Mt5LiveService — unlock 5 buoc (§5)", () => {
     expect(h.service.getLiveOrderContext()?.unlocked).toBe(true);
   });
 
-  it("Thieu Paper FILLED -> toggle bi chan, dung ly do", async () => {
+  it("Khong co lenh Paper FILLED nao -> van mo khoa duoc (Founder bo buoc Paper)", async () => {
     const h = makeService();
     await connectEa(h);
     await mapSymbol(h);
-    seedPaperFilled(h, 4);
     h.service.acceptDisclaimer(ACCOUNT_ID);
     const res = h.service.setLiveToggle(ACCOUNT_ID, true);
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.reason).toContain("5 lệnh Paper");
-    expect(h.service.getUnlockState(ACCOUNT_ID).unlocked).toBe(false);
+    expect(res.ok).toBe(true);
+    expect(h.service.getUnlockState(ACCOUNT_ID).unlocked).toBe(true);
   });
 
   it("Tai khoan live (is_demo=0) -> toggle bi chan cung", async () => {
     const h = makeService();
     await connectEa(h);
     await mapSymbol(h);
-    seedPaperFilled(h);
     h.service.acceptDisclaimer(ACCOUNT_ID);
     // Doi account thanh live that (isDemo false, tradeMode 2).
     h.store.upsertAccount(
@@ -315,7 +279,6 @@ describe("Mt5LiveService — unlock 5 buoc (§5)", () => {
     const h = makeService();
     await connectEa(h);
     await mapSymbol(h);
-    seedPaperFilled(h);
     h.service.acceptDisclaimer(ACCOUNT_ID);
     expect(h.service.setLiveToggle(ACCOUNT_ID, true).ok).toBe(true);
     expect(h.service.setLiveToggle(ACCOUNT_ID, false).ok).toBe(true);
@@ -331,7 +294,6 @@ describe("Mt5LiveService — mode switch (§5.2)", () => {
     const h = makeService();
     await connectEa(h);
     await mapSymbol(h);
-    seedPaperFilled(h);
     h.service.acceptDisclaimer(ACCOUNT_ID);
     expect(h.service.setLiveToggle(ACCOUNT_ID, true).ok).toBe(true);
     return h;
@@ -413,7 +375,6 @@ describe("Mt5LiveService — server + checklist + disconnect", () => {
     expect(items.every((i) => i.ok === false)).toBe(true);
     await connectEa(h);
     await mapSymbol(h);
-    seedPaperFilled(h);
     h.service.acceptDisclaimer(ACCOUNT_ID);
     h.service.setLiveToggle(ACCOUNT_ID, true);
     h.execStore.saveRiskPolicy({ ...DEFAULT_RISK_POLICY_LIVE, userSavedAt: NOW });
@@ -480,7 +441,6 @@ describe("Mt5LiveService — tradeMode / is_demo (delta is_demo, R3 07/12, §5.1
     const h = makeService({ autoRespond: accountResponder(1) });
     await connectEa(h, 123456, 1);
     await mapSymbol(h);
-    seedPaperFilled(h);
     h.service.acceptDisclaimer(ACCOUNT_ID);
     const state = h.service.getUnlockState(ACCOUNT_ID);
     expect(state.isDemo).toBe(true);
@@ -494,7 +454,6 @@ describe("Mt5LiveService — tradeMode / is_demo (delta is_demo, R3 07/12, §5.1
     const h = makeService({ autoRespond: accountResponder(2) });
     await connectEa(h, 123456, 2);
     await mapSymbol(h);
-    seedPaperFilled(h);
     h.service.acceptDisclaimer(ACCOUNT_ID);
     const state = h.service.getUnlockState(ACCOUNT_ID);
     expect(state.isDemo).toBe(false);
@@ -511,7 +470,6 @@ describe("Mt5LiveService — tradeMode / is_demo (delta is_demo, R3 07/12, §5.1
     const h = makeService({ autoRespond: accountResponder(null) });
     await connectEa(h, 123456, null);
     await mapSymbol(h);
-    seedPaperFilled(h);
     h.service.acceptDisclaimer(ACCOUNT_ID);
     const row = h.store.getAccount(ACCOUNT_ID);
     expect(row?.isDemo).toBeNull();
@@ -545,7 +503,6 @@ describe("Mt5LiveService — tradeMode / is_demo (delta is_demo, R3 07/12, §5.1
     const h = makeService();
     await connectEa(h, 123456, 0);
     await mapSymbol(h);
-    seedPaperFilled(h);
     h.service.acceptDisclaimer(ACCOUNT_ID);
     expect(h.service.setLiveToggle(ACCOUNT_ID, true).ok).toBe(true);
     h.execStore.saveRiskPolicy({ ...DEFAULT_RISK_POLICY_LIVE, userSavedAt: NOW });
@@ -613,7 +570,6 @@ describe("Mt5LiveService — O-b/O-d (follow-up PR #45)", () => {
     const h = makeService();
     await connectEa(h);
     await mapSymbol(h);
-    seedPaperFilled(h);
     h.service.acceptDisclaimer(ACCOUNT_ID);
     expect(h.store.getUnlock(ACCOUNT_ID)?.unlockedBy).toBe("user");
     expect(h.service.setLiveToggle(ACCOUNT_ID, true).ok).toBe(true);

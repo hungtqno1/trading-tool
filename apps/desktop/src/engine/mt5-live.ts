@@ -2,7 +2,7 @@
  * Mt5LiveService — dich vu live MT5 (S3 PR C, buoc 6, ADR-0052 §5).
  *
  * So huu ket noi EA (qua port + LocalTransport), tai khoan MT5 (HELLO),
- * wizard mo khoa live 5 buoc, mode switch Paper/Live, checklist §5.3.
+ * wizard mo khoa live 4 buoc, mode switch Paper/Live, checklist §5.3.
  *
  * KHONG dat lenh truc tiep — chi cung cap LiveOrderContext cho
  * ExecutionService (noi dat lenh duy nhat, qua ConfirmOrderDialog).
@@ -25,9 +25,6 @@ import type { Mt5StatusPayload } from "./mt5-port.js";
 import { MT5_SETTING_LIVE_ACCOUNT, MT5_SETTING_MODE, mt5AccountId } from "./mt5-store.js";
 import type { Mt5AccountRow, Mt5Store } from "./mt5-store.js";
 import { Mt5SymbolMap, MT5_MAPPABLE_SYMBOLS } from "./mt5-symbol-map.js";
-
-/** So lenh Paper FILLED toi thieu truoc khi mo khoa live (§5 buoc 1). */
-export const MT5_MIN_PAPER_FILLED = 5;
 
 /** Phien ban tuyen bo rui ro hien tai (R5 duyet nguyen van, 2026-12-07). */
 export const MT5_DISCLAIMER_VERSION = "1.0";
@@ -56,19 +53,16 @@ export interface Mt5LiveServiceDeps {
 
 export interface Mt5UnlockState {
   accountId: string;
-  /** Buoc 1: so lenh Paper FILLED (can >= 5). */
-  paperFilled: number;
-  paperFilledRequired: number;
-  /** Buoc 2a: EA dang noi (HELLO + heartbeat). */
+  /** Buoc 1a: EA dang noi (HELLO + heartbeat). */
   eaConnected: boolean;
-  /** Buoc 2b: co >= 1 symbol da map + spec con han. */
+  /** Buoc 1b: co >= 1 symbol da map + spec con han. */
   hasMappedSpec: boolean;
-  /** Buoc 3: da doc + tick tuyen bo rui ro. */
+  /** Buoc 2: da doc + tick tuyen bo rui ro. */
   disclaimerAccepted: boolean;
   disclaimerVersion: string | null;
-  /** Buoc 4: toggle "Cho phep giao dich live" dang bat. */
+  /** Buoc 3: toggle "Cho phep giao dich live" dang bat. */
   liveToggle: boolean;
-  /** Buoc 5: tai khoan demo (S3 chi demo). */
+  /** Buoc 4: tai khoan demo (S3 chi demo). */
   isDemo: boolean;
   /** So nguyen tho ACCOUNT_TRADE_MODE (0/1/2) — NULL = chua biet. */
   tradeMode: number | null;
@@ -212,7 +206,7 @@ export class Mt5LiveService {
     if (!unlock.unlocked) {
       return {
         ok: false,
-        reason: "Tài khoản chưa mở khóa live — hoàn thành 5 bước mở khóa trước.",
+        reason: "Tài khoản chưa mở khóa live — hoàn thành các bước mở khóa trước.",
       };
     }
     if (this.deps.isKillSwitchOn?.() === true) {
@@ -246,14 +240,8 @@ export class Mt5LiveService {
 
   // ------------------------------------------------------------- unlock
 
-  /** Dem lenh Paper FILLED tu execution_intents (§5 buoc 1). */
-  countPaperFilled(): number {
-    return this.deps.executionStore.listIntents({ mode: "PAPER", state: "FILLED" }).length;
-  }
-
   getUnlockState(accountId: string): Mt5UnlockState {
     const account = this.deps.store.getAccount(accountId);
-    const paperFilled = this.countPaperFilled();
     const row = this.deps.store.getUnlock(accountId);
     const disclaimerAccepted =
       row !== null && row.disclaimerAt > 0 && row.disclaimerVersion === MT5_DISCLAIMER_VERSION;
@@ -265,16 +253,9 @@ export class Mt5LiveService {
       );
     const isDemo = account?.isDemo === true;
     const unlocked =
-      paperFilled >= MT5_MIN_PAPER_FILLED &&
-      this.eaConnected &&
-      hasMappedSpec &&
-      disclaimerAccepted &&
-      liveToggle &&
-      isDemo;
+      this.eaConnected && hasMappedSpec && disclaimerAccepted && liveToggle && isDemo;
     return {
       accountId,
-      paperFilled,
-      paperFilledRequired: MT5_MIN_PAPER_FILLED,
       eaConnected: this.eaConnected,
       hasMappedSpec,
       disclaimerAccepted,
@@ -295,7 +276,7 @@ export class Mt5LiveService {
     return "user";
   }
 
-  /** Buoc 3: ghi nhan da doc + tick tuyen bo rui ro (version "1.0"). */
+  /** Buoc 2: ghi nhan da doc + tick tuyen bo rui ro (version "1.0"). */
   acceptDisclaimer(accountId: string): void {
     const now = this.nowMs();
     const row = this.deps.store.getUnlock(accountId);
@@ -304,7 +285,7 @@ export class Mt5LiveService {
       unlockedAt: row?.unlockedAt ?? 0,
       disclaimerAt: now,
       disclaimerVersion: MT5_DISCLAIMER_VERSION,
-      paperFilledAtUnlock: row?.paperFilledAtUnlock ?? this.countPaperFilled(),
+      paperFilledAtUnlock: row?.paperFilledAtUnlock ?? 0,
       unlockedBy: row?.unlockedBy ?? this.actorRole(),
       revokedAt: row?.revokedAt ?? null,
       revokeReason: row?.revokeReason ?? null,
@@ -313,8 +294,8 @@ export class Mt5LiveService {
   }
 
   /**
-   * Buoc 4: bat/tat toggle "Cho phep giao dich live" theo account.
-   * Bat: kiem tra du 4 buoc truoc + demo-only (S3 chan cung tien that).
+   * Buoc 3: bat/tat toggle "Cho phep giao dich live" theo account.
+   * Bat: kiem tra cac buoc truoc + demo-only (S3 chan cung tien that).
    * Tat: revoke (vi the live dang mo KHONG tu dong dong — MT5-11).
    */
   setLiveToggle(accountId: string, on: boolean): Mt5ActionResult {
@@ -346,12 +327,6 @@ export class Mt5LiveService {
       };
     }
     const state = this.getUnlockState(accountId);
-    if (state.paperFilled < MT5_MIN_PAPER_FILLED) {
-      return {
-        ok: false,
-        reason: `Cần ít nhất ${MT5_MIN_PAPER_FILLED} lệnh Paper FILLED (đang có ${state.paperFilled}).`,
-      };
-    }
     if (!state.eaConnected) {
       return { ok: false, reason: "EA chưa kết nối — kết nối EA trước khi mở khóa." };
     }
@@ -370,7 +345,7 @@ export class Mt5LiveService {
       unlockedAt: now,
       disclaimerAt: row?.disclaimerAt ?? 0,
       disclaimerVersion: row?.disclaimerVersion ?? MT5_DISCLAIMER_VERSION,
-      paperFilledAtUnlock: state.paperFilled,
+      paperFilledAtUnlock: row?.paperFilledAtUnlock ?? 0,
       unlockedBy: this.actorRole(),
       revokedAt: null,
       revokeReason: null,
